@@ -10,30 +10,30 @@ Cum se citesc:
 - prima trecere a listei = până la ora la care lista de redare începe a doua oară.
 - Comparația cu publicul: **lipsește**. Harta „cele mai reluate momente” nu a venit cu nicio filmare, deci nu se poate număra câte vârfuri ale ei cad într-o fază găsită.
 
-## Proba lungă: 63,5 minute la viteza 1, cu apelurile la Claude pornite (`data/proba-lunga`, copia stabilă, eticheta `c11`)
+## Proba lungă: 65,9 minute la viteza 1, cu apelurile la Claude pornite (`data/proba-lunga`, copia stabilă, eticheta `c11`)
 
-Pornită la 00:00 și încheiată la 01:04 (13 decembrie), fără nicio intervenție. Cele două piese cinestudy, una după alta, reluate de opt ori și jumătate.
+Pornită la 00:00 și încheiată la 01:06 (13 decembrie), fără nicio intervenție. Cele două piese cinestudy, una după alta, de nouă ori. Tabelul e scos după încheierea serii.
 
 | Cifra | Valoarea |
 |---|---|
 | Seara | Proba lungă: patru camere și mixul, apoi trei camere și mixul, reluate până trec 62 de minute (pornită 2026-12-13T00:00:23+02:00, viteza ×1) |
-| Durata (ceasul serii / ceas real) | 3874,6 s / 3874,6 s |
-| Clipuri ale fazelor | 44 |
-| Clipuri pe oră, toată proba | 40,9 |
+| Durata (ceasul serii / ceas real) | 3955,0 s / 3955,0 s |
+| Clipuri ale fazelor | 45 |
+| Clipuri pe oră, toată proba | 41,0 |
 | Clipuri pe oră, prima trecere a listei | 41,1 (5 clipuri în 438,0 s) |
 | Latența până la coadă, mediana | 61,5 s |
 | Latența până la coadă, percentila 90 | 76,5 s |
 | Secunde de captură pierdute | 0,00 s |
 | Segmente lipsă | 0 |
 | Timpul de lucru pe clip, primele 10 minute | 8,21 s |
-| Timpul de lucru pe clip, ultimele 10 minute | 8,27 s |
-| Costul Claude în seară | 9,6911 $ |
-| Costul Claude pe oră (ceas real) | 9,0043 $ |
-| Costul Claude pe clip | 0,2203 $ |
+| Timpul de lucru pe clip, ultimele 10 minute | 7,83 s |
+| Costul Claude în seară | 9,8473 $ |
+| Costul Claude pe oră (ceas real) | 8,9634 $ |
+| Costul Claude pe clip | 0,2188 $ |
 | Reporniri, pe proces | audio 0, brain 0, capture 0, render 0, server 0, shots 0, sync 0 |
 | Comparația cu publicul | lipsește: harta „cele mai reluate momente” nu a venit cu filmările |
 
-Verdictul lui Claude pe cele 42 de clipuri: 34 „bun” din prima, 5 „bun” după o refacere, 3 rămase „de refăcut” și intrate în coadă „de văzut”. Toate cele opt cereri de refacere au același motiv: clipul primului moment al piesei a doua începe cu clacheta în cadru. Timpul de lucru pe clip a crescut cu 13 % între primele și ultimele 10 minute (limita din plan: 50 %).
+Verdictul lui Claude pe cele 45 de clipuri: 36 „bun” din prima, 6 „bun” după o refacere, 3 rămase „de refăcut” și intrate în coadă „de văzut”. Toate cererile de refacere au același motiv: clipul primului moment al piesei a doua începe cu clacheta în cadru. Costul pe folosințe: privitul camerelor 8,95 $, ultimul cuvânt 0,66 $, textul de sus 0,23 $. Timpul de lucru pe clip nu a crescut între primele și ultimele 10 minute (8,21 s și 7,83 s; limita din plan: +50 %).
 
 ## Repetiția: 10 minute din proba lungă la viteza 1, fără apeluri (`data/a13-x1`)
 
