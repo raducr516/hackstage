@@ -86,7 +86,6 @@ Cifrele probei lungi de 60 de minute (A13, `docs/cifre.md`):
 
 ## Materiale de demo și predare
 
-- **Prezentarea aplicației (9 slide-uri, PDF, starea de sâmbătă seara)**: [`docs/prezentare/grefier-aplicatia.pdf`](docs/prezentare/grefier-aplicatia.pdf): ce face, cum lucrează, unde intră Claude, un clip real cadru cu cadru, cifrele măsurate, ce merge și ce urmează.
 - **Prezentare (5 slide-uri, 16:9)**: [`docs/prezentare/grefier-juriu.html`](docs/prezentare/grefier-juriu.html) · [`docs/prezentare/grefier-juriu.pdf`](docs/prezentare/grefier-juriu.pdf) · [`docs/prezentare/grefier-juriu.pptx`](docs/prezentare/grefier-juriu.pptx)
 - **Link public/privat prezentare**: `[de completat de oameni]`
 - **Video demo (link privat pentru juriu/organizator)**: `[de completat de oameni — încărcare privată pending]`
