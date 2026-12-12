@@ -147,6 +147,30 @@ def check_shots(port: int, spec: dict) -> str:
     return line
 
 
+def check_audio(port: int) -> str:
+    """A5: the probe's sound signals, beats with downbeats and a tempo, the
+    potential curve, and the evening's journal of the 3 minutes (card: 30-90
+    lines, counting the probe's own and the evening's system lines)."""
+    series = {(x["name"], x["source_id"]): x for x in get(port, "/api/signals")["series"]}
+    for name in ("level", "flux", "bass", "mid", "high"):
+        assert len(series[(name, "proba")]["values"]) >= 10 * 170, name
+    for name in ("music", "speech", "cheer", "singing", "crowd", "crowd_dev"):
+        assert len(series[(name, "proba")]["values"]) >= 170, name
+    pot = series[("potential", None)]
+    assert len(pot["values"]) >= 2 * 170 and all(0 <= v <= 1 for v in pot["values"]), len(pot["values"])
+    (beats,) = [b for b in get(port, "/api/beats") if b["source_id"] == "proba"]
+    assert beats["tempo_bpm"] and 60 <= beats["tempo_bpm"] <= 200, beats["tempo_bpm"]
+    assert len(beats["beats"]) >= 170 * beats["tempo_bpm"] / 60 * 0.8, len(beats["beats"])
+    assert beats["downbeats"] and set(beats["downbeats"]) <= set(beats["beats"])
+    journal = get(port, "/api/journal")
+    own = [j for j in journal if j["source_id"] in ("proba", None)]
+    audio = [j for j in own if j["kind"] in ("sound", "music", "speech")]
+    assert audio, "nicio linie de jurnal a sunetului"
+    assert 30 <= len(own) <= 90, f"jurnalul probei are {len(own)} linii (fișa: 30-90)"
+    return (f"tempo {beats['tempo_bpm']:.1f} BPM, {len(beats['beats'])} bătăi, jurnalul probei "
+            f"{len(own)} linii ({len(audio)} ale sunetului; seara întreagă {len(journal)})")
+
+
 def main() -> int:
     from engine.render import verify
     from tools.smoke_server import free_port
@@ -169,7 +193,8 @@ def main() -> int:
     DATA.parent.mkdir(parents=True, exist_ok=True)
     preset_file = DATA.parent / "smoke-c1.preset.json"
     preset_file.write_text(json.dumps(preset, ensure_ascii=False))
-    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1"}
+    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
+           "GREFIER_AUDIO": "1"}
     py = str(ROOT / ".venv" / "bin" / "python")
     stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
                           capture_output=True, timeout=30)  # a leftover evening, if any
@@ -246,9 +271,11 @@ def main() -> int:
                     cover = sum(x["end_t"] - x["start_t"] for x in segs)
                     assert cover >= 0.95 * length, (sid, track, cover)
         shots_line = check_shots(port, spec)
+        audio_line = check_audio(port)
         time.sleep(0.6)
         kinds = [e["type"] for e in events]
         assert "shot.added" in kinds and "signals.appended" in kinds, set(kinds)
+        assert "beats.updated" in kinds, set(kinds)
         assert kinds and kinds[0] == "hello", kinds[:3]
         assert "segment.added" in kinds and "clip.created" in kinds, set(kinds)
         moved = [e for e in events if e["type"] == "source.updated"
@@ -259,7 +286,7 @@ def main() -> int:
               f"(încredere {sources['extras-a']['sync_confidence']:g}), extras-b "
               f"{sources['extras-b']['offset_s']:+.4f} s (încredere "
               f"{sources['extras-b']['sync_confidence']:g}), diferența {shift:+.4f} s față de "
-              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; {shots_line}; total "
+              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; {shots_line}; {audio_line}; total "
               f"{time.monotonic() - t_start:.1f} s")
         return 0
     finally:

@@ -1,0 +1,14 @@
+{
+  "_": "Ponderile curbei de potențial viral (fișa A5, pasul 7). Fiecare parte e în abateri (sau 0..1 pentru fulgere); curba = 1 - exp(-suma ponderată / scale). Se schimbă aici, fără cod.",
+  "weights": {
+    "crowd": 1.0,
+    "level": 0.4,
+    "crowd_motion": 0.6,
+    "flash": 0.3,
+    "drop": 1.0
+  },
+  "drop_value": 3.0,
+  "drop_hold_s": 4.0,
+  "flash_scale": 4.0,
+  "scale": 4.0
+}

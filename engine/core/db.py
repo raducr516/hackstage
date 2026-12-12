@@ -67,6 +67,20 @@ CREATE TABLE IF NOT EXISTS signal_chunks (
     dt REAL NOT NULL,
     data TEXT NOT NULL           -- {name: [values]}
 );
+CREATE TABLE IF NOT EXISTS beats (     -- A5: committed beats, in source time
+    source_id TEXT NOT NULL,
+    source_t REAL NOT NULL,
+    downbeat INTEGER NOT NULL,
+    PRIMARY KEY (source_id, source_t)
+);
+CREATE TABLE IF NOT EXISTS beat_windows (  -- A5: one row per committed stretch
+    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    source_start REAL NOT NULL,
+    source_end REAL NOT NULL,
+    tempo REAL,
+    rhythm INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq

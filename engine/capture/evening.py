@@ -40,7 +40,7 @@ MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
 # evening touches only OWNED_BY_EVENING and moves `clips/`.
 MARKER = ".grefier-data"
 KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
-               "previous", "render.log", "sync.log", "shots", "shots.log"}
+               "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log"}
 OWNED_BY_EVENING = ("sources", "shots")  # capture media and shot thumbnails, made again
 
 
@@ -292,6 +292,7 @@ class Evening:
             self.save_source(src, media, pid)
         self._spawn_sync()
         self._spawn_shots()
+        self._spawn_audio()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -309,6 +310,14 @@ class Evening:
         if os.environ.get("GREFIER_SHOTS", "1") != "0":
             import sys
             self._spawn_worker("shots", [sys.executable, "-m", "engine.shots", "watch"])
+
+    def _spawn_audio(self) -> None:
+        """Card A5: audio signals, beats, journal and the potential curve, from the
+        reference's analysis sound. GREFIER_AUDIO=0 leaves it out."""
+        from engine.signals.live import enabled
+        if enabled():
+            import sys
+            self._spawn_worker("audio", [sys.executable, "-m", "engine.signals", "watch"])
 
     def _spawn_worker(self, name: str, args: list[str]) -> None:
         if not self.running_pids():
@@ -376,6 +385,7 @@ class Evening:
         check_data_dir(self.root)
         self._stop_sync()  # it would write the old evening's results into the new one
         self._stop_worker("shots")
+        self._stop_worker("audio")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"
@@ -394,7 +404,7 @@ class Evening:
         next_clip = db.get_meta(self.conn, "next_clip")
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots",
-                          "signal_chunks"):
+                          "signal_chunks", "beats", "beat_windows"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)

@@ -54,7 +54,7 @@
       "words": 6.0
     },
     "confidence": 0.74,
-    "source_t": null
+    "source_t": 3.2
   },
   {
     "seq": 5,
@@ -67,7 +67,7 @@
       "applause": 0.81
     },
     "confidence": 0.8,
-    "source_t": null
+    "source_t": 6.0
   },
   {
     "seq": 6,
@@ -80,7 +80,7 @@
       "words": 3.0
     },
     "confidence": 0.69,
-    "source_t": null
+    "source_t": 9.4
   },
   {
     "seq": 7,
@@ -93,7 +93,7 @@
       "cheer": 0.77
     },
     "confidence": 0.76,
-    "source_t": null
+    "source_t": 11.0
   },
   {
     "seq": 8,
@@ -104,7 +104,7 @@
     "text": "Fără ritm între 0 și 12 s",
     "values": {},
     "confidence": 0.85,
-    "source_t": null
+    "source_t": 12.0
   },
   {
     "seq": 9,
@@ -117,7 +117,7 @@
       "bpm": 128.0
     },
     "confidence": 0.92,
-    "source_t": null
+    "source_t": 12.4
   },
   {
     "seq": 10,
@@ -144,7 +144,7 @@
       "people": 41.0
     },
     "confidence": 0.82,
-    "source_t": null
+    "source_t": 18.48
   },
   {
     "seq": 12,
@@ -157,7 +157,7 @@
       "people": 2.0
     },
     "confidence": 0.71,
-    "source_t": null
+    "source_t": 20.63
   },
   {
     "seq": 13,
@@ -170,7 +170,7 @@
       "singing": 0.58
     },
     "confidence": 0.61,
-    "source_t": null
+    "source_t": 25.5
   },
   {
     "seq": 14,
@@ -183,7 +183,7 @@
       "people": 5.0
     },
     "confidence": 0.9,
-    "source_t": null
+    "source_t": 30.0
   },
   {
     "seq": 15,
@@ -196,7 +196,7 @@
       "loudness": -9.2
     },
     "confidence": 0.73,
-    "source_t": null
+    "source_t": 34.8
   },
   {
     "seq": 16,
@@ -209,7 +209,7 @@
       "motion": 0.66
     },
     "confidence": 0.7,
-    "source_t": null
+    "source_t": 41.48
   },
   {
     "seq": 17,
@@ -220,7 +220,7 @@
     "text": "Transmisia schimbă cadrul",
     "values": {},
     "confidence": 0.74,
-    "source_t": null
+    "source_t": 47.48
   },
   {
     "seq": 18,
@@ -233,7 +233,7 @@
       "applause": 0.44
     },
     "confidence": 0.55,
-    "source_t": null
+    "source_t": 52.3
   },
   {
     "seq": 19,
@@ -246,7 +246,7 @@
       "people": 1.0
     },
     "confidence": 0.88,
-    "source_t": null
+    "source_t": 56.63
   },
   {
     "seq": 20,
@@ -259,7 +259,7 @@
       "loudness": -16.4
     },
     "confidence": 0.68,
-    "source_t": null
+    "source_t": 63.7
   },
   {
     "seq": 21,
@@ -272,7 +272,7 @@
       "flash": 0.93
     },
     "confidence": 0.88,
-    "source_t": null
+    "source_t": 70.2
   },
   {
     "seq": 22,
@@ -285,7 +285,7 @@
       "rise": 0.71
     },
     "confidence": 0.77,
-    "source_t": null
+    "source_t": 74.0
   },
   {
     "seq": 23,
@@ -298,7 +298,7 @@
       "motion": 0.84
     },
     "confidence": 0.79,
-    "source_t": null
+    "source_t": 78.0
   },
   {
     "seq": 24,
@@ -311,7 +311,7 @@
       "cheer": 0.91
     },
     "confidence": 0.89,
-    "source_t": null
+    "source_t": 84.5
   },
   {
     "seq": 25,
@@ -336,7 +336,7 @@
       "onset": 0.97
     },
     "confidence": 0.94,
-    "source_t": null
+    "source_t": 92.0
   },
   {
     "seq": 27,
@@ -349,7 +349,7 @@
       "light": 0.88
     },
     "confidence": 0.81,
-    "source_t": null
+    "source_t": 91.03
   },
   {
     "seq": 28,
@@ -362,7 +362,7 @@
       "people": 1.0
     },
     "confidence": 0.86,
-    "source_t": null
+    "source_t": 93.63
   },
   {
     "seq": 29,
@@ -375,7 +375,7 @@
       "singing": 0.83
     },
     "confidence": 0.8,
-    "source_t": null
+    "source_t": 99.0
   },
   {
     "seq": 30,
@@ -427,7 +427,7 @@
       "people": 60.0
     },
     "confidence": 0.79,
-    "source_t": null
+    "source_t": 120.0
   },
   {
     "seq": 34,
@@ -438,7 +438,7 @@
     "text": "Pauză scurtă, fără ritm",
     "values": {},
     "confidence": 0.81,
-    "source_t": null
+    "source_t": 126.4
   },
   {
     "seq": 35,
@@ -451,7 +451,7 @@
       "singing": 0.72
     },
     "confidence": 0.74,
-    "source_t": null
+    "source_t": 132.0
   },
   {
     "seq": 36,
@@ -464,7 +464,7 @@
       "singing": 0.88
     },
     "confidence": 0.82,
-    "source_t": null
+    "source_t": 141.0
   },
   {
     "seq": 37,
@@ -503,6 +503,6 @@
       "words": 1.0
     },
     "confidence": 0.77,
-    "source_t": null
+    "source_t": 176.0
   }
 ]
