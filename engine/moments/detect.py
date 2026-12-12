@@ -1,0 +1,322 @@
+"""Moments: triggering, windows and states (card A6, steps 1-2). Pure logic on
+a `Snapshot` of the evening's signals on the show clock, so it runs the same
+in the live process, the measuring tool and the tests.
+
+Trigger. A candidate appears when the potential curve (A5) stays at HIGH or
+above for at least HOLD_S, counting the curve without its flash part: flashes
+and strobes never push a stretch over the threshold, so they never make a
+moment (plan 6.6); they still count in the moment's strength. Or when a
+person presses "Asta!" (a marker).
+
+Window. It starts 6-12 s before the peak, on a shot boundary if there is one
+in that range (the one nearest 8 s before the peak), else on a bar start, else
+8 s before; it ends 1 s after the curve falls under LOW after the peak (the hall has
+calmed), at most 25 s after it. Then the profile's lengths apply: the end moves out to the minimum
+length, the start moves in (not under 6 s before the peak) and then the end
+moves in to keep the maximum. At the edges of the recording the window is
+shortened. Candidates whose windows overlap are merged.
+
+States. `detected` while the window is still open; at its end the local score
+decides: under the profile's `edit_min_score` -> `pending` while the hall has not
+reacted (the score has no reaction in it yet), which becomes `ready` when the
+reaction comes inside its window and `expired` a minute after the peak; with
+the reaction, a score under the profile's `edit_min_score` -> `dropped`,
+otherwise `ready`. `edited` is set by the
+edit (A7). A moment a person marked is never dropped or left pending: the
+person is the reaction.
+
+All durations are on the show clock (plan 6.5).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+HIGH = 0.45            # starting values; tuned on what exists (STATE-A.md)
+LOW = 0.25
+HOLD_S = 1.5
+PRE_MIN_S, PRE_AIM_S, PRE_MAX_S = 6.0, 8.0, 12.0
+POST_MAX_S = 25.0
+CALM_TAIL_S = 1.0      # the window ends this long after the curve fell under LOW
+PENDING_EXPIRE_S = 60.0
+MARKER_LAG_S = 1.5     # a person presses a moment after it happened
+MARKER_POST_S = 8.0
+MERGE_GAP_S = 2.0
+REACTION_DEV = 2.5     # the hall's reaction: at least this many deviations (A5's CROWD_DEV)
+REACTION_FIXED = 0.30  # ... or this much cheering while the usual level is unknown (A5)
+CAUSE_LEVEL_DEV = 2.5
+DT = 0.5               # the curve's step (A5)
+
+LIVE = ("detected", "pending", "ready")
+
+
+@dataclass
+class Snapshot:
+    """The evening on the show clock, as far as the analysis got."""
+    now_t: float
+    pot_t0: float = 0.0
+    pot: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    flash: np.ndarray = field(default_factory=lambda: np.zeros(0))  # per curve slot, max of sources
+    sec_t0: float = 0.0                       # 1 s series of the reference (value at t: the 5 s before)
+    sec: dict[str, np.ndarray] = field(default_factory=dict)  # crowd_dev, level_dev, cheer, music, speech, level_1s
+    drops: list[float] = field(default_factory=list)
+    shots: list[tuple[float, float, str]] = field(default_factory=list)  # (start, end, angle)
+    downbeats: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    archive: tuple[float, float] | None = None  # show-time span the archive covers
+    baseline: bool = True                     # the hall's usual level is known
+    markers: list[tuple[int, float]] = field(default_factory=list)  # new (id, t)
+    ended: bool = False                       # the evening's analysis is over
+    cfg: dict = field(default_factory=dict)   # config/potential.json
+
+    @property
+    def data_end(self) -> float:
+        return self.pot_t0 + len(self.pot) * DT
+
+    def pot_at(self, t: float) -> float:
+        i = int(math.floor((t - self.pot_t0) / DT + 1e-9))
+        return float(self.pot[i]) if 0 <= i < len(self.pot) else 0.0
+
+    def sec_window(self, name: str, a: float, b: float) -> np.ndarray:
+        x = self.sec.get(name)
+        if x is None or not len(x):
+            return np.zeros(0)
+        i0 = max(0, int(math.ceil(a - self.sec_t0)))
+        i1 = min(len(x), int(math.floor(b - self.sec_t0)) + 1)
+        return np.asarray(x[i0:i1], float) if i1 > i0 else np.zeros(0)
+
+    def no_flash(self) -> np.ndarray:
+        """The curve without its flash part (same config as A5's `combine`)."""
+        cfg = self.cfg or {}
+        scale = cfg.get("scale", 4.0)
+        w = cfg.get("weights", {}).get("flash", 0.0) * cfg.get("flash_scale", 1.0)
+        p = np.clip(self.pot, 0.0, 0.9999)
+        s = -scale * np.log1p(-p)
+        f = self.flash[:len(p)] if len(self.flash) >= len(p) else np.r_[self.flash, np.zeros(len(p) - len(self.flash))]
+        return 1.0 - np.exp(-np.maximum(0.0, s - w * f) / scale)
+
+
+@dataclass
+class Moment:
+    """A candidate as the detector keeps it; `to_contract` turns it into the
+    contract's Moment."""
+    id: str
+    origin: str
+    trigger_t: float
+    start_t: float
+    peak_t: float
+    end_t: float
+    peak_pot: float = 0.0
+    status: str = "detected"
+    episode_t: float = 0.0          # where the curve rose over LOW before the trigger
+    markers: list[int] = field(default_factory=list)
+    score: dict = field(default_factory=dict)
+    confidence: float = 0.0
+    kind: str = ""
+    subject: str = ""
+    reason: str = ""
+    top_text: str = ""
+    post_text: str = ""
+    safety_flags: list[str] = field(default_factory=list)
+    created_at: str = ""
+    cause: dict = field(default_factory=dict)
+
+    @property
+    def total(self) -> float:
+        return round(sum(self.score.values()), 2) if self.score else 0.0
+
+
+class Detector:
+    def __init__(self, rules: dict, scorer=None, clock_iso=None):
+        """`rules`: the profile's rules (min_len_s, max_len_s, edit_min_score...);
+        `scorer(moment, snap, rules)` fills score, confidence, kind and texts."""
+        self.rules = rules
+        self.scorer = scorer
+        self.clock_iso = clock_iso or (lambda: "")
+        self.moments: list[Moment] = []
+        self.scan_i = 0               # next curve slot to look at for triggers
+        self.run_n = 0                # consecutive slots over HIGH (with a cause)
+        self.in_episode = False       # a trigger fired and the curve has not fallen under LOW
+        self.episode_start: float | None = None
+        self.n = 0
+        self.triggers: list[tuple[float, str]] = []  # (show time, moment id): for the Redactor
+
+    # ------------------------------------------------------------ helpers
+    def _new_id(self) -> str:
+        self.n += 1
+        return f"moment-{self.n:04d}"
+
+    def _start_for(self, peak: float, snap: Snapshot) -> float:
+        lo, hi = peak - PRE_MAX_S, peak - PRE_MIN_S
+        aim = peak - PRE_AIM_S
+        cuts = [s for s, _, _ in snap.shots if lo <= s <= hi]
+        if cuts:
+            start = min(cuts, key=lambda s: abs(s - aim))
+        else:
+            bars = [float(b) for b in snap.downbeats if lo <= b <= hi]
+            start = min(bars, key=lambda b: abs(b - aim)) if bars else aim
+        if snap.archive is not None:
+            start = max(start, snap.archive[0])
+        return max(0.0, start)
+
+    def _live_overlapping(self, a: float, b: float) -> Moment | None:
+        for m in self.moments:
+            if m.status in LIVE and a <= m.end_t + MERGE_GAP_S and b >= m.start_t - MERGE_GAP_S:
+                return m
+        return None
+
+    # ------------------------------------------------------------ one pass
+    def update(self, snap: Snapshot) -> list[Moment]:
+        changed: dict[str, Moment] = {}
+        self._scan(snap, changed)
+        for mid, t in snap.markers:
+            self._marker(mid, t, snap, changed)
+        for m in self.moments:
+            if m.status == "detected":
+                self._grow(m, snap, changed)
+            elif m.status == "pending":
+                self._wait_reaction(m, snap, changed)
+        self._merge(changed)
+        return list(changed.values())
+
+    def _scan(self, snap: Snapshot, changed: dict) -> None:
+        if not len(snap.pot):
+            return
+        nf = snap.no_flash()
+        need = int(math.ceil(HOLD_S / DT - 1e-9))
+        while self.scan_i < len(snap.pot):
+            i = self.scan_i
+            t = snap.pot_t0 + i * DT
+            p = float(snap.pot[i])
+            if p < LOW:
+                self.in_episode, self.run_n, self.episode_start = False, 0, None
+            else:
+                if self.episode_start is None:
+                    self.episode_start = t
+                if p >= HIGH and nf[i] >= HIGH:
+                    self.run_n += 1
+                else:
+                    self.run_n = 0
+                if self.run_n >= need and not self.in_episode:
+                    self.in_episode = True
+                    self._trigger(t + DT, snap, changed)
+            self.scan_i += 1
+
+    def _trigger(self, t: float, snap: Snapshot, changed: dict) -> None:
+        a = self.episode_start if self.episode_start is not None else t - HOLD_S
+        m = self._live_overlapping(a - PRE_MIN_S, t)
+        if m is None:
+            m = Moment(id=self._new_id(), origin="local", trigger_t=t, start_t=a, peak_t=a,
+                       end_t=t, episode_t=a, created_at=self.clock_iso())
+            self.moments.append(m)
+        elif m.status != "detected":
+            m.status = "detected"  # the curve rose again inside it: it grows
+        self.triggers.append((t, m.id))
+        self._grow(m, snap, changed, force=True)
+
+    def _marker(self, marker_id: int, t: float, snap: Snapshot, changed: dict) -> None:
+        m = self._live_overlapping(t, t)
+        if m is not None:
+            m.origin = "marker"
+            m.markers.append(marker_id)
+            if m.status == "pending":
+                m.status = "detected"  # re-decided at its end, with the person as the reaction
+            changed[m.id] = m
+            self.triggers.append((t, m.id))
+            return
+        peak = max(0.0, t - MARKER_LAG_S)
+        m = Moment(id=self._new_id(), origin="marker", trigger_t=t, start_t=peak, peak_t=peak,
+                   end_t=t, episode_t=peak, markers=[marker_id], created_at=self.clock_iso())
+        m.start_t = self._start_for(peak, snap)
+        self.moments.append(m)
+        self.triggers.append((t, m.id))
+        self._grow(m, snap, changed, force=True)
+
+    def _grow(self, m: Moment, snap: Snapshot, changed: dict, force: bool = False) -> None:
+        """Peak and end of a moment whose window is still open; closes it when the
+        end is known (or the evening is over)."""
+        before = (m.start_t, m.peak_t, m.end_t, m.status)
+        end_data = snap.data_end
+        # the peak: the highest curve value from where the episode rose, while over LOW
+        best_t, best_p = m.peak_t, snap.pot_at(m.peak_t)
+        if m.origin != "marker" or best_p >= LOW:
+            t = m.episode_t
+            while t < end_data and t <= best_t + POST_MAX_S:
+                p = snap.pot_at(t)
+                if p < LOW and t > m.trigger_t:
+                    break
+                if p > best_p + 1e-9:
+                    best_t, best_p = t, p
+                t += DT
+        m.peak_t, m.peak_pot = best_t, best_p
+        if m.origin == "local" or m.start_t > m.peak_t - PRE_MIN_S + 1e-9:
+            m.start_t = self._start_for(m.peak_t, snap)
+        # the end: the curve under LOW after the peak, at most POST_MAX_S after it
+        cap = m.peak_t + POST_MAX_S
+        end, t = None, m.peak_t + DT
+        while t < min(end_data, cap):
+            if snap.pot_at(t) < LOW:
+                end = min(t + CALM_TAIL_S, cap)  # after the hall calmed, not at it
+                break
+            t += DT
+        if end is None and end_data >= cap:
+            end = cap
+        if m.origin == "marker":
+            end = max(end or 0.0, m.peak_t + MARKER_POST_S)
+        closed = end is not None
+        end = end if closed else end_data
+        lo, hi = self.rules.get("min_len_s", 15.0), self.rules.get("max_len_s", 35.0)
+        if closed and end - m.start_t < lo:
+            end = m.start_t + lo
+        if end - m.start_t > hi:  # first the start comes in, not closer than 6 s to the peak
+            m.start_t = min(max(m.start_t, end - hi), m.peak_t - PRE_MIN_S)
+            end = min(end, m.start_t + hi)
+        if snap.archive is not None and snap.ended:
+            end = min(end, snap.archive[1])
+        m.end_t = max(end, m.peak_t)
+        if (closed and m.end_t <= end_data + 1e-9) or snap.ended:
+            self._decide(m, snap)
+        if force or before != (m.start_t, m.peak_t, m.end_t, m.status):
+            changed[m.id] = m
+
+    def _decide(self, m: Moment, snap: Snapshot) -> None:
+        if self.scorer is not None:
+            self.scorer(m, snap, self.rules)
+        if m.origin == "marker":
+            m.status = "ready"
+        elif not m.cause.get("reaction"):
+            m.status = "pending"  # the score has no reaction in it yet: judged when it comes
+        elif m.total < self.rules.get("edit_min_score", 50.0):
+            m.status = "dropped"
+        else:
+            m.status = "ready"
+
+    def _wait_reaction(self, m: Moment, snap: Snapshot, changed: dict) -> None:
+        """The reaction counts inside the moment's own window (which a later
+        trigger can widen by merging); a reaction long after it makes a moment
+        of its own, and this one expires."""
+        if self.scorer is not None:
+            self.scorer(m, snap, self.rules)
+        if m.cause.get("reaction"):
+            m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
+            changed[m.id] = m
+        elif snap.now_t - m.peak_t > PENDING_EXPIRE_S or snap.ended:
+            m.status = "expired"
+            changed[m.id] = m
+
+    def _merge(self, changed: dict) -> None:
+        """Two live moments whose windows overlap become one (the older id stays)."""
+        live = sorted((m for m in self.moments if m.status in LIVE), key=lambda m: m.start_t)
+        for a, b in zip(live, live[1:]):
+            if b.status in LIVE and a.status in LIVE and b.start_t < a.end_t:
+                keep, gone = (a, b) if a.id < b.id else (b, a)
+                keep.start_t, keep.end_t = min(a.start_t, b.start_t), max(a.end_t, b.end_t)
+                if gone.peak_pot > keep.peak_pot:
+                    keep.peak_t, keep.peak_pot = gone.peak_t, gone.peak_pot
+                if "marker" in (a.origin, b.origin):
+                    keep.origin = "marker"
+                keep.markers = sorted(set(keep.markers + gone.markers))
+                gone.status = "dropped"
+                gone.reason = f"Unită cu {keep.id}."
+                changed[keep.id], changed[gone.id] = keep, gone

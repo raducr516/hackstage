@@ -1,6 +1,6 @@
 # Contractul Grefier
 
-Versiunea `0.4.0` (blocul A3; `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.7.0` (blocul A6; `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -20,7 +20,7 @@ Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele p
 | Câmp | Valori |
 |---|---|
 | `Source.input_kind` | `file` fișier · `device` dispozitiv · `stream_url` adresă de flux |
-| `angle` | `wide` larg · `medium` mediu · `closeup` prim-plan · `crowd` public · `broadcast` transmisie · `unknown` necunoscut |
+| `angle` | `wide` larg · `medium` mediu · `closeup` prim-plan · `crowd` public · `aerial` aerian (0.5.0) · `other` altceva (0.5.0: cadru negru, grafică; nu intră în montaj) · `broadcast` transmisie · `unknown` necunoscut |
 | `rights` | `own` „al nostru” · `written_consent` „cu acord scris” · `organizer_preview` „material organizator: doar previzualizare” |
 | `Source.sync_state` | `searching` caută · `locked` prinsă · `lost` pierdută |
 | `Source.capture_state` | `idle` · `starting` · `running` · `ended` · `failed` · `refused` (refuzată la pornire; motivul în `message`) |
@@ -51,14 +51,24 @@ Sincronizarea (A3, 0.4.0): la fiecare 10 s pe ceasul serii, ultimele 30 s din su
 - `audio`: sunetul de analiză, WAV 16 kHz mono, 2 s; doar pentru analiză.
 Timpii vin din pachetele scrise efectiv. Timestamp-urile din fișiere sunt timpul sursei (fără decalajul de multiplexare), deci `timpul serii = pts + offset_s`.
 
-**Shot** (secvența: interval de acoperire din care alege montajul): `id, source_id, start_t, end_t, angle, confidence, thumbnail?`.
+**Shot** (secvența: interval de acoperire din care alege montajul): `id, source_id, start_t, end_t, angle, confidence, thumbnail?, open` (`open` nou în 0.5.0, implicit `false`).
+Din 0.5.0 (A4) le face procesul de secvențe din copia mică a fiecărei surse cu imagine. `id` e `<source_id>-<nnnn>`, stabil. La o sursă cu unghi `unknown` sau `broadcast` (o transmisie montată), fiecare tăietură a regiei începe o secvență nouă, iar unghiul vine din imagine: `wide`, `closeup`, `crowd`, `aerial` sau `other`; `confidence` e diferența dintre primele două potriviri (0..1). La o sursă cu alt unghi declarat, unghiul e cel declarat și fiecare interval continuu de captură e o secvență. Secvența curentă a sursei are `open: true`: crește și se schimbă (`shot.updated`), iar unghiul ei e provizoriu. Când se încheie, primește `open: false` și miniatura, `thumbnail` = `/media/shots/<id>.jpg` (JPEG mic, ~200 × 112, un cadru din mijlocul secvenței). Secvența are cel puțin 1,5 s. Secvențele `other` nu intră în montaj.
 
-**JournalLine** (jurnalul doar crește; `seq` strict crescător): `seq, t, kind, source_id?, angle?, text` (scurt, în română), `values` (dicționar nume → număr), `confidence`.
+**JournalLine** (jurnalul doar crește; `seq` strict crescător): `seq, t, kind, source_id?, angle?, text` (scurt, în română), `values` (dicționar nume → număr), `confidence`, `source_t?` (nou în 0.6.0).
+**Timpul unei linii (0.6.0):** o linie despre ce s-a auzit sau s-a văzut într-o sursă (`sound`, `music`, `speech`, `scene`) poartă `source_id` și `source_t`, timpul sursei la care s-a întâmplat. Pentru ea, `t = source_t + offset_s` al sursei **de acum**: serverul îl calculează la fiecare citire, iar interfața îl mută când primește un `source.updated` cu alt `offset_s` (ca la segmente). O scenă notată la secunda 10 a sursei înainte de sincronizare se citește la secunda 70 după o prindere de +60 s. Liniile fără `source_t` (`system`: o sursă s-a prins, un clip e gata) își păstrează timpul serii de la scriere. Ordinea din jurnal e ordinea scrierii (`seq`), nu neapărat ordinea lui `t`. Textul liniilor de sunet începe cu minutul și secunda (`2:13 Sala a urcat…`), calculate la scriere.
 
 **ScoreParts**: `hook` (0-25, primele două secunde), `strength` (0-25, forța momentului), `clarity` (0-20, se înțelege fără context), `reaction` (0-15, reacția sălii), `quality` (0-15, imagine și sunet).
 
 **Moment** (faza): `id` (stabil), `kind` (text liber: `drop`, `singalong`, `crowd_roar`, `speech`, `marker`…), `start_t ≤ peak_t ≤ end_t`, `status, subject, score: ScoreParts, score_total` (= suma părților), `confidence, reason` (o propoziție), `top_text, post_text, safety_flags[str], origin, created_at`.
 Reguli: scor ≥ 70 și încredere ≥ 0,6 → clipul intră „gata”; altfel „de văzut”. Scor < 50 → nu se montează. Pragurile exacte vin din profil.
+
+**Fazele în live (0.7.0, A6).** Le face procesul creierului din curba de potențial, semnale, secvențe, bătăi și marcaje. `id` e `moment-<nnnn>`, stabil. Stările, în ordinea în care apar:
+- `detected`: curba a stat peste prag cel puțin 1,5 s (fulgerele singure nu ajung niciodată la prag) sau omul a apăsat „Asta!”; fereastra e încă deschisă, deci `end_t` crește (`moment.updated`);
+- la sfârșitul ferestrei: `pending` dacă sala nu a reacționat încă (scorul nu are încă reacția în el); `ready` dacă a reacționat și scorul e cel puțin `edit_min_score` (50); `dropped` dacă a reacționat și scorul e sub 50;
+- `pending` → `ready` (sau `dropped`) când vine reacția în fereastra ei; → `expired` la un minut după vârf (sau la sfârșitul serii);
+- două faze care se suprapun se unesc: rămâne cea mai veche, cealaltă devine `dropped` cu `reason` „Unită cu moment-0003.”;
+- `edited` o pune montajul (A7).
+Fereastra începe cu 6-12 s înaintea vârfului, pe o graniță de secvență (sau pe un început de măsură) și se termină la 1 s după ce curba coboară sub pragul de jos (sala s-a liniștit), cel mult la 25 s după vârf; are lungimile profilului (implicit `label`, 15-35 s; presetul poate cere `"profile": "ugc"`). La marginea înregistrării se scurtează. `kind`: `crowd_roar` (sala), `drop` (căderea basului), `surge` (muzica urcă), `marker`. `origin`: `local` (scorul local), `marker` (omul a apăsat „Asta!”: faza e `ready` fără să aștepte sala și nu e lăsată pentru scor), `editor` (o propunere validată a Redactorului). `reason`, `top_text`, `post_text` sunt scrise din șabloane cât nu există apeluri reale (D8); `post_text` se termină cu „Montat automat cu AI.”. Faza poate apărea și dispărea din `ready` doar prin stările de mai sus; interfața o înlocuiește după `id`.
 
 **Profile**: `id` (`label`, `ugc`), `name, rules, style?`.
 `rules`: `weights` (ponderile celor cinci părți, suma 100), `ready_min_score` 70, `ready_min_confidence` 0,6, `edit_min_score` 50, `min_len_s, max_len_s, target_len_s, borrowed_shots`. `style` e `null` până la blocul A10. Schimbarea stilului reface doar stratul de text; schimbarea regulilor reface montajul. Fișierele stau în `profiles/`.
@@ -76,9 +86,12 @@ Căile din `files` sunt URL-uri relative la server (`/media/clips/<id>/final.mp4
 ## 4. Datele pentru interfață
 
 - **Beats**: `source_id, window {start_t, end_t}, tempo_bpm?, beats[t], downbeats[t], no_rhythm[{start_t, end_t}]`.
-- **Signals**: `series[SignalSeries]`, fiecare cu `name, unit, t0, dt, values[]`; valoarea i e la `t0 + i·dt`. Nume folosite: `loudness` (LUFS), `crowd`, `motion`, `light`, `potential` (curba de potențial, 0..1). Pot apărea și altele.
+  În live (0.6.0) le face procesul de sunet pe sursa de referință (sunetul serii): `window` e porțiunea analizată până acum, `beats` toate bătăile păstrate (pe ceasul serii, cu decalajul de acum), `downbeats` cele care încep o măsură (sunt și în `beats`), `tempo_bpm` tempoul ultimei porțiuni cu ritm, `no_rhythm` porțiunile fără ritm (fără muzică), în care nu există bătăi: montajul taie acolo pe secunde și pe granițe de secvență. Bătăile vin cu ~7,5 s întârziere (fiecare fereastră de 30 s, calculată la 15 s, păstrează bătăile până la 7,5 s înainte de capătul ei).
+- **Signals**: `series[SignalSeries]`, fiecare cu `name, unit, t0, dt, values[], source_id?` (`source_id` nou în 0.5.0: seria unei surse; `null` = a serii întregi); valoarea i e la `t0 + i·dt`. Nume folosite: `loudness` (LUFS), `crowd`, `potential` (curba de potențial, 0..1) și, din 0.5.0, semnalele video ale fiecărei surse, la 4 valori pe secundă (`dt` = 0,25): `motion` (diferența dintre cadre consecutive împărțită la mediana secvenței; 1 = mișcarea obișnuită a secvenței), `light` (luminozitatea medie, 0..1), `flash` (saltul de luminozitate al unui cadru față de secunda dinainte, 0..1; fulger, stroboscop), `warm` (partea din imagine cu roșu-portocaliu-galben saturat, 0..1: flăcări, torțe). Banda de jos a imaginii (12 %) și regiunile de evitat ale sursei nu intră în calcul. Pot apărea și alte nume.
+  Din 0.6.0, semnalele sunetului, pe sursa de referință (`source_id` = ea): la 10 valori pe secundă (`dt` = 0,1) `level` (dBFS pe 0,1 s), `flux` (fluxul spectral), `bass` (20–150 Hz), `mid` (150–2000 Hz), `high` (2–8 kHz), în dB; la o valoare pe secundă (`dt` = 1, valoarea de la t descrie cele 5 s dinainte) probabilitățile AST `music`, `speech`, `cheer` (urale, aplauze, mulțime), `singing`, apoi `crowd` (indicele sălii, 0..1), `level_1s` (nivelul pe secundă, dBFS) și abaterile față de nivelul obișnuit al celor 90 s dinainte, calculat doar din trecut: `crowd_dev`, `level_dev`, `bass_dev` (în abateri; 0 cât timp nu există 20 s de trecut). `potential` (curba de potențial viral, 0..1, `dt` = 0,5) e a serii întregi: `source_id` = `null`, deja pe ceasul serii; ponderile sunt în `config/potential.json`.
 - **Chat**: `requests[{id, text, clip_id?, moment_id?, created_at}]`, `replies[{request_id, text, action, clip_id?, status, created_at}]`; `action` ∈ `recut, restyle, retext, new_moment, none`, `status` ∈ `working, done, failed`.
 - **Cost**: `mode, spent_usd, spent_last_hour_usd, cap_total_usd` (60), `cap_hour_usd` (6), `calls`.
+  În live (0.7.0): `mode` e modul Redactorului: `recorded` (implicit: răspunsuri înregistrate în `~/hackstage-date/redactor/`; unul lipsă îl face scorul local), `local` (doar scorul local) sau `live` (apeluri reale, doar cu decizia D8 „da” și cheia în mediu). `calls` numără doar apelurile reale; `spent_*` vin din ele. Când un plafon e atins, modul trece pe `local` și jurnalul primește o linie de sistem.
 - **ProcessStatus**: `name, state, pid?, heartbeat_at?, lag_s?, message`.
 - **Figures** (cifrele serii): `sources, shots, journal_lines, moments, clips_ready, clips_review, clips_approved, journal_lag_s?, median_clip_latency_s?, median_render_s?`.
 - **ShowClock**: `mode` (`example` sau `live`), `now_t, speed, started_at`.
@@ -101,11 +114,15 @@ Serverul copiei A ascultă pe `http://127.0.0.1:8701` (portul e în `STATE-A.md`
 | `GET /api/clips` | coada de clipuri (`Clip[]`), în ordinea în care au intrat (mod live) |
 | `POST /api/clips` cu `{source_id?, start_t?, end_t?, length_s?}` | clip la comandă (0.3.0). Implicit: prima sursă cu imagine și ultimele 20 de secunde din arhiva ei; doar `end_t` → `[end_t − length_s, end_t]`. Răspunde imediat `202 {clip_id, source_id, start_t, end_t, status: "rendering"}`; clipul vine apoi ca `clip.created` cu starea `ready`. Erori: `422 invalid_request` (interval în afara arhivei, gol, sub 1 s sau peste 120 s, sursă necunoscută), `409 render_busy` (se randează deja un clip; un singur clip în lucru) |
 | `POST /api/clips/<id>/approve`, `POST /api/clips/<id>/reject` | aprobare, respingere (0.3.0); răspunde cu `Clip` și trimite `clip.updated`. `404 not_found`, `409 invalid_state` (clip `sent`) |
+| `GET /media/shots/<id>.jpg` | miniatura unei secvențe încheiate (0.5.0, mod live) |
+| `POST /api/markers` cu `{t?, note?}` | „Asta!” (0.7.0, mod live; îl cheamă interfața și pagina de telefon). `t` pe ceasul serii, implicit acum; `note` text scurt, opțional. Răspunde imediat `202 {marker_id, t}`; faza vine apoi ca `moment.created` cu `origin: "marker"` (măsurat: sub o secundă). Un marcaj care cade într-o fază existentă o face `marker` (`moment.updated`). Erori: `422 invalid_request` (`t` nu e număr, e negativ sau e în viitor), `409 invalid_state` (nu rulează nicio seară) |
 | `GET /media/clips/<id>/final.mp4`, `.../poster.jpg` | clipul (1080 × 1920, 30 c/s, H.264 + AAC, pornire rapidă; merge direct în `<video src>`, cu cereri pe bucăți) și posterul |
 
-**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; din 0.4.0 `processes` are și `analysis` (procesul de sincronizare: „sincronizare pe sunet: 2 din 3 surse prinse”), iar sursele poartă decalajul, încrederea și starea calculate din sunet; din 0.3.0 vin și `clips` (coada), procesul `render` și cifrele `clips_ready`, `clips_review`, `clips_approved`, `median_render_s`; celelalte părți sunt liste goale până la blocurile lor. La pornire, serverul în mod live verifică ffmpeg-full (filtrul `subtitles`, encoderul `h264_videotoolbox`) și se oprește cu un mesaj dacă lipsesc. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`); ea pornește și procesul de sincronizare.
+**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; din 0.4.0 `processes` are și `analysis` (procesul de sincronizare: „sincronizare pe sunet: 2 din 3 surse prinse”), iar sursele poartă decalajul, încrederea și starea calculate din sunet; din 0.3.0 vin și `clips` (coada), procesul `render` și cifrele `clips_ready`, `clips_review`, `clips_approved`, `median_render_s`; din 0.5.0 vin și `shots` (cu secvența curentă a fiecărei surse, `open: true`), `signals` (semnalele video, câte o serie pe nume și pe sursă, pe ceasul serii cu decalajul de acum), liniile de jurnal `scene` (unghi nou, salt de mișcare, salt de lumină; cel mult una la 2 s pe tip și sursă) și cifra `shots` (secvențele încheiate); procesul `analysis` acoperă și secvențele („…; secvențe: 31”); din 0.6.0 vin și `beats` (sursa de referință), semnalele sunetului și curba `potential` în `signals`, liniile de jurnal `sound`, `music`, `speech` (cu `source_t`), iar `analysis` acoperă și sunetul („…; sunet: 108,5 BPM”); celelalte părți sunt liste goale până la blocurile lor. La pornire, serverul în mod live verifică ffmpeg-full (filtrul `subtitles`, encoderul `h264_videotoolbox`) și se oprește cu un mesaj dacă lipsesc. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`); ea pornește și procesul de sincronizare și, din 0.5.0, procesul de secvențe, iar din 0.6.0 procesul de sunet.
 
 **O seară nouă** (0.4.0) pornește doar într-un dosar de date Grefier (marcat cu `.grefier-data` sau care conține doar fișierele aplicației) și niciodată în dosarul filmărilor (`~/hackstage-date/`). Șterge doar copiile capturii (`sources/`), golește tabelele pe loc (serverul pornit rămâne legat de aceeași bază) și mută clipurile serii trecute, cu rândurile lor din coadă (`clips.json`), în `previous/<începutul serii>/`. Numerele clipurilor continuă (după `clip-0007` vine `clip-0008`).
+
+Din 0.7.0 vin în live și `moments` (procesul creierului, pornit de captură; `GREFIER_BRAIN=0` îl lasă deoparte), `cost`, cifra `moments` (fazele care nu sunt `dropped`) și procesul `brain` în `processes` („faze: 2 (1 gata, 0 în așteptare); Redactor: răspunsuri înregistrate, 6 răspunsuri”). Semnalele video vin cu ~0,5 s mai târziu decât cadrele: mișcarea se împarte la mediana secvenței căreia îi aparține, deci se scrie după ce granițele până la ea sunt hotărâte (recenzia A4, nr. 4). O bucată de copie mică ce nu se poate decoda e încercată de trei ori, apoi e sărită, cu o linie de sistem în jurnal.
 
 Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaugă în blocurile care le implementează și intră atunci în acest tabel. Clipul la comandă, aprobarea și respingerea există din 0.3.0, doar în modul live; în modul exemplu nu există (`405` pe `POST /api/clips`, `404` pe aprobare și respingere).
 
@@ -120,20 +137,21 @@ Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Starea din `hello` ș
 | `clock` | ShowClock |
 | `source.updated` | Source (înlocuiește sursa cu același `id`) |
 | `segment.added` | Segment |
-| `shot.added` | Shot |
+| `shot.added` | Shot (o secvență nouă, de obicei cea curentă, cu `open: true`) |
+| `shot.updated` | Shot (0.5.0; înlocuiește după `id`: secvența curentă a crescut, s-a încheiat sau s-a mutat cu decalajul sursei) |
 | `journal.appended` | JournalLine |
 | `moment.created`, `moment.updated` | Moment (înlocuiește după `id`) |
 | `edit.created` | Edit |
 | `clip.created`, `clip.updated` | Clip (înlocuiește după `id`) |
-| `beats.updated` | Beats (înlocuiește după `source_id`) |
-| `signals.appended` | Signals (în exemplu: seriile întregi; în live: doar valorile noi, continuate de la `t0`) |
+| `beats.updated` | Beats (înlocuiește după `source_id`; în live din 0.6.0, la fiecare porțiune nouă, cu toate bătăile sursei) |
+| `signals.appended` | Signals (în exemplu: seriile întregi; în live: doar valorile noi, o serie pe nume și pe sursă, cu `t0` propriu; se lipesc la seria cu același `name` și `source_id`, la poziția `(t0 − t0_serie) / dt`) |
 | `chat.reply` | ChatReply |
 | `cost.updated` | Cost |
 | `process.updated` | ProcessStatus (înlocuiește după `name`) |
 | `figures.updated` | Figures |
 | `error` | ErrorBody |
 
-În modul live, după `hello` vin `source.updated`, `segment.added`, `journal.appended`, `clip.created`, `clip.updated`, `process.updated`, pe măsură ce apar în bază, în această ordine la fiecare citire. **Un `source.updated` cu alt `offset_s` decât cel ținut de interfață mută `start_t`/`end_t` ale tuturor segmentelor acelei surse cu diferența dintre cele două valori; serverul nu retrimite segmentele.** Segmentele care vin după el au deja timpii noi (0.4.0). Serverul se uită la 0,5 s (un clip creat și aprobat în aceeași jumătate de secundă vine o dată, ca `clip.created` cu starea de acum) și trimite `clock` la fiecare 0,5 s. Un clip la comandă mai scrie o linie `system` în jurnal: gata (cu timpul de randare) sau de ce nu a ieșit.
+În modul live, după `hello` vin `source.updated`, `segment.added`, `shot.added`/`shot.updated`, `signals.appended`, `beats.updated` (0.6.0), `journal.appended`, `moment.created`/`moment.updated` și `cost.updated` (0.7.0), `clip.created`, `clip.updated`, `process.updated`, pe măsură ce apar în bază, în această ordine la fiecare citire. **Un `source.updated` cu alt `offset_s` decât cel ținut de interfață mută `start_t`/`end_t` ale tuturor segmentelor acelei surse cu diferența dintre cele două valori; serverul nu retrimite segmentele.** Segmentele care vin după el au deja timpii noi (0.4.0). Secvențele sursei se mută și ele, dar pe acestea serverul le retrimite ca `shot.updated` (0.5.0). Seriile de semnale ale sursei (`source_id`) se mută la fel ca segmentele: `t0` crește cu diferența (0.5.0). La fel liniile de jurnal cu `source_t` ale sursei: `t` crește cu diferența (0.6.0). Bătăile se retrimit la următorul `beats.updated`; până atunci le mutați și pe ele cu diferența, dacă sursa lor e cea schimbată (referința nu își schimbă decalajul). Serverul se uită la 0,5 s (un clip creat și aprobat în aceeași jumătate de secundă vine o dată, ca `clip.created` cu starea de acum) și trimite `clock` la fiecare 0,5 s. Un clip la comandă mai scrie o linie `system` în jurnal: gata (cu timpul de randare) sau de ce nu a ieșit.
 
 În modul exemplu `hello` poartă starea serii la secunda 0 (fără ce aduc evenimentele), apoi serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. Aplicate peste `hello`, evenimentele dau exact starea din `GET /api/state`, o singură dată (test în `engine/tests/test_fixtures.py`). La reconectare, interfața primește din nou `hello` și își reface starea din el.
 
@@ -146,3 +164,35 @@ Orice eroare HTTP are corpul `{"error": {"code", "message", "details"}}`. `code`
 `fixtures/` conține o seară de 3 minute pe ceasul serii (0..180 s): 3 surse (una cu decalaj +1,37 s, una de transmisie care încă își caută sincronizarea și are banda promoțională și logo de evitat), 5 segmente, 12 secvențe, 40 de linii de jurnal, 2 faze (un drop la 92 s, montat, și un cor la 141 s, în așteptare), un montaj cu 8 cadre pe 128 BPM, 3 clipuri (gata, de văzut, se randează), plus bătăi, semnale, chat, cost, procese, cifre, ceas și `events.json` pentru reluarea pe WebSocket. Profilurile sunt în `profiles/`.
 
 Se refac cu `.venv/bin/python -m tools.make_fixtures`. Nu se editează de mână: se schimbă generatorul.
+
+## 9. Fișierul de adevăr (0.5.0)
+
+Foaia pe care un om notează tăieturile unei transmisii montate și unghiul fiecărei secvențe, ca fișier JSON. Îl citește `tools/measure_shots.py` (cifrele din fișa A4) și testul scurt; blocul B3 transformă foaia oamenilor în acest fișier. Stă în `~/hackstage-date/`, lângă filmare, cu numele `<filmare>.adevar.json`. Nu intră în git.
+
+```json
+{
+  "format": "grefier-truth/1",
+  "video": "proba-3min.mp4",
+  "duration_s": 180.0,
+  "made_by": "Ana, foaia din 12 dec",
+  "note": "text liber",
+  "shots": [
+    {"start_s": 0.0, "angle": "wide"},
+    {"start_s": 6.006, "angle": "closeup", "source": "cam3", "note": "solistul"},
+    {"start_s": 176.51, "angle": "other"}
+  ]
+}
+```
+
+- `format` e exact `grefier-truth/1`. `video`: calea filmării, relativă la `~/hackstage-date/` sau absolută.
+- Timpii sunt în secunde de la începutul fișierului video (nu pe ceasul serii), cu punct zecimal; precizia unui cadru e de ajuns.
+- `shots` e lista secvențelor în ordine; fiecare se termină unde începe următoarea, ultima la `duration_s`. Tăieturile sunt `start_s` ale tuturor secvențelor în afară de prima. Prima secvență începe la 0.
+- `angle` e unul din cele cinci din fișa A4: `wide` (Larg), `closeup` (Apropiat), `crowd` (Public), `aerial` (Aerian), `other` (altceva: cadru negru, grafică, cartonaș). Un `medium` scris de om se numără ca `closeup`.
+- `source` (camera, dacă se știe), `note`, `made_by` sunt opționale. Alte chei sunt permise și ignorate, de exemplu fereastra fazei pentru C2.
+- O tranziție lentă (fade) se notează la mijlocul ei.
+- Din 0.6.0 (fișa A5), opționale, tot în secunde de la începutul fișierului:
+  - `tempo_bpm`: tempoul numărat de om (bătăi pe minut, de exemplu `108.5`);
+  - `crowd_peaks`: vârfurile sălii notate de om, `[{"t_s": 132.4, "note": "urale la refren"}]`;
+  - `no_music`: porțiuni fără muzică (vorbă, pauză), `[{"start_s": 60.0, "end_s": 85.0}]`.
+  Le citește `tools/measure_audio.py` (cifrele din fișa A5): `.venv/bin/python -m tools.measure_audio <probă> <adevăr>`.
+- Din 0.7.0 (fișa A6, testul scurt C2), opțional: `moments`: ferestrele în care omul a notat o fază, `[{"start_s": 128.0, "end_s": 150.0, "note": "refrenul, sala sare"}]`, în secunde de la începutul fișierului. Testul scurt cere cel puțin o fază în fiecare fereastră; cât lipsește câmpul, cere o singură fază „gata” pe un vârf de sală construit (132-140 s). Le citește `tools/measure_moments.py`: `.venv/bin/python -m tools.measure_moments <probă> <adevăr>`. **B3: foaia oamenilor are nevoie de o coloană pentru fazele notate (început, sfârșit, notă).**

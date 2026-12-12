@@ -134,9 +134,9 @@ def test_sweep_removes_temp_of_dead_worker_only(tmp_path):
         d.mkdir(parents=True)
         (d / "final.mp4").write_bytes(b"half")
     sleeper = subprocess.Popen(["sleep", "30"])
-    (alive / "worker.pid").write_text(str(os.getpid()))
+    store.write_pid(alive / "worker.pid", os.getpid())  # pid + start time (review A2, no. 1)
     (dead / "worker.pid").write_text("999999")
-    (dead / "ffmpeg.pid").write_text(str(sleeper.pid))
+    store.write_pid(dead / "ffmpeg.pid", sleeper.pid)
     try:
         assert store.sweep_temp(tmp_path) == [dead.name]
         assert not dead.exists() and alive.exists()

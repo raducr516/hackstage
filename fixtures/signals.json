@@ -3,6 +3,7 @@
     {
       "name": "loudness",
       "unit": "LUFS",
+      "source_id": null,
       "t0": 0.0,
       "dt": 2.0,
       "values": [
@@ -101,6 +102,7 @@
     {
       "name": "crowd",
       "unit": "",
+      "source_id": null,
       "t0": 0.0,
       "dt": 2.0,
       "values": [
@@ -199,6 +201,7 @@
     {
       "name": "motion",
       "unit": "",
+      "source_id": null,
       "t0": 0.0,
       "dt": 2.0,
       "values": [
@@ -297,6 +300,7 @@
     {
       "name": "light",
       "unit": "",
+      "source_id": null,
       "t0": 0.0,
       "dt": 2.0,
       "values": [
@@ -395,6 +399,7 @@
     {
       "name": "potential",
       "unit": "",
+      "source_id": null,
       "t0": 0.0,
       "dt": 2.0,
       "values": [

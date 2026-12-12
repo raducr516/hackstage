@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.4.0"
+CONTRACT_VERSION = "0.7.0"
 
 
 class Model(BaseModel):
@@ -35,6 +35,8 @@ class Angle(str, Enum):
     medium = "medium"
     closeup = "closeup"
     crowd = "crowd"
+    aerial = "aerial"  # 0.5.0: „aerian” (dronă, macara)
+    other = "other"  # 0.5.0: „altceva” (cadru negru, grafică); nu intră în montaj
     broadcast = "broadcast"  # „transmisie”: a source that is already edited
     unknown = "unknown"
 
@@ -200,6 +202,7 @@ class Shot(Interval):
     angle: Angle
     confidence: float = Field(ge=0, le=1)
     thumbnail: str | None = None
+    open: bool = False  # 0.5.0: the source's current shot, still growing (shot.updated)
 
 
 class JournalLine(Model):
@@ -213,6 +216,9 @@ class JournalLine(Model):
     text: str  # short, Romanian
     values: dict[str, float] = {}
     confidence: float = Field(ge=0, le=1)
+    # 0.6.0: a line about a source's sound or picture keeps the source time it
+    # happened at; `t` is then source_t + the source's offset now (resolved on read)
+    source_t: float | None = None
 
 
 class ScoreParts(Model):
@@ -379,8 +385,9 @@ class Beats(Model):
 
 
 class SignalSeries(Model):
-    name: str  # e.g. loudness, crowd, cheer, motion, light, potential
+    name: str  # e.g. loudness, crowd, cheer, motion, light, flash, warm, potential
     unit: str = ""
+    source_id: str | None = None  # 0.5.0: video signals are per source; None = the evening
     t0: float
     dt: float = Field(gt=0)
     values: list[float]
@@ -481,6 +488,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "source.updated": Source,
     "segment.added": Segment,
     "shot.added": Shot,
+    "shot.updated": Shot,
     "journal.appended": JournalLine,
     "moment.created": Moment,
     "moment.updated": Moment,
@@ -497,7 +505,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
 }
 
 EventType = Literal[
-    "hello", "clock", "source.updated", "segment.added", "shot.added",
+    "hello", "clock", "source.updated", "segment.added", "shot.added", "shot.updated",
     "journal.appended", "moment.created", "moment.updated", "edit.created",
     "clip.created", "clip.updated", "beats.updated", "signals.appended",
     "chat.reply", "cost.updated", "process.updated", "figures.updated", "error",

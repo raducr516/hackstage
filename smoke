@@ -8,13 +8,25 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=.venv/bin/python
+if [ ! -x "$PY" ]; then  # a clean checkout makes its environment, like ./run
+  "${UV:-$HOME/.local/bin/uv}" sync --extra ml
+fi
 T0=$(date +%s)
 mkdir -p data
 "$PY" -m tools.smoke_c1 > data/smoke-c1.log 2>&1 &
 C1=$!
 trap 'kill $C1 2>/dev/null || true' EXIT
-"$PY" -m pytest -q
-"$PY" -m pytest -q -m slow -s
+# the fast tests run beside the slow ones (A5: the suite grew past the two minutes in a row)
+"$PY" -m pytest -q -p no:cacheprovider > data/smoke-fast.log 2>&1 &
+FAST=$!
+trap 'kill $C1 $FAST 2>/dev/null || true' EXIT
+"$PY" -m pytest -q -m slow -s -p no:cacheprovider
+if ! wait $FAST; then
+  cat data/smoke-fast.log
+  echo "smoke: testele rapide au picat (data/smoke-fast.log)" >&2
+  exit 1
+fi
+tail -1 data/smoke-fast.log
 if ! wait $C1; then
   cat data/smoke-c1.log
   echo "smoke: verificările C1 au picat (data/smoke-c1.log)" >&2

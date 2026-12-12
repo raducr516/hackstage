@@ -16,10 +16,11 @@ from pathlib import Path
 from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from engine.capture.evening import Evening, data_dir
+from engine.capture.evening import Evening, data_dir, now_iso
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
+from engine.journal import store as journal_store
 from engine.queue import store
 from engine.render.clip import ClipError, archive_span, default_interval
 from engine.render.tools import RenderToolsError, check_render_tools
@@ -27,6 +28,20 @@ from engine.render.tools import RenderToolsError, check_render_tools
 MEDIA_TYPES = {".ts": "video/mp2t", ".wav": "audio/wav"}
 CLIP_MEDIA_TYPES = {".mp4": "video/mp4", ".jpg": "image/jpeg"}
 ROOT = Path(__file__).resolve().parents[2]
+
+
+SIGNAL_UNITS = {"motion": "x mediana secvenței", "light": "0..1", "flash": "0..1",
+                "warm": "0..1", "level": "dBFS", "flux": "", "bass": "dB", "mid": "dB",
+                "high": "dB", "music": "0..1", "speech": "0..1", "cheer": "0..1",
+                "singing": "0..1", "crowd": "0..1", "crowd_dev": "abateri", "level_1s": "dBFS",
+                "level_dev": "abateri", "bass_dev": "abateri", "potential": "0..1"}
+
+
+def shot_model(r) -> c.Shot:
+    return c.Shot(id=r["id"], source_id=r["source_id"], start_t=round(r["start_t"], 3),
+                  end_t=round(r["end_t"], 3), angle=r["angle"],
+                  confidence=round(r["confidence"], 3), thumbnail=r["thumbnail"],
+                  open=bool(r["open"]))
 
 
 def segment_model(row: dict) -> c.Segment:
@@ -46,9 +61,9 @@ class LiveView:
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
                            started_at=db.get_meta(self.ev.conn, "started_at", "") or "")
 
-    def journal(self) -> list[c.JournalLine]:
-        rows = self.ev.conn.execute("SELECT seq, data FROM journal ORDER BY seq").fetchall()
-        return [c.JournalLine(seq=r["seq"], **json.loads(r["data"])) for r in rows]
+    def journal(self, after_seq: int = 0) -> list[c.JournalLine]:
+        """Show times of source lines resolved with the current offsets (A5)."""
+        return journal_store.lines(self.ev.conn, after_seq)
 
     def processes(self) -> list[c.ProcessStatus]:
         running = self.ev.running_pids()
@@ -62,14 +77,34 @@ class LiveView:
         locked = sum(1 for s in sources if s.sync_state == "locked" and not s.sync_reference)
         others = sum(1 for s in sources if not s.sync_reference)
         sync_pid = self.ev.sync_pid()
+        shots_pid = self.ev.shots_pid()
+        audio_pid = self.ev.worker_pid("audio")
+        tempo = self.ev.conn.execute("SELECT tempo FROM beat_windows WHERE rhythm=1 "
+                                     "ORDER BY rowid DESC LIMIT 1").fetchone()
+        n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
         analysis = c.ProcessStatus(
-            name="analysis", state="running" if sync_pid else "idle", pid=sync_pid,
-            message=f"sincronizare pe sunet: {locked} din {others} surse prinse")
-        return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, render,
+            name="analysis", state="running" if sync_pid or shots_pid or audio_pid else "idle",
+            pid=shots_pid or audio_pid or sync_pid,
+            message=f"sincronizare pe sunet: {locked} din {others} surse prinse; "
+                    f"secvențe: {n_shots}; sunet: "
+                    + (f"{tempo[0]:.1f} BPM".replace(".", ",") if tempo else "fără tempo încă"))
+        brain_pid = self.ev.worker_pid("brain")
+        rows = [m.status for m in self.moments()]
+        cost = self.cost()
+        mode = {"local": "scor local", "recorded": "răspunsuri înregistrate",
+                "live": "apeluri reale"}.get(cost.mode, cost.mode)
+        n_answers = self.ev.conn.execute("SELECT COUNT(*) FROM editor_calls").fetchone()[0]
+        brain = c.ProcessStatus(
+            name="brain", state="running" if brain_pid else "idle", pid=brain_pid,
+            message=f"faze: {sum(1 for x in rows if x != 'dropped')} "
+                    f"({rows.count('ready')} gata, {rows.count('pending')} în așteptare); "
+                    f"Redactor: {mode}, {n_answers} răspunsuri")
+        return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, brain, render,
                 c.ProcessStatus(name="server", state="running", message="mod live")]
 
     def render_job(self) -> dict | None:
-        """The clip being rendered now, if its worker is alive."""
+        """The clip being rendered now, if its worker is alive (same pid and start
+        time as the process the server started)."""
         job = db.get_meta(self.ev.conn, "render_job")
         if not job:
             return None
@@ -77,27 +112,131 @@ class LiveView:
             os.waitpid(job["pid"], os.WNOHANG)  # reap it if it is our child
         except ChildProcessError:
             pass
-        try:
-            os.kill(job["pid"], 0)
-        except (ProcessLookupError, PermissionError):
-            return None
-        if store.get_clip(self.ev.conn, job["clip_id"]) is not None:
+        stamp = job.get("started")
+        alive = (store.same_process(job["pid"], stamp) if stamp
+                 else store.process_stamp(job["pid"]) is not None)
+        if not alive or store.get_clip(self.ev.conn, job["clip_id"]) is not None:
             return None
         return job
+
+    def supervise_render(self) -> bool:
+        """Clean up after a worker that died without doing it (SIGKILL): its
+        temporary folder goes, its ffmpeg is stopped (review A2, no. 1).
+        Returns True when there was something to clean."""
+        job = db.get_meta(self.ev.conn, "render_job")
+        if not job or self.render_job() is not None:
+            return False
+        store.sweep_temp(self.root)
+        db.set_meta(self.ev.conn, "render_job", None)
+        return True
+
+    def shots(self, after_seq: int = 0) -> list[c.Shot]:
+        rows = self.ev.conn.execute(
+            "SELECT * FROM shots WHERE updated_seq > ? ORDER BY start_t, id", (after_seq,)).fetchall()
+        return [shot_model(r) for r in rows]
+
+    def shots_seq(self) -> int:
+        return self.ev.conn.execute("SELECT COALESCE(MAX(updated_seq), 0) FROM shots").fetchone()[0]
+
+    def signals(self, after_rowid: int = 0) -> c.Signals:
+        """Video signals per source on the show clock (source time + current offset).
+        With `after_rowid`, only the chunks written since, one series per chunk."""
+        offsets = {s.id: s.offset_s for s in self.ev.sources()}
+        rows = self.ev.conn.execute(
+            "SELECT rowid, * FROM signal_chunks WHERE rowid > ? ORDER BY source_id, source_t0",
+            (after_rowid,)).fetchall()
+        if after_rowid:
+            return c.Signals(series=[
+                c.SignalSeries(name=k, unit=SIGNAL_UNITS.get(k, ""), source_id=r["source_id"] or None,
+                               t0=round(r["source_t0"] + offsets.get(r["source_id"], 0.0), 4),
+                               dt=r["dt"], values=v)
+                for r in rows for k, v in json.loads(r["data"]).items()])
+        joined: dict[tuple[str, str], dict] = {}
+        for r in rows:
+            for k, v in json.loads(r["data"]).items():
+                cur = joined.setdefault((r["source_id"], k), {"t0": r["source_t0"], "dt": r["dt"],
+                                                              "values": []})
+                start = round((r["source_t0"] - cur["t0"]) / cur["dt"])
+                if start > len(cur["values"]):  # a hole in the analysis: zeros
+                    cur["values"] += [0.0] * (start - len(cur["values"]))
+                cur["values"] = cur["values"][:max(start, 0)] + v
+        return c.Signals(series=[
+            c.SignalSeries(name=k, unit=SIGNAL_UNITS.get(k, ""), source_id=sid or None,
+                           t0=round(d["t0"] + offsets.get(sid, 0.0), 4), dt=d["dt"],
+                           values=d["values"])
+            for (sid, k), d in joined.items()])
+
+    def signals_rowid(self) -> int:
+        return self.ev.conn.execute(
+            "SELECT COALESCE(MAX(rowid), 0) FROM signal_chunks").fetchone()[0]
+
+    def beats(self) -> list[c.Beats]:
+        """Beats per source on the show clock (A5): committed beats, the stretches
+        analysed so far, the latest tempo and the stretches without rhythm."""
+        offs = journal_store.offsets(self.ev.conn)
+        out = []
+        for (sid,) in self.ev.conn.execute("SELECT DISTINCT source_id FROM beat_windows"):
+            off = offs.get(sid, 0.0)
+            wins = self.ev.conn.execute(
+                "SELECT source_start, source_end, tempo, rhythm FROM beat_windows WHERE source_id=? "
+                "ORDER BY source_start", (sid,)).fetchall()
+            rows = self.ev.conn.execute("SELECT source_t, downbeat FROM beats WHERE source_id=? "
+                                        "ORDER BY source_t", (sid,)).fetchall()
+            tempo = next((w["tempo"] for w in reversed(wins) if w["rhythm"]), None)
+            no_rhythm: list[dict] = []
+            for w in wins:
+                if w["rhythm"]:
+                    continue
+                if no_rhythm and abs(no_rhythm[-1]["end_t"] - (w["source_start"] + off)) < 1e-3:
+                    no_rhythm[-1]["end_t"] = round(w["source_end"] + off, 3)
+                else:
+                    no_rhythm.append({"start_t": round(w["source_start"] + off, 3),
+                                      "end_t": round(w["source_end"] + off, 3)})
+            out.append(c.Beats(
+                source_id=sid, window={"start_t": round(wins[0]["source_start"] + off, 3),
+                                       "end_t": round(wins[-1]["source_end"] + off, 3)},
+                tempo_bpm=tempo, beats=[round(r["source_t"] + off, 3) for r in rows],
+                downbeats=[round(r["source_t"] + off, 3) for r in rows if r["downbeat"]],
+                no_rhythm=no_rhythm))
+        return out
+
+    def beats_rowid(self) -> int:
+        return self.ev.conn.execute(
+            "SELECT COALESCE(MAX(rowid), 0) FROM beat_windows").fetchone()[0]
 
     def clips(self) -> list[c.Clip]:
         return store.list_clips(self.ev.conn)
 
+    def moments(self, after_seq: int = 0) -> list[c.Moment]:
+        """A6: the brain's moments, in the order they were found."""
+        return [c.Moment.model_validate_json(r["data"]) for r in self.ev.conn.execute(
+            "SELECT data FROM moments WHERE updated_seq > ? ORDER BY created_seq", (after_seq,))]
+
+    def moments_seq(self) -> int:
+        return self.ev.conn.execute("SELECT COALESCE(MAX(updated_seq), 0) FROM moments").fetchone()[0]
+
+    def cost(self) -> c.Cost:
+        from engine.moments.live import cost_state
+        return cost_state(self.ev.conn)
+
     def state(self, track: str | None = None) -> c.State:
+        """Everything from one SQLite snapshot (review A3, no. 5): an offset committed
+        while the state is read cannot give old source offsets with segments
+        already moved. Inside the WebSocket's snapshot it reuses that one."""
+        if self.ev.conn.in_transaction:
+            return self._state(track)
+        with db.snapshot(self.ev.conn):
+            return self._state(track)
+
+    def _state(self, track: str | None) -> c.State:
         sources = self.ev.sources()
         journal = self.journal()
         return c.State(
             contract_version=c.CONTRACT_VERSION, clock=self.clock(), sources=sources,
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
-            shots=[], journal=journal, moments=[], edits=[], clips=self.clips(),
-            profiles=load_profiles(), beats=[], signals=c.Signals(series=[]), chat=c.Chat(),
-            cost=c.Cost(mode="local", spent_usd=0, spent_last_hour_usd=0, cap_total_usd=60,
-                        cap_hour_usd=6, calls=0),
+            shots=self.shots(), journal=journal, moments=self.moments(), edits=[],
+            clips=self.clips(), profiles=load_profiles(), beats=self.beats(),
+            signals=self.signals(), chat=c.Chat(), cost=self.cost(),
             processes=self.processes(),
             figures=self.figures(sources, journal),
         )
@@ -106,7 +245,10 @@ class LiveView:
         clips = self.clips()
         renders = sorted(x.timings_s["total"] for x in clips if "total" in x.timings_s)
         count = lambda st: sum(1 for x in clips if x.status == st)  # noqa: E731
-        return c.Figures(sources=len(sources), journal_lines=len(journal),
+        n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
+        n_moments = sum(1 for m in self.moments() if m.status != "dropped")
+        return c.Figures(sources=len(sources), shots=n_shots, journal_lines=len(journal),
+                         moments=n_moments,
                          clips_ready=count("ready"), clips_review=count("review"),
                          clips_approved=count("approved"),
                          median_render_s=renders[len(renders) // 2] if renders else None)
@@ -130,6 +272,26 @@ class LiveView:
         return "\n".join(lines) + "\n"
 
 
+RENDER_SUPERVISE_S = 0.5
+
+
+def _start_render_supervisor(root: Path) -> None:
+    """A thread of the server that watches the render worker it started; it has
+    its own database connection."""
+    import threading
+
+    def loop():
+        sup = LiveView(root)
+        while True:
+            try:
+                sup.supervise_render()
+            except Exception as exc:  # noqa: BLE001  keep watching
+                print(f"supraveghetorul randării: {exc}", file=sys.stderr)
+            threading.Event().wait(RENDER_SUPERVISE_S)
+
+    threading.Thread(target=loop, name="render-supervisor", daemon=True).start()
+
+
 def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None:
     try:  # card A2, step 1: without ffmpeg-full the application stops here
         check_render_tools()
@@ -138,6 +300,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         raise SystemExit(3) from exc
     view = LiveView()
     store.sweep_temp(view.root)
+    _start_render_supervisor(view.root)
     parts = {
         "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
         "sources": lambda: [s.model_dump(mode="json") for s in view.ev.sources()],
@@ -145,6 +308,8 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         "journal": lambda: [j.model_dump(mode="json") for j in view.journal()],
         "clock": lambda: view.clock().model_dump(mode="json"),
         "processes": lambda: [p.model_dump(mode="json") for p in view.processes()],
+        "moments": lambda: [m.model_dump(mode="json") for m in view.moments()],
+        "cost": lambda: view.cost().model_dump(mode="json"),
     }
 
     # endpoints are async on purpose: they all run on the event loop thread,
@@ -198,7 +363,8 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             start_new_session=True)
         log.close()
-        db.set_meta(view.ev.conn, "render_job", {"clip_id": clip_id, "pid": proc.pid})
+        db.set_meta(view.ev.conn, "render_job", {"clip_id": clip_id, "pid": proc.pid,
+                                                 "started": store.process_stamp(proc.pid)})
         return JSONResponse(status_code=202, content={
             "clip_id": clip_id, "source_id": src.id, "start_t": round(start, 3),
             "end_t": round(end, 3), "status": "rendering"})
@@ -220,6 +386,26 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     @app.post("/api/clips/{clip_id}/reject")
     async def reject(clip_id: str):
         return await _decide(clip_id, c.ClipStatus.rejected)
+
+    @app.post("/api/markers")
+    async def add_marker(body: dict = Body(default={})):
+        """„Asta!” (A6): {t?, note?}; t on the show clock, default now. The brain
+        turns it into a moment with origin `marker` (moment.created)."""
+        if db.get_meta(view.ev.conn, "started_epoch") is None:
+            return error_response(409, "invalid_state", "Nu rulează nicio seară.")
+        now = view.ev.now_t()
+        try:
+            t = now if body.get("t") is None else float(body["t"])
+            note = str(body.get("note") or "")[:200]
+        except (TypeError, ValueError):
+            return error_response(422, "invalid_request", "„t” trebuie să fie un număr de secunde.")
+        if not (0.0 <= t <= now + 1.0) or t != t:
+            return error_response(422, "invalid_request",
+                                  f"Marcajul trebuie să fie între 0 și acum ({now:.1f} s).".replace(".", ","))
+        with db.write(view.ev.conn):
+            cur = view.ev.conn.execute("INSERT INTO markers(t, created_at, note) VALUES (?,?,?)",
+                                       (round(t, 3), now_iso(), note))
+        return JSONResponse(status_code=202, content={"marker_id": cur.lastrowid, "t": round(t, 3)})
 
     @app.get("/media/clips/{clip_id}/{name}")
     async def clip_file(clip_id: str, name: str):
@@ -255,6 +441,13 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             return error_response(404, "not_found", "Fișierul nu există.", name=name)
         return FileResponse(path, media_type=MEDIA_TYPES[path.suffix])
 
+    @app.get("/media/shots/{name}")
+    async def shot_thumbnail(name: str):
+        path = (view.root / "shots" / name).resolve()
+        if view.root.resolve() not in path.parents or not path.is_file() or path.suffix != ".jpg":
+            return error_response(404, "not_found", "Miniatura nu există.", name=name)
+        return FileResponse(path, media_type="image/jpeg")
+
     @app.websocket("/ws")
     async def ws(socket: WebSocket):
         """`hello` with the whole state, then what changed. The hello payload and
@@ -280,9 +473,16 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "seg": view.ev.conn.execute(
                         "SELECT COALESCE(MAX(rowid), 0) FROM segments").fetchone()[0],
                     "src": {s.id: s.model_dump_json() for s in st.sources},
+                    "shot_ids": {sh.id for sh in st.shots},
                     "journal": max([j.seq for j in st.journal] or [0]),
+                    "shots": view.shots_seq(),
+                    "signals": view.signals_rowid(),
+                    "beats": view.beats_rowid(),
                     "clips": store.clip_versions(view.ev.conn),
                     "procs": {p.name: p.model_dump_json() for p in st.processes},
+                    "moments": view.moments_seq(),
+                    "moment_ids": {m.id for m in st.moments},
+                    "cost": st.cost.model_dump_json(),
                 }
             return st, cur
 
@@ -298,10 +498,31 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                 for r in view.ev.segments(after_rowid=cur["seg"]):
                     cur["seg"] = r["rowid"]
                     out.append(("segment.added", segment_model(r).model_dump(mode="json")))
-                for j in view.journal():
-                    if j.seq > cur["journal"]:
-                        cur["journal"] = j.seq
-                        out.append(("journal.appended", j.model_dump(mode="json")))
+                for sh in view.shots(after_seq=cur["shots"]):
+                    out.append(("shot.added" if sh.id not in cur.setdefault("shot_ids", set())
+                                else "shot.updated", sh.model_dump(mode="json")))
+                    cur["shot_ids"].add(sh.id)
+                cur["shots"] = view.shots_seq()
+                if view.signals_rowid() > cur["signals"]:
+                    sig = view.signals(after_rowid=cur["signals"])
+                    cur["signals"] = view.signals_rowid()
+                    out.append(("signals.appended", sig.model_dump(mode="json")))
+                if view.beats_rowid() != cur.get("beats", 0):
+                    cur["beats"] = view.beats_rowid()
+                    for b in view.beats():
+                        out.append(("beats.updated", b.model_dump(mode="json")))
+                for j in view.journal(after_seq=cur["journal"]):
+                    cur["journal"] = j.seq
+                    out.append(("journal.appended", j.model_dump(mode="json")))
+                for m in view.moments(after_seq=cur["moments"]):
+                    out.append(("moment.created" if m.id not in cur["moment_ids"]
+                                else "moment.updated", m.model_dump(mode="json")))
+                    cur["moment_ids"].add(m.id)
+                cur["moments"] = view.moments_seq()
+                cost = view.cost()
+                if cost.model_dump_json() != cur["cost"]:
+                    cur["cost"] = cost.model_dump_json()
+                    out.append(("cost.updated", cost.model_dump(mode="json")))
                 versions = store.clip_versions(view.ev.conn)
                 if versions != cur["clips"]:
                     for clip in view.clips():

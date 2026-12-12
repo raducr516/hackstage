@@ -47,6 +47,68 @@ CREATE TABLE IF NOT EXISTS clips (
     updated_seq INTEGER NOT NULL, -- grows on every change; the server sends clip.updated
     data TEXT NOT NULL            -- Clip as JSON (contract)
 );
+CREATE TABLE IF NOT EXISTS shots (
+    id TEXT PRIMARY KEY,         -- <source_id>-<nnnn>
+    source_id TEXT NOT NULL,
+    source_start REAL NOT NULL,  -- source time; start_t/end_t follow the offset (set_sync)
+    source_end REAL NOT NULL,
+    start_t REAL NOT NULL,
+    end_t REAL NOT NULL,
+    angle TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    open INTEGER NOT NULL DEFAULT 0,   -- the source's current shot, still growing
+    thumbnail TEXT,
+    updated_seq INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signal_chunks (
+    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    source_t0 REAL NOT NULL,     -- source time of the first value
+    dt REAL NOT NULL,
+    data TEXT NOT NULL           -- {name: [values]}
+);
+CREATE TABLE IF NOT EXISTS beats (     -- A5: committed beats, in source time
+    source_id TEXT NOT NULL,
+    source_t REAL NOT NULL,
+    downbeat INTEGER NOT NULL,
+    PRIMARY KEY (source_id, source_t)
+);
+CREATE TABLE IF NOT EXISTS beat_windows (  -- A5: one row per committed stretch
+    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    source_start REAL NOT NULL,
+    source_end REAL NOT NULL,
+    tempo REAL,
+    rhythm INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS moments (    -- A6: Moment as JSON (contract), written by the brain
+    id TEXT PRIMARY KEY,
+    created_seq INTEGER NOT NULL,
+    updated_seq INTEGER NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS markers (    -- A6: "Asta!" presses, on the show clock
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    handled INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS editor_calls (  -- A6: one row per Redactor answer (any mode)
+    n INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL,          -- local | recorded | live
+    made_by TEXT NOT NULL,       -- local | editor
+    t REAL NOT NULL,             -- show clock when asked
+    created_epoch REAL NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read INTEGER NOT NULL DEFAULT 0,
+    cache_write INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    latency_s REAL,
+    ok INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq

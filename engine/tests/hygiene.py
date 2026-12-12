@@ -8,7 +8,8 @@ MEDIA_EXT = {
 }
 SECRET_NAMES = re.compile(r"(^|/)(\.env(\..+)?|.*\.pem|.*\.key|credentials.*\.json)$")
 ALLOWED_NAMES = {".env.example"}
-RECORDED_DIRS = re.compile(r"(^|/)(recorded|recordings|raspunsuri)(/|$)")
+# A6: the Redactor's recordings are call-<nnnn>.json under ~/hackstage-date/redactor/
+RECORDED_DIRS = re.compile(r"(^|/)(recorded|recordings|raspunsuri|redactor)(/|$)|(^|/)call-\d{4}\.json$")
 SECRET_CONTENT = re.compile(
     r"sk-ant-[A-Za-z0-9_\-]{20,}"
     r"|sk-[A-Za-z0-9]{32,}"

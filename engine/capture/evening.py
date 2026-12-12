@@ -12,6 +12,7 @@ import os
 import shlex
 import shutil
 import signal
+import sqlite3
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -22,6 +23,7 @@ from engine.capture.command import TRACKS, build_command
 from engine.capture.media import ffmpeg_bin, probe
 from engine.core import contract as c
 from engine.core import db
+from engine.core.procs import process_stamp, same_process
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA = ROOT / "data" / "evening"
@@ -29,13 +31,17 @@ FOOTAGE_ROOT = Path.home() / "hackstage-date"  # never deleted from, whatever GR
 MEDIA_ROOT = Path(os.environ.get("GREFIER_MEDIA", str(FOOTAGE_ROOT)))
 MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
 
-# A data directory the application recognises as its own: it carries this
-# marker (written when the application creates the directory), or it holds
-# nothing but the names below. A new evening touches only OWNED_BY_EVENING.
+# A data directory the application recognises as its own carries this marker.
+# The application writes it when it creates the directory (or finds it empty),
+# and adopts an unmarked directory only if, before opening it, it already held
+# a Grefier database and nothing but the names below (directories made before
+# the marker existed). Names alone prove nothing: an unmarked folder holding
+# only `sources/` or `shots/` is refused (reviews a3 no. 1, a4 no. 1). A new
+# evening touches only OWNED_BY_EVENING and moves `clips/`.
 MARKER = ".grefier-data"
 KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
-               "previous", "render.log", "sync.log"}
-OWNED_BY_EVENING = ("sources",)  # capture media, made again from the footage
+               "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log"}
+OWNED_BY_EVENING = ("sources", "shots")  # capture media and shot thumbnails, made again
 
 
 def data_dir() -> Path:
@@ -114,25 +120,47 @@ def _protected(path: Path) -> str | None:
     return None
 
 
+def _holds_grefier_db(path: Path) -> bool:
+    """A database the application made: the file opens read-only and has the
+    application's tables. Checked before anything opens it for writing."""
+    f = path / "grefier.db"
+    if not f.is_file():
+        return False
+    try:
+        conn = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
+        try:
+            names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return {"sources", "segments", "journal", "evening"} <= names
+
+
 def check_data_dir(path: Path) -> None:
-    """Refuse (RuntimeError, Romanian) a directory that is not the application's own."""
+    """Refuse (RuntimeError, Romanian) a directory that is not the application's own:
+    only a directory with the marker may be wiped."""
     why = _protected(path)
     if why:
         raise RuntimeError(f"{why}; GREFIER_DATA trebuie să fie un dosar de date Grefier")
     if not path.exists() or (path / MARKER).exists():
         return
     foreign = sorted(x.name for x in path.iterdir() if x.name not in KNOWN_NAMES)
-    if foreign:
-        raise RuntimeError(f"dosarul {path} nu e un dosar de date Grefier (conține "
-                           f"{', '.join(foreign[:3])}); alegeți alt GREFIER_DATA")
+    what = f"conține {', '.join(foreign[:3])}" if foreign else f"nu are semnul {MARKER}"
+    raise RuntimeError(f"dosarul {path} nu e un dosar de date Grefier ({what}); "
+                       "alegeți alt GREFIER_DATA")
 
 
 class Evening:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
         fresh = not self.root.exists() or not any(self.root.iterdir())
+        # an unmarked directory from before the marker: adopted only if it already
+        # held our database and nothing foreign, judged before connect() makes one
+        legacy = (not fresh and not (self.root / MARKER).exists() and _holds_grefier_db(self.root)
+                  and all(x.name in KNOWN_NAMES for x in self.root.iterdir()))
         self.root.mkdir(parents=True, exist_ok=True)
-        if fresh and _protected(self.root) is None:
+        if (fresh or legacy) and _protected(self.root) is None:
             (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
         self.conn = db.connect(self.root / "grefier.db")
 
@@ -209,6 +237,10 @@ class Evening:
                 self.conn.execute(
                     "UPDATE segments SET start_t = source_start + ?, end_t = source_end + ? "
                     "WHERE source_id=?", (offset_s, offset_s, source_id))
+                self.conn.execute(  # the shots of the source follow the same rule (A4)
+                    "UPDATE shots SET start_t = source_start + ?, end_t = source_end + ?, "
+                    "updated_seq = (SELECT COALESCE(MAX(updated_seq), 0) + 1 FROM shots) "
+                    "WHERE source_id=?", (offset_s, offset_s, source_id))
             self.conn.execute(
                 "UPDATE sources SET offset_s=COALESCE(?, offset_s), "
                 "sync_confidence=COALESCE(?, sync_confidence), sync_state=COALESCE(?, sync_state), "
@@ -259,6 +291,9 @@ class Evening:
             src.capture_state = "running"
             self.save_source(src, media, pid)
         self._spawn_sync()
+        self._spawn_shots()
+        self._spawn_audio()
+        self._spawn_brain()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -267,42 +302,86 @@ class Evening:
         """Card A3: the sync runs beside the capture, in its own process, and ends by
         itself after the capture. GREFIER_SYNC=0 leaves it out."""
         from engine.sync.live import enabled, spawn_args
-        if not enabled() or not self.running_pids():
+        if enabled():
+            self._spawn_worker("sync", spawn_args())
+
+    def _spawn_shots(self) -> None:
+        """Card A4: shots, angles and video signals, a process of their own that
+        reads only the small copy. GREFIER_SHOTS=0 leaves it out."""
+        if os.environ.get("GREFIER_SHOTS", "1") != "0":
+            import sys
+            self._spawn_worker("shots", [sys.executable, "-m", "engine.shots", "watch"])
+
+    def _spawn_audio(self) -> None:
+        """Card A5: audio signals, beats, journal and the potential curve, from the
+        reference's analysis sound. GREFIER_AUDIO=0 leaves it out."""
+        from engine.signals.live import enabled
+        if enabled():
+            import sys
+            self._spawn_worker("audio", [sys.executable, "-m", "engine.signals", "watch"])
+
+    def _spawn_brain(self) -> None:
+        """Card A6: moments, their states and the Redactor, a process of its own
+        that reads the database only. GREFIER_BRAIN=0 leaves it out."""
+        if os.environ.get("GREFIER_BRAIN", "1") != "0":
+            import sys
+            self._spawn_worker("brain", [sys.executable, "-m", "engine.moments", "watch"])
+
+    def _spawn_worker(self, name: str, args: list[str]) -> None:
+        if not self.running_pids():
             return
-        log = open(self.root / "sync.log", "ab")
-        proc = subprocess.Popen(spawn_args(), cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
+        log = open(self.root / f"{name}.log", "ab")
+        proc = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=log, start_new_session=True,
                                 env={**os.environ, "GREFIER_DATA": str(self.root)})
         log.close()
-        db.set_meta(self.conn, "sync_pid", proc.pid)
+        db.set_meta(self.conn, f"{name}_pid", {"pid": proc.pid, "started": process_stamp(proc.pid)})
 
-    def sync_pid(self) -> int | None:
-        pid = db.get_meta(self.conn, "sync_pid")
-        if not pid:
+    def worker_pid(self, name: str) -> int | None:
+        """A worker's pid, only while that very process runs (same start time as
+        when it was spawned; review A3, no. 2). A bare pid from an older database
+        cannot be proven ours and counts as gone."""
+        job = db.get_meta(self.conn, f"{name}_pid")
+        if not isinstance(job, dict):
             return None
         try:
-            os.waitpid(pid, os.WNOHANG)
+            os.waitpid(job["pid"], os.WNOHANG)
         except ChildProcessError:
             pass
-        try:
-            os.kill(pid, 0)
-            return pid
-        except (ProcessLookupError, PermissionError):
-            return None
+        return job["pid"] if same_process(job["pid"], job.get("started")) else None
+
+    def sync_pid(self) -> int | None:
+        return self.worker_pid("sync")
+
+    def shots_pid(self) -> int | None:
+        return self.worker_pid("shots")
+
+    def clear_worker_pid(self, name: str, pid: int) -> None:
+        """Called by a worker when it exits."""
+        job = db.get_meta(self.conn, f"{name}_pid")
+        if isinstance(job, dict) and job.get("pid") == pid:
+            db.set_meta(self.conn, f"{name}_pid", None)
+
+    def clear_sync_pid(self, pid: int) -> None:
+        self.clear_worker_pid("sync", pid)
+
+    def _stop_worker(self, name: str, timeout_s: float = 3.0) -> None:
+        pid = self.worker_pid(name)
+        if pid is not None:
+            try:
+                os.killpg(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pid = None
+        if pid is not None:
+            deadline = time.time() + timeout_s
+            while self.worker_pid(name) and time.time() < deadline:
+                time.sleep(0.05)
+            if self.worker_pid(name):
+                os.killpg(pid, signal.SIGKILL)
+        db.set_meta(self.conn, f"{name}_pid", None)
 
     def _stop_sync(self, timeout_s: float = 3.0) -> None:
-        pid = self.sync_pid()
-        if pid is None:
-            return
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
-        deadline = time.time() + timeout_s
-        while self.sync_pid() and time.time() < deadline:
-            time.sleep(0.05)
-        if self.sync_pid():
-            os.killpg(pid, signal.SIGKILL)
+        self._stop_worker("sync", timeout_s)
 
     def reset(self) -> None:
         """Make room for a new evening (review A1, no. 1). Only inside a directory
@@ -313,6 +392,9 @@ class Evening:
         `previous/<start>/` instead of deleting them. Clip numbers keep counting."""
         check_data_dir(self.root)
         self._stop_sync()  # it would write the old evening's results into the new one
+        self._stop_worker("shots")
+        self._stop_worker("audio")
+        self._stop_worker("brain")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"
@@ -330,7 +412,9 @@ class Evening:
                 shutil.rmtree(path)
         next_clip = db.get_meta(self.conn, "next_clip")
         with db.write(self.conn):
-            for table in ("sources", "segments", "clips", "journal", "evening"):
+            for table in ("sources", "segments", "clips", "journal", "evening", "shots",
+                          "signal_chunks", "beats", "beat_windows", "moments", "markers",
+                          "editor_calls"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)
