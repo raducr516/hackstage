@@ -118,14 +118,28 @@ class Backend(Protocol):
 
 
 def normalise(raw: Any, n: int) -> list[dict[str, Any]]:
-    """Check the answer covers frames 1..n and normalise the keys."""
+    """Check the answer exactly before it decides anything (A13, review AW no. 5):
+    one object per frame 1..n, each frame once, integer indices (not booleans),
+    every yes/no a real boolean and `shows` one of the allowed values. Anything
+    else is BackendError (the caller rejects the answer; its cost stays counted)."""
     items = raw.get("frames") if isinstance(raw, dict) else None
     if not isinstance(items, list):
         raise BackendError("răspunsul nu are lista de cadre")
     by_num: dict[int, dict] = {}
     for it in items:
-        if isinstance(it, dict) and isinstance(it.get("frame"), int):
-            by_num.setdefault(it["frame"], it)
+        num = it.get("frame") if isinstance(it, dict) else None
+        if not isinstance(num, int) or isinstance(num, bool):
+            raise BackendError("un cadru din răspuns nu are număr întreg")
+        if not 1 <= num <= n:
+            raise BackendError(f"răspunsul descrie cadrul {num}, care nu a fost trimis")
+        if num in by_num:
+            raise BackendError(f"răspunsul descrie cadrul {num} de două ori")
+        bad = [k for k in BOOL_KEYS if k in it and not isinstance(it[k], bool)]
+        if bad:
+            raise BackendError(f"cadrul {num} are răspunsuri care nu sunt da sau nu: {', '.join(bad)}")
+        if "shows" in it and it["shows"] not in SHOWS:
+            raise BackendError(f"cadrul {num} are o valoare necunoscută la „shows”")
+        by_num[num] = it
     out = []
     for i in range(1, n + 1):
         it = by_num.get(i)

@@ -25,6 +25,8 @@ from engine.journal import store as journal_store
 from engine.signals import analyze as an
 from engine.signals import potential as pot
 
+JUMP_S = float(os.environ.get("GREFIER_JUMP_S", "15"))  # A13: further behind: jump to the present
+KEEP_S = 2.0
 BATCH_SEGMENTS = 8  # 2 s audio segments per pass
 READ_TRIES = 3      # passes a segment may fail to read before it is skipped (review A5, no. 4)
 EVENING = ""        # signal_chunks.source_id of the evening-wide series
@@ -53,6 +55,7 @@ class AudioWatcher:
         self.drops: list[float] = []       # show times
         self.audio_end_show: float | None = None
         self.read_fails: dict[int, int] = {}  # segment idx -> passes it failed to read
+        self.lag = 0.0  # A13: seconds of indexed sound not analysed yet
 
     # ------------------------------------------------------------ setup
     def _setup(self, ref: c.Source) -> None:
@@ -74,10 +77,12 @@ class AudioWatcher:
     # ------------------------------------------------------------ one pass
     def step(self) -> int:
         ref = reference(self.ev)
-        if ref is None or self.done:
+        if ref is None or (self.done and ref.id == self.ref_id):
             return 0
         if self.analyzer is None or self.ref_id != ref.id:
+            self.done = False  # A13: the next recording of a playlist
             self._setup(ref)
+        self._catch_up(ref)
         rows = self.ev.conn.execute(
             "SELECT idx, source_start, source_end, file FROM segments WHERE source_id=? "
             "AND track='audio' AND idx>=? ORDER BY idx LIMIT ?",
@@ -85,6 +90,8 @@ class AudioWatcher:
         n = 0
         for r in rows:
             if r["idx"] != self.next_idx and n:
+                break
+            if n and self._catch_up(ref):  # A13: a pause in the middle of a batch
                 break
             try:
                 x, sr = sf.read(str(self.ev.root / r["file"]), dtype="float32", always_2d=False)
@@ -119,6 +126,41 @@ class AudioWatcher:
             self.done = True
         self._potential()
         return n
+
+    def _catch_up(self, ref: c.Source) -> bool:
+        """A13: more than JUMP_S of indexed sound not analysed: jump to the present
+        (the analyzer treats the gap as a hole) and say so in the journal."""
+        conn = self.ev.conn
+        last = conn.execute("SELECT end_t FROM segments WHERE source_id=? AND track='audio' "
+                            "ORDER BY idx DESC LIMIT 1", (ref.id,)).fetchone()
+        nxt = conn.execute("SELECT idx, start_t FROM segments WHERE source_id=? AND track='audio' "
+                           "AND idx>=? ORDER BY idx LIMIT 1", (ref.id, self.next_idx)).fetchone()
+        # behind the capture and behind the clock (sound indexed in bulk, as in a
+        # replay without a running clock, is not "late")
+        self.lag = 0.0 if last is None or nxt is None else max(
+            0.0, min(last["end_t"], self.ev.now_t()) - nxt["start_t"])
+        if self.lag <= JUMP_S or getattr(ref.capture_state, "value", ref.capture_state) != "running":
+            return False  # only while the capture runs: what is recorded already waits its turn
+        to = conn.execute("SELECT idx, start_t FROM segments WHERE source_id=? AND track='audio' "
+                          "AND idx>? AND start_t >= ? ORDER BY idx LIMIT 1",
+                          (ref.id, self.next_idx, float(last["end_t"]) - KEEP_S)).fetchone()
+        if to is None:
+            return False
+        a = f"{float(nxt['start_t']):.1f}".replace(".", ",")
+        b = f"{float(to['start_t']):.1f}".replace(".", ",")
+        with db.write(conn):
+            self.ev.journal(f"Analiza sunetului rămăsese cu {self.lag:.0f} s în urmă; a sărit la "
+                            f"prezent. Golul {a}–{b} s nu a fost analizat.", ref.id,
+                            gap_s=round(float(to["start_t"]) - float(nxt["start_t"]), 2))
+        self.next_idx = int(to["idx"])
+        prog = db.get_meta(conn, "audio_progress") or {}
+        prog[ref.id] = {"next_idx": self.next_idx}
+        db.set_meta(conn, "audio_progress", prog)
+        self.lag = 0.0
+        return True
+
+    def lag_s(self) -> float | None:
+        return None if self.analyzer is None else round(self.lag, 1)
 
     # ------------------------------------------------------------ writing
     def _skip(self, ref: c.Source, r) -> None:
@@ -256,9 +298,13 @@ class AudioWatcher:
 
     # ------------------------------------------------------------ loop
     def run(self, interval_s: float = 0.5) -> None:
+        from engine.capture.evening import playlist_pending
+        from engine.core import heartbeat
         while True:
             n = self.step()
-            if db.get_meta(self.ev.conn, "started_epoch") is None or self.done:
+            heartbeat.beat(self.ev.conn, "audio", lag_s=self.lag_s())
+            if db.get_meta(self.ev.conn, "started_epoch") is None or \
+                    (self.done and not playlist_pending(self.ev.conn)):
                 return
             if n == 0:
                 time.sleep(interval_s)

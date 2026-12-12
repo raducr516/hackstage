@@ -41,7 +41,8 @@ MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
 MARKER = ".grefier-data"
 KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
                "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log",
-               "uploads"}
+               "uploads", "capture.log", "server.log", "brain.log", "audio.log", "render.log",
+               "chat.log"}
 OWNED_BY_EVENING = ("sources", "shots", "uploads")  # capture media, shot thumbnails, received files (A12)
 
 
@@ -65,8 +66,18 @@ MAX_SOURCES = 8  # AQ: four cameras and the desk mix are five sources (the plan 
 
 def load_preset(path: Path | str) -> dict:
     """A preset: {name, speed, sources: [{id, name, input_kind, uri, angle,
-    rights, start_position_s, offset_s?, avoid_regions?}]}. No video inside."""
+    rights, start_position_s, offset_s?, avoid_regions?}]}. No video inside.
+    A13: or a playlist {name, speed, playlist: [preset paths], repeat?, min_length_s?}:
+    the recordings run one after another on one show clock, each with its own sources."""
     preset = json.loads(Path(path).read_text(encoding="utf-8"))
+    if "playlist" in preset:
+        items = preset.get("playlist") or []
+        if not items or not all(isinstance(x, str) for x in items):
+            raise ValueError("lista de redare trebuie să numească cel puțin un preset")
+        for item in items:
+            if "playlist" in load_preset(item_path(item)):
+                raise ValueError("o listă de redare nu poate conține altă listă")
+        return preset
     if not 1 <= len(preset.get("sources", [])) <= MAX_SOURCES:
         raise ValueError(f"un preset are între 1 și {MAX_SOURCES} surse")
     ids = [str(s.get("id", "")) for s in preset["sources"]]
@@ -74,6 +85,41 @@ def load_preset(path: Path | str) -> dict:
     if dup:  # A1 backlog no. 2: refused before anything starts
         raise ValueError(f"două surse au același id: {', '.join(dup)}")
     return preset
+
+
+def item_path(item: str) -> Path:
+    """A playlist item: a preset path, absolute or relative to the repository."""
+    p = Path(os.path.expanduser(item))
+    return p if p.is_absolute() else ROOT / p
+
+
+def item_specs(item: dict, k: int) -> list[dict]:
+    """The sources of playlist item `k` (1-based): ids and names made unique for the
+    evening, so segments, shots, sync and clips of two items never mix."""
+    out = []
+    for spec in item["sources"]:
+        out.append({**spec, "id": f"p{k}-{spec['id']}", "name": f"{spec.get('name', spec['id'])} · {k}"})
+    return out
+
+
+def playlist_pending(conn) -> bool:
+    """A13: a playlist evening with recordings still to come (or the next one not
+    started yet): the capture is not over even if every source has ended."""
+    pl = db.get_meta(conn, "playlist")
+    return isinstance(pl, dict) and not pl.get("done", False)
+
+
+def capture_over(conn, sources: list) -> bool:
+    """Every source has ended and no recording is left in the playlist."""
+    return bool(sources) and all(getattr(s.capture_state, "value", s.capture_state)
+                                 in ("ended", "failed", "refused") for s in sources) \
+        and not playlist_pending(conn)
+
+
+def current_item_ids(conn) -> set[str] | None:
+    """The source ids of the playlist item now playing; None without a playlist."""
+    pl = db.get_meta(conn, "playlist")
+    return set(pl.get("current_ids") or []) if isinstance(pl, dict) else None
 
 
 def resolve_uri(uri: str) -> str:
@@ -324,15 +370,37 @@ class Evening:
         self.reset()
 
         speed = float(speed or preset.get("speed", 1))
+        specs = preset["sources"] if "playlist" not in preset else None
+        if specs is None:  # A13: a playlist starts with its first recording
+            item = load_preset(item_path(preset["playlist"][0]))
+            specs = item_specs(item, 1)
+            db.set_meta(self.conn, "playlist", {
+                "name": preset.get("name", ""), "items": preset["playlist"],
+                "repeat": bool(preset.get("repeat", False)),
+                "min_length_s": float(preset.get("min_length_s", 0)), "index": 0, "count": 1,
+                "pass": 1, "done": False, "current_ids": [x["id"] for x in specs],
+                "starts": [{"k": 1, "t": 0.0, "pass": 1, "name": item.get("name", "")}]})
+            preset = {**item, "sources": specs, "playlist_name": preset.get("name", "")}
         db.set_meta(self.conn, "preset", preset)
         db.set_meta(self.conn, "preset_path", str(preset_path))
         db.set_meta(self.conn, "speed", speed)
         db.set_meta(self.conn, "started_at", now_iso())
         db.set_meta(self.conn, "started_epoch", time.time())
+        self._start_sources(specs, speed, 0.0)
+        self._spawn_sync()
+        self._spawn_shots()
+        self._spawn_audio()
+        self._spawn_brain()
+        self._spawn_render()
+        return self.sources()
 
-        ref = reference_id(preset)
-        for spec in preset["sources"]:
+    def _start_sources(self, specs: list[dict], speed: float, t0: float) -> None:
+        """Start the capture of `specs`; show time `t0` is their start (A13: a playlist
+        item after the first starts where the evening's clock is)."""
+        ref = reference_id({"sources": specs})
+        for spec in specs:
             src = make_source(spec)
+            src.offset_s = round(src.offset_s + t0, 3)
             if src.id == ref:  # the show clock is this source's sound
                 src.sync_reference, src.sync_state = True, "locked"
             src.capture_state = "starting"
@@ -350,12 +418,46 @@ class Evening:
             pid = self._spawn(src, uri, speed, media)
             src.capture_state = "running"
             self.save_source(src, media, pid)
-        self._spawn_sync()
-        self._spawn_shots()
-        self._spawn_audio()
-        self._spawn_brain()
-        self._spawn_render()
-        return self.sources()
+
+    def advance_playlist(self) -> bool:
+        """A13: when every source of the playing recording has ended, the next one
+        starts at the present show time (or the list ends). Runs in the indexer.
+        Returns True when something changed."""
+        pl = db.get_meta(self.conn, "playlist")
+        if not isinstance(pl, dict) or pl.get("done") or db.get_meta(self.conn, "stopping", False):
+            return False
+        cur = set(pl.get("current_ids") or [])
+        states = {s.id: getattr(s.capture_state, "value", s.capture_state) for s in self.sources()}
+        if any(states.get(i) in ("starting", "running") for i in cur):
+            return False
+        t = self.now_t()
+        nxt = (pl["index"] + 1) % len(pl["items"])
+        if nxt == 0 and (not pl.get("repeat") or t >= pl.get("min_length_s", 0)):
+            pl["done"] = True
+            db.set_meta(self.conn, "playlist", pl)
+            with db.write(self.conn):
+                self.journal(f"Lista de redare s-a încheiat după {len(pl['starts'])} înregistrări "
+                             f"și {pl['pass']} treceri.")
+            return True
+        item = load_preset(item_path(pl["items"][nxt]))
+        k = pl["count"] + 1
+        specs = item_specs(item, k)
+        pass_no = pl["pass"] + (1 if nxt == 0 else 0)
+        pl.update(index=nxt, count=k, current_ids=[x["id"] for x in specs], **{"pass": pass_no})
+        pl["starts"].append({"k": k, "t": round(t, 3), "pass": pass_no, "name": item.get("name", "")})
+        with db.write(self.conn):
+            # the new recording's sound becomes the show clock; the ended sources keep
+            # their offsets (their clips are cut by source time)
+            self.conn.execute("UPDATE sources SET sync_reference=0 WHERE sync_reference=1")
+            db.set_meta(self.conn, "playlist", pl)
+            preset = db.get_meta(self.conn, "preset") or {}
+            db.set_meta(self.conn, "preset", {**item, "sources": specs,
+                                              "playlist_name": preset.get("playlist_name", "")})
+            when = f"{t:.1f}".replace(".", ",")
+            self.journal(f"Schimbare de înregistrare: începe partea {k} a serii, "
+                         f"„{item.get('name', '')}” (trecerea {pass_no}), la {when} s.", t_s=t)
+        self._start_sources(specs, self.speed(), t)
+        return True
 
     # ------------------------------------------------------------ the sync process
 
@@ -395,15 +497,19 @@ class Evening:
             import sys
             self._spawn_worker("render", [sys.executable, "-m", "engine.render", "watch"])
 
-    def _spawn_worker(self, name: str, args: list[str]) -> None:
-        if not self.running_pids():
-            return
+    def _spawn_worker(self, name: str, args: list[str], force: bool = False,
+                      extra_env: dict | None = None) -> int | None:
+        """A worker in its own session, its output in <data>/<name>.log. Without
+        `force` only while the capture runs; the supervisor (A13) forces it."""
+        if not force and not self.running_pids():
+            return None
         log = open(self.root / f"{name}.log", "ab")
         proc = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=log, start_new_session=True,
-                                env={**os.environ, "GREFIER_DATA": str(self.root)})
+                                env={**os.environ, **(extra_env or {}), "GREFIER_DATA": str(self.root)})
         log.close()
         db.set_meta(self.conn, f"{name}_pid", {"pid": proc.pid, "started": process_stamp(proc.pid)})
+        return proc.pid
 
     def worker_pid(self, name: str) -> int | None:
         """A worker's pid, only while that very process runs (same start time as
@@ -451,6 +557,27 @@ class Evening:
     def _stop_sync(self, timeout_s: float = 3.0) -> None:
         self._stop_worker("sync", timeout_s)
 
+    def _wait_for_renders(self) -> None:
+        """Review A3 no. 3: a clip being rendered finishes before its folder and rows
+        go; no new render starts meanwhile (`closing`). A render that does not end
+        within GREFIER_RENDER_WAIT_S refuses the new evening (Romanian) and changes nothing."""
+        from engine.queue import store
+        wait_s = float(os.environ.get("GREFIER_RENDER_WAIT_S", "120"))
+        db.set_meta(self.conn, "closing", True)
+        try:
+            deadline = time.time() + wait_s
+            busy = store.renders_in_progress(self.root, self.conn)
+            while busy and time.time() < deadline:
+                time.sleep(0.2)
+                busy = store.renders_in_progress(self.root, self.conn)
+            if busy:
+                raise RuntimeError(f"se randează încă {', '.join(busy)}; seara nouă nu a pornit. "
+                                   "Încercați din nou după ce clipul intră în coadă.")
+        except BaseException:
+            db.set_meta(self.conn, "closing", False)
+            raise
+        # `closing` stays on while the workers stop; reset() clears it at its end
+
     def reset(self) -> None:
         """Make room for a new evening (review A1, no. 1). Only inside a directory
         the application recognises as its own; refuses otherwise. Deletes the
@@ -459,6 +586,7 @@ class Evening:
         moves the previous evening's clips with their queue rows to
         `previous/<start>/` instead of deleting them. Clip numbers keep counting."""
         check_data_dir(self.root)
+        self._wait_for_renders()
         self._stop_sync()  # it would write the old evening's results into the new one
         self._stop_worker("shots")
         self._stop_worker("audio")
@@ -496,6 +624,9 @@ class Evening:
                 self.conn.execute("DELETE FROM vision")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)
+        from engine.core import heartbeat
+        heartbeat.clear(self.conn)  # A13: the old evening's beats and restarts
+        db.set_meta(self.conn, "closing", False)
         (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
 
     def _spawn(self, src: c.Source, uri: str, speed: float, media: str) -> int:
@@ -561,15 +692,19 @@ class Evening:
                 self.journal(f"Sursa „{src.name}” a căzut; acoperirea ei se oprește.",
                              src.id, last_t=float(last or 0))
             self.save_source(src)
+        self.advance_playlist()
         return added
 
     def watch(self, interval_s: float = 0.5, until_done: bool = True) -> None:
         """Index until every source has ended (or forever if until_done is False)."""
+        from engine.core import heartbeat
         while True:
             self.index_once()
+            heartbeat.beat(self.conn, "capture", message=f"{len(self.running_pids())} surse în captură")
             if until_done and not self.running_pids():
                 self.index_once()
-                if not any(s.capture_state == "running" for s in self.sources()):
+                if not any(s.capture_state == "running" for s in self.sources()) and \
+                        not playlist_pending(self.conn):
                     if db.get_meta(self.conn, "stopped_epoch") is None:
                         db.set_meta(self.conn, "stopped_epoch", time.time())
                     return
@@ -579,6 +714,10 @@ class Evening:
 
     def stop(self, timeout_s: float = 10.0) -> None:
         db.set_meta(self.conn, "stopping", True)
+        pl = db.get_meta(self.conn, "playlist")
+        if isinstance(pl, dict) and not pl.get("done"):  # A13: nothing more starts
+            pl["done"] = True
+            db.set_meta(self.conn, "playlist", pl)
         pids = self.running_pids()
         for pid in pids.values():
             try:

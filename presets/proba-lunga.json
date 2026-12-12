@@ -1,0 +1,10 @@
+{
+ "name": "Proba lungă: patru camere și mixul, apoi trei camere și mixul, reluate până trec 62 de minute",
+ "speed": 1,
+ "playlist": [
+  "presets/byam-patru-camere-mix.json",
+  "presets/camino-trei-camere-mix.json"
+ ],
+ "repeat": true,
+ "min_length_s": 3720
+}

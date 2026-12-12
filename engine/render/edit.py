@@ -474,6 +474,9 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
                                        name_band=text_layer.band_text(preset))
                 t_s = time.monotonic()
                 subs, _why = ([], "")
+                from engine.core.heartbeat import reduction_level
+                if spoken and reduction_level(conn) >= 2:  # A13: speech recognition is off now
+                    spoken, _why = [], "recunoașterea vorbirii e oprită cât laptopul nu ține pasul"
                 if spoken:  # never a lost clip for the subtitles (A10)
                     try:
                         subs, _why = speech.for_clip(ffmpeg, tmp / "clean.mp4", spoken, duration)

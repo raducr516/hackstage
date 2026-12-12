@@ -370,10 +370,17 @@ class VisionError(Exception):
     """No usable answer (Romanian message)."""
 
 
-def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
+def _index(x, idx) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool) and x in idx
+
+
+def check(answer: dict, cameras: list[str], idx: list[int], sent: dict | None = None) -> dict:
     """The whole answer of one request, checked before anything is stored (review
     A9T no. 3): every view, state and performer must carry every field with an
-    allowed value; one that does not makes the answer unusable."""
+    allowed value; one that does not makes the answer unusable. A13 (review AW
+    no. 5): exactly, too: integer instants (not booleans), no camera or instant that
+    was not asked, no view or state twice, and, with `sent` ({camera: {instant: …}}),
+    a view for every frame that was sent."""
     if not isinstance(answer, dict):
         raise VisionError("răspunsul nu e un obiect")
     perf, states, views = answer.get("performers"), answer.get("states"), answer.get("views")
@@ -385,16 +392,25 @@ def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
         r = p.get("ref_face")
         if r is not None and (isinstance(r, bool) or r not in range(len(PERFORMERS) + 1)):
             raise VisionError("un interpret din răspuns are o poziție greșită în imaginea de referință")
+    seen_states = set()
     for x in states:
-        if not (isinstance(x, dict) and x.get("i") in idx and x.get("performer") in PERFORMERS
+        if not (isinstance(x, dict) and _index(x.get("i"), idx) and x.get("performer") in PERFORMERS
                 and x.get("state") in STATES):
             raise VisionError("o stare din răspuns nu e întreagă")
+        if (x["i"], x["performer"]) in seen_states:
+            raise VisionError(f"starea interpretului {x['performer']} la clipa {x['i']} apare de două ori")
+        seen_states.add((x["i"], x["performer"]))
     good = []
+    seen = set()
     for v in views:
         if not isinstance(v, dict):
             raise VisionError("o cameră din răspuns nu e descrisă")
-        if v.get("camera") not in cameras or v.get("i") not in idx:
-            continue  # a camera or instant that was not asked is left out
+        if v.get("camera") not in cameras or not _index(v.get("i"), idx):
+            raise VisionError(f"răspunsul descrie camera {v.get('camera')} la clipa {v.get('i')}, "
+                              "care nu a fost cerută")
+        if (v["camera"], v["i"]) in seen:
+            raise VisionError(f"camera {v['camera']} la clipa {v['i']} apare de două ori")
+        seen.add((v["camera"], v["i"]))
         if (v.get("shows") not in KINDS or not isinstance(v.get("who"), list)
                 or any(p not in PERFORMERS for p in v["who"])
                 or not isinstance(v.get("face_visible"), bool) or not isinstance(v.get("face_whole"), bool)
@@ -403,6 +419,12 @@ def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
         good.append(v)
     if not good:
         raise VisionError("răspunsul nu descrie nicio cameră")
+    if sent is not None:
+        missing = [(cam, i) for cam in cameras for i in idx if i in (sent.get(cam) or {})
+                   and (cam, i) not in seen]
+        if missing:
+            cam, i = missing[0]
+            raise VisionError(f"răspunsul nu descrie camera {cam} la clipa {i}, deși cadrul a fost trimis")
     return {"performers": perf, "states": states, "views": good}
 
 
@@ -537,8 +559,8 @@ def stored(conn: sqlite3.Connection, moment_id: str) -> dict | None:
     if not row:
         return None
     data = json.loads(row["data"])
-    if data.get("pending") or data.get("evening") != evening_of(conn):
-        return None
+    if data.get("pending") or data.get("failed") or data.get("evening") != evening_of(conn):
+        return None  # A13 (review AQ no. 2): a batch that failed whole is final, not a table
     return data
 
 
@@ -561,6 +583,18 @@ def claim(conn: sqlite3.Connection, moment_id: str) -> str:
                      "VALUES (?,?,0,?)", (moment_id, time.time(),
                                           json.dumps({"pending": True, "evening": ev, "pid": os.getpid()})))
     return "mine"
+
+
+def claim_state(conn: sqlite3.Connection, moment_id: str) -> str | None:
+    """"pending", "failed", "done" or None for this moment of this evening."""
+    ensure_table(conn)
+    row = conn.execute("SELECT data FROM vision WHERE moment_id=?", (moment_id,)).fetchone()
+    if not row:
+        return None
+    d = json.loads(row["data"])
+    if d.get("evening") != evening_of(conn):
+        return None
+    return "pending" if d.get("pending") else "failed" if d.get("failed") else "done"
 
 
 def release(conn: sqlite3.Connection, moment_id: str) -> None:
@@ -592,12 +626,13 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
         while time.monotonic() < end:
             time.sleep(0.5)
             have = stored(conn, moment_id)
-            if have is not None:
+            if have is not None or claim_state(conn, moment_id) == "failed":
                 return have
         return None
     times = instants(a, b, float(cfg["every_s"]), int(cfg["max_instants"]))
     t0 = time.monotonic()
     replies: list = []
+    asked = False  # A13: once a batch went out, its failure is final for this moment
     try:
         per, sent, ref = pictures(conn, root, cams, times, int(cfg["faces_per_frame"]))
         if not sent:
@@ -618,7 +653,7 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
             except claude.ClaudeError as exc:
                 return None, None, str(exc)
             try:
-                return reply, reconcile(check(reply.answer, ids, idx), n_faces), None
+                return reply, reconcile(check(reply.answer, ids, idx, sent), n_faces), None
             except VisionError as exc:
                 claude.reject(reply, str(exc))  # its cost stays counted
                 return reply, None, str(exc)
@@ -627,6 +662,7 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
         # by then is left to finish in its thread (claude.request settles its ledger row
         # itself) or is never started, and its instants go to the local measure
         pool = ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel", 4))))
+        asked = True
         futs = [pool.submit(ask, idx) for idx in chunks]
         done, late = wait(futs, timeout=float(cfg.get("deadline_s", 25.0)))
         pool.shutdown(wait=False, cancel_futures=True)
@@ -641,7 +677,12 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
             raise VisionError(errors[0] if errors else "niciun răspuns")
         table = derive(parts, times, sent)
     except VisionError as exc:
-        release(conn, moment_id)
+        if asked:  # review AQ no. 2: no second full batch for this moment
+            _record(conn, moment_id, {"moment_id": moment_id, "evening": evening_of(conn),
+                                      "failed": True, "reason": str(exc),
+                                      "cost_usd": round(sum(r.cost_usd for r in replies), 5)})
+        else:
+            release(conn, moment_id)
         if note:
             note(f"Camerele fazei {moment_id} nu au putut fi privite de Claude ({exc}); "
                  "decide măsura locală.")

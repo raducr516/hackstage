@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.16.0"
+CONTRACT_VERSION = "0.17.0"
 
 
 class Model(BaseModel):
@@ -600,6 +600,7 @@ class ProcessStatus(Model):
     heartbeat_at: str | None = None
     lag_s: float | None = None
     message: str = ""
+    restarts: int = 0  # 0.17.0 (A13): times the supervisor restarted it this evening
 
 
 class Figures(Model):
@@ -615,6 +616,19 @@ class Figures(Model):
     journal_lag_s: float | None = None
     median_clip_latency_s: float | None = None
     median_render_s: float | None = None
+    # 0.17.0 (A13): the long run's figures, from the evening's own records
+    # (engine/core/figures.py; "per hour" = per hour of show time, cost per wall hour)
+    show_s: float | None = None
+    clips_per_hour: float | None = None
+    clips_per_hour_first_pass: float | None = None  # playlist: until its second pass starts
+    p90_clip_latency_s: float | None = None
+    capture_lost_s: float | None = None
+    missing_segments: int | None = None
+    work_per_clip_first_10min_s: float | None = None
+    work_per_clip_last_10min_s: float | None = None
+    claude_usd_per_hour: float | None = None
+    claude_usd_per_clip: float | None = None
+    restarts: dict[str, int] = {}  # by process: capture, sync, shots, audio, brain, render, server
 
 
 class ShowClock(Model):

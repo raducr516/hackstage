@@ -115,6 +115,15 @@ CREATE TABLE IF NOT EXISTS editor_calls (  -- A6: one row per Redactor answer (a
     ok INTEGER NOT NULL DEFAULT 1,
     note TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS heartbeats (  -- A13: one row per supervised process (engine/core/heartbeat.py)
+    name TEXT PRIMARY KEY,
+    pid INTEGER,
+    state TEXT NOT NULL,        -- running | done | failed
+    beat_epoch REAL NOT NULL,
+    lag_s REAL,
+    message TEXT NOT NULL DEFAULT '',
+    restarts INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq

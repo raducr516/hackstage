@@ -47,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, _stop)
         signal.signal(signal.SIGTERM, _stop)
         ev.watch()
+        from engine.core import heartbeat
+        heartbeat.done(ev.conn, "capture")
         return 0
     if args.cmd == "stop":
         ev.stop()

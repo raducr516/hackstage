@@ -68,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "watch":
         try:
             print(json.dumps(SyncWatcher(ev).run(), ensure_ascii=False))
+            from engine.core import heartbeat
+            heartbeat.done(ev.conn, "sync")
         finally:  # review A3, no. 2: no stale pid for the next evening to signal
             ev.clear_sync_pid(os.getpid())
         return 0
