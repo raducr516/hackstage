@@ -166,6 +166,8 @@ def test_live_server_reads_the_evening(tmp_path, monkeypatch):
     assert cl.get("/api/health").json()["mode"] == "live"
     state = c.State.model_validate(cl.get("/api/state").json())
     assert [s.capture_state for s in state.sources] == ["ended", "refused"]
+    assert state.clock.name == "scurt"  # 0.12.0: the evening's name, from the preset
+    assert state.uploads == []  # 0.12.0: planned (A12), empty in live
     assert state.segments and all(s.file.startswith("/media/sources/desk/") for s in state.segments)
     audio = cl.get("/api/segments", params={"track": "audio"}).json()
     r = cl.get(audio[0]["file"])

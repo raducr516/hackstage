@@ -59,7 +59,13 @@ class CutPlan:
     span: Span          # the archive files and the source interval of this cut
     frames: int
     first_frame: int    # k_i
-    crop: tuple[int, int, int, int] | None  # w, h, x, y in source pixels
+    crop: tuple[int, int, int, int] | None  # w, h, x, y in source pixels (the first key)
+    move: tuple[str, str] | None = None     # A9: x and y expressions in t when the crop moves
+    zoom: tuple[str, str, str] | None = None  # A9T: zoompan z, x, y when the crop's size moves
+    upscale: int = 3                        # A9T: the stage before zoompan, enlarged (smooth moves)
+    widened: tuple[int, int, int] | None = None  # A9T: (w, x, background x) of a wider window
+    lead: int = 0                           # A9T: frames before the cut's start (a dissolve in)
+    tail: int = 0                           # A9T: frames after its end (a dissolve out)
 
 
 def crop_box(key: c.CropKey | None, width: int | None, height: int | None
@@ -79,6 +85,76 @@ def crop_box(key: c.CropKey | None, width: int | None, height: int | None
     return w, h, x, y
 
 
+def crop_track(keys: list[c.CropKey], width: int | None, height: int | None, show0: float
+               ) -> tuple[tuple[int, int, int, int] | None, tuple[str, str] | None]:
+    """A9: the whole trajectory (block A8 used only the first key). The crop's size
+    is the first key's (constant within a cut); its corner follows the keys,
+    straight lines between them, as expressions of the filter's `t` (0 at the cut's
+    first output frame, show time `show0`): x(t) = x0 + sum of slope_j * clip(t -
+    t_j, 0, d_j), a flat sum, clamped inside the picture. None when it is still."""
+    box = crop_box(keys[0] if keys else None, width, height)
+    if box is None or len(keys) < 2:
+        return box, None
+    w, h, _, _ = box
+    xs = [min(max(k.cx * width - w / 2, 0.0), width - w) for k in keys]
+    ys = [min(max(k.cy * height - h / 2, 0.0), height - h) for k in keys]
+    if max(xs) - min(xs) < 0.5 and max(ys) - min(ys) < 0.5:
+        return (w, h, int(round(xs[0])), int(round(ys[0]))), None
+    ts = [k.t - show0 for k in keys]
+
+    def expr(vals: list[float], hi: float) -> str:
+        terms = [f"{vals[0]:.2f}"]
+        for j in range(len(vals) - 1):
+            d = ts[j + 1] - ts[j]
+            if d <= 1e-6 or abs(vals[j + 1] - vals[j]) < 1e-3:
+                continue
+            terms.append(f"{(vals[j + 1] - vals[j]) / d:+.4f}*clip(t-{ts[j]:.4f},0,{d:.4f})")
+        return f"clip({''.join(terms)},0,{hi:.0f})"
+    return box, (expr(xs, width - w), expr(ys, height - h))
+
+
+def _lin(vals: list[float], ts: list[float], var: str) -> str:
+    """A piecewise-linear function of `var` through (ts[j], vals[j]), as a flat sum."""
+    terms = [f"{vals[0]:.4f}"]
+    for j in range(len(vals) - 1):
+        d = ts[j + 1] - ts[j]
+        if d <= 1e-6 or abs(vals[j + 1] - vals[j]) < 1e-6:
+            continue
+        terms.append(f"{(vals[j + 1] - vals[j]) / d:+.6f}*clip({var}-{ts[j]:.4f},0,{d:.4f})")
+    return "(" + "".join(terms) + ")"
+
+
+def zoom_track(keys: list[c.CropKey], width: int, height: int, show0: float, up: int = 3
+               ) -> tuple[tuple[int, int, int, int], tuple[str, str], tuple[str, str, str]]:
+    """A9T: a crop whose size changes (a push-in or pull-out inside a held shot). Stage
+    one crops the largest window of the move, following its centre (expressions of
+    `t`); stage two, enlarged `up` times (sub-pixel steps), is zoompan: zoom =
+    largest / current width, the current window placed inside the first one
+    (expressions of the output frame number `on`, at 30 frames per second)."""
+    W, H = float(width), float(height)
+    big = max(keys, key=lambda k: k.w)
+    box = crop_box(big, width, height)
+    w0, h0 = box[0], box[1]
+    ts = [k.t - show0 for k in keys]
+    cxs = [k.cx * W for k in keys]
+    cys = [k.cy * H for k in keys]
+    wps = [k.w * W for k in keys]
+
+    def stage1(var: str) -> tuple[str, str]:
+        x0 = f"clip({_lin(cxs, ts, var)}-{w0 / 2:.2f},0,{W - w0:.0f})"
+        y0 = f"clip({_lin(cys, ts, var)}-{h0 / 2:.2f},0,{H - h0:.0f})"
+        return x0, y0
+    x1, y1 = stage1("t")
+    T = f"(on/{OUT_FPS})"
+    X0, Y0 = stage1(T)
+    wv = _lin(wps, ts, T)
+    hv = f"({wv}*{h0 / w0:.6f})"
+    z = f"{w0:.0f}/{wv}"
+    x = f"{up}*clip({_lin(cxs, ts, T)}-{wv}/2-{X0},0,{w0:.0f}-{wv})"
+    y = f"{up}*clip({_lin(cys, ts, T)}-{hv}/2-{Y0},0,{h0:.0f}-{hv})"
+    return box, (x1, y1), (z, x, y)
+
+
 def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
               sources: dict[str, c.Source]) -> tuple[list[CutPlan], Span, list[int]]:
     ks = frame_bounds(edit)
@@ -91,12 +167,40 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
         if x.offset_s is not None:
             src = src.model_copy(update={"offset_s": x.offset_s})
         n = ks[i + 1] - ks[i]
-        show = t0 + ks[i] / OUT_FPS  # the show time output frame k_i stands for
         move = (x.picture_start_t if x.picture_start_t is not None else x.start_t) - x.start_t
-        span = covered_span(conn, root, src, show + move, show + move + n / OUT_FPS,
-                            x.start_t + move, x.end_t + move)
-        cuts.append(CutPlan(src, span, n, ks[i], crop_box(x.crop[0] if x.crop else None,
-                                                          src.width, src.height)))
+        # A9T: a dissolve takes half its frames from before the cut and half from after
+        lead = (x.transition_frames // 2) if (i > 0 and x.transition == "dissolve") else 0
+        nxt = edit.cuts[i + 1] if i + 1 < len(edit.cuts) else None
+        tail = (nxt.transition_frames // 2) if (nxt is not None and nxt.transition == "dissolve") else 0
+        lead, tail = min(lead, n // 2), min(tail, n // 2)
+        show = t0 + (ks[i] - lead) / OUT_FPS  # the show time of the cut's first output frame
+        try:
+            span = covered_span(conn, root, src, show + move, show + move + (n + lead + tail) / OUT_FPS,
+                                x.start_t + move - lead / OUT_FPS, x.end_t + move + tail / OUT_FPS)
+        except ClipError:  # the archive ends there: a straight cut
+            lead = tail = 0
+            show = t0 + ks[i] / OUT_FPS
+            span = covered_span(conn, root, src, show + move, show + move + n / OUT_FPS,
+                                x.start_t + move, x.end_t + move)
+        n_out = n
+        if x.widened and src.width and src.height and x.crop:
+            # A9T: a wider window (full height, `w` of the width) over a blurred copy
+            k = x.crop[0]
+            wf = min(src.width, 2 * int(round(k.w * src.width / 2)))
+            xf = int(round(min(max(k.cx * src.width - wf / 2, 0), src.width - wf)))
+            bg = crop_box(c.CropKey(t=k.t, cx=k.cx, cy=0.5, w=0.3164), src.width, src.height)
+            cuts.append(CutPlan(src, span, n + lead + tail, ks[i], bg, None, None, widened=(wf, xf, bg[2]),
+                                lead=lead, tail=tail))
+        elif src.width and src.height and len({round(k.w, 4) for k in x.crop}) > 1:
+            box, motion, zoom = zoom_track(x.crop, src.width, src.height, show)
+            cuts.append(CutPlan(src, span, n + lead + tail, ks[i], box, motion, zoom, lead=lead, tail=tail))
+        else:
+            box, motion = crop_track(x.crop, src.width, src.height, show)
+            cuts.append(CutPlan(src, span, n + lead + tail, ks[i], box, motion, lead=lead, tail=tail))
+    # a dissolve needs both sides: a lead without the tail before it is dropped
+    for a_, b_ in zip(cuts, cuts[1:]):
+        if b_.lead != a_.tail:
+            pass  # both come from the same transition_frames; kept equal above
     audio = sources.get(edit.audio_source_id)
     if audio is None:
         raise ClipError(f"Sursa de sunet „{edit.audio_source_id}” nu e în seară.")
@@ -120,6 +224,13 @@ def covered_span(conn: sqlite3.Connection, root: Path, src: c.Source, a: float, 
     return Span(span.files, span.src_start - (lo - a), span.src_end + (b - hi))
 
 
+def _scaler(cp: CutPlan) -> str:
+    """A9: a virtual framing (crop shorter than the picture) is enlarged with
+    lanczos, a little sharper than bicubic at 4x; the standard crop keeps bicubic."""
+    height = getattr(cp.source, "height", None)
+    return "lanczos" if cp.crop and height and cp.crop[1] < 0.9 * height else "bicubic"
+
+
 def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
                        ass_name: str = "overlay.ass") -> list[str]:
     """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 and final.mp4."""
@@ -127,18 +238,62 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
     inputs, parts = [], []
     for i, cp in enumerate(cuts):
         s, e = cp.span.src_start, cp.span.src_end
-        crop = (f"crop={cp.crop[0]}:{cp.crop[1]}:{cp.crop[2]}:{cp.crop[3]}" if cp.crop
-                else "crop=trunc(ih*9/16/2)*2:ih")
+        if cp.crop and cp.move:  # A9: the crop follows the trajectory, frame by frame
+            crop = f"crop=w={cp.crop[0]}:h={cp.crop[1]}:x='{cp.move[0]}':y='{cp.move[1]}':exact=1"
+        else:
+            crop = (f"crop={cp.crop[0]}:{cp.crop[1]}:{cp.crop[2]}:{cp.crop[3]}" if cp.crop
+                    else "crop=trunc(ih*9/16/2)*2:ih")
+        if cp.widened:  # A9T: the wider window over a blurred, darkened copy of the frame
+            wf, xf, xb = cp.widened
+            h = cp.source.height
+            hf = 2 * int(round(OUT_W * h / wf / 2))
+            from engine.edit.plan import load_config
+            wc = load_config().get("widen") or {}
+            blur, dark = int(wc.get("blur", 24)), float(wc.get("darken", 0.35))
+            parts.append(
+                f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
+                f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
+                f"trim=end_frame={cp.frames},split=2[wb{i}][wf{i}]")
+            parts.append(f"[wb{i}]crop={cp.crop[0]}:{cp.crop[1]}:{xb}:0,scale={OUT_W // 4}:{OUT_H // 4},"
+                         f"boxblur={max(blur // 4, 2)}:2,scale={OUT_W}:{OUT_H}:flags=bicubic,"
+                         f"lutyuv=y=val*{1 - dark:.3f}[wB{i}]")
+            parts.append(f"[wf{i}]crop={wf}:{h}:{xf}:0,scale={OUT_W}:{hf}:flags=bicubic[wF{i}]")
+            parts.append(f"[wB{i}][wF{i}]overlay=x=0:y={(OUT_H - hf) // 2},setsar=1,format=yuv420p[v{i}]")
+            inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
+            continue
+        if cp.zoom:  # A9T: the crop's size moves (a slow push-in or pull-out)
+            w0, h0 = cp.crop[0], cp.crop[1]
+            up = cp.upscale
+            look = (f"crop=w={w0}:h={h0}:x='{cp.move[0]}':y='{cp.move[1]}':exact=1,"
+                    f"scale={w0 * up}:{h0 * up}:flags=lanczos,"
+                    f"zoompan=z='{cp.zoom[0]}':x='{cp.zoom[1]}':y='{cp.zoom[2]}':d=1:"
+                    f"s={OUT_W}x{OUT_H}:fps={OUT_FPS}")
+        else:
+            look = f"{crop},scale={OUT_W}:{OUT_H}:flags={_scaler(cp)}"
         parts.append(
             f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
             f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
-            f"trim=end_frame={cp.frames},{crop},"
-            f"scale={OUT_W}:{OUT_H}:flags=bicubic,setsar=1,format=yuv420p[v{i}]")
+            f"trim=end_frame={cp.frames},{look},"
+            f"setsar=1,format=yuv420p[v{i}]")
         inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
     a = len(cuts)
     inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in sound.files)]
-    joined = "".join(f"[v{i}]" for i in range(len(cuts)))
-    parts.append(f"{joined}concat=n={len(cuts)}:v=1:a=0,split=2[vclean][vtext]")
+    if not any(cp.lead for cp in cuts):
+        joined = "".join(f"[v{i}]" for i in range(len(cuts)))
+        parts.append(f"{joined}concat=n={len(cuts)}:v=1:a=0,split=2[vclean][vtext]")
+    else:  # A9T: straight cuts joined by concat, dissolves by xfade, one after the other
+        acc = "[v0]"
+        for i in range(1, len(cuts)):
+            cp = cuts[i]
+            out = f"[j{i}]"
+            if cp.lead and cuts[i - 1].tail == cp.lead:
+                span_f = 2 * cp.lead
+                parts.append(f"{acc}[v{i}]xfade=transition=fade:duration={span_f / OUT_FPS:.6f}:"
+                             f"offset={(cp.first_frame - cp.lead) / OUT_FPS:.6f}{out}")
+            else:
+                parts.append(f"{acc}[v{i}]concat=n=2:v=1:a=0{out}")
+            acc = out
+        parts.append(f"{acc}split=2[vclean][vtext]")
     parts.append(f"[vtext]subtitles=f={ass_name},format=yuv420p[vfinal]")
     sa, sb = sound.src_start, sound.src_end
     parts.append(
@@ -170,10 +325,14 @@ def grade(moment: dict, profile: c.Profile) -> c.ClipStatus:
 
 def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict,
                 sources: list[c.Source], profile: c.Profile, now_t=None,
-                clip_id: str | None = None) -> c.Clip:
+                clip_id: str | None = None, check=None) -> c.Clip:
     """Render, check both files, rename into place, then add to the queue with the
     grade of its moment. Anything that fails or is interrupted removes the
-    temporary folder and leaves the queue untouched (as A2)."""
+    temporary folder and leaves the queue untouched (as A2).
+
+    AW: `check(tmp_dir)` is called after the technical verification, before the
+    clip is moved into place: it returns (ClipJudge or None, ClipStatus or None,
+    extra timings) or raises to drop this render (a redo)."""
     ffmpeg = check_render_tools()
     root = Path(root)
     store.sweep_temp(root)
@@ -223,6 +382,9 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         if problems:
             raise ClipError("Clipul nu a trecut verificarea: " + "; ".join(problems) + ".")
         t_verify = time.monotonic() - t0 - t_cut
+        judged, status, extra = (None, None, {})
+        if check is not None:
+            judged, status, extra = check(tmp)
         at = min(max(moment.get("peak_t", edit.clip_start_t) - edit.clip_start_t, 0.0), duration - 0.1)
         subprocess.run(poster_command(ffmpeg, tmp / "final.mp4", at, tmp / "poster.jpg"),
                        check=True, capture_output=True, timeout=30)
@@ -231,7 +393,12 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         os.replace(tmp, final_dir)
         renamed = True
         total = time.monotonic() - t0
-        timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2)}
+        timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2),
+                   **extra}
+        from engine.core import db as _db
+        reframe = (_db.get_meta(conn, "reframe_s") or {}).get(edit.id)
+        if reframe is not None:  # A9: people and trajectories, at edit time (in the brain)
+            timings["reframe"] = round(float(reframe), 2)
         if now_t is not None:  # card A8, step 5: from the moment's end to the queue (show clock)
             timings["latency"] = round(now_t() - moment["end_t"], 2)
         clip = c.Clip(
@@ -241,7 +408,7 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
             files=c.ClipFiles(clean=f"/media/clips/{clip_id}/clean.mp4",
                               final=f"/media/clips/{clip_id}/final.mp4",
                               poster=f"/media/clips/{clip_id}/poster.jpg"),
-            status=grade(moment, profile), rights=rights,
+            status=status or grade(moment, profile), rights=rights, judge=judged,
             texts=c.ClipTexts(top_text=moment.get("top_text", ""),
                               post_text=moment.get("post_text") or "Montat automat cu AI."),
             duration_s=round(duration, 3), timings_s=timings, created_at=_now_iso())

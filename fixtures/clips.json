@@ -27,10 +27,25 @@
       "cut": 12.1,
       "reframe": 5.0,
       "text": 4.3,
-      "total": 21.4,
-      "latency": 47.8
+      "judge": 5.4,
+      "total": 26.8,
+      "latency": 53.2
     },
-    "created_at": "2026-12-12T21:31:58+02:00"
+    "created_at": "2026-12-12T21:31:58+02:00",
+    "judge": {
+      "verdict": "good",
+      "reason": "Bun.",
+      "reasons": [],
+      "replace_cuts": [],
+      "replaced": [],
+      "attempt": 1,
+      "first_verdict": null,
+      "first_reasons": [],
+      "model": "claude-opus-5-5",
+      "elapsed_s": 5.4,
+      "cost_usd": 0.019,
+      "checked_at": "2026-12-12T21:31:58+02:00"
+    }
   },
   {
     "id": "clip-0002",
@@ -58,9 +73,40 @@
     "height": 1920,
     "timings_s": {
       "text": 5.2,
-      "total": 5.2
+      "judge": 11.3,
+      "redo": 3.1,
+      "total": 22.4,
+      "latency": 71.6
     },
-    "created_at": "2026-12-12T21:32:11+02:00"
+    "created_at": "2026-12-12T21:32:11+02:00",
+    "judge": {
+      "verdict": "redo",
+      "reason": "De refăcut: 1 probleme.",
+      "reasons": [
+        "Cadrul 3 (src-wide, 8,0–12,5 s): în cadru se văd doar haine, corp sau păr, fără față."
+      ],
+      "replace_cuts": [
+        2
+      ],
+      "replaced": [
+        {
+          "index": 1,
+          "source_id": "src-close",
+          "start_t": 104.0,
+          "end_t": 108.0,
+          "reason": "Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."
+        }
+      ],
+      "attempt": 2,
+      "first_verdict": "redo",
+      "first_reasons": [
+        "Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."
+      ],
+      "model": "claude-opus-5-5",
+      "elapsed_s": 11.3,
+      "cost_usd": 0.041,
+      "checked_at": "2026-12-12T21:32:11+02:00"
+    }
   },
   {
     "id": "clip-0003",
@@ -87,6 +133,7 @@
     "width": 1080,
     "height": 1920,
     "timings_s": {},
-    "created_at": "2026-12-12T21:32:50+02:00"
+    "created_at": "2026-12-12T21:32:50+02:00",
+    "judge": null
   }
 ]

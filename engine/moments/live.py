@@ -20,7 +20,7 @@ import numpy as np
 
 from engine.capture.evening import Evening, now_iso
 from engine.core import contract as c
-from engine.core import db
+from engine.core import claude, db
 from engine.core.fixtures import load_profiles
 from engine.journal import store as journal_store
 from engine.moments import detect, editor, score
@@ -35,16 +35,25 @@ def has_audience(preset: dict, shots: list, cheer: np.ndarray) -> bool:
     """A8U: the evening has a measurable audience when the preset says so, a shot
     was labelled `crowd`, or the hall index stayed at AUDIENCE_CHEER or more for
     AUDIENCE_S seconds in a row. Nothing else is assumed."""
+    return audience_since(preset, shots, cheer) is not None
+
+
+def audience_since(preset: dict, shots: list, cheer: np.ndarray, cheer_t0: float = 0.0
+                   ) -> float | None:
+    """Review A8U, no. 3: the show time from which the evening has a measurable
+    audience (None: not yet): 0 when the preset says so, else the earliest of the
+    first crowd shot's start and the end of the first AUDIENCE_S-second run of
+    cheering (the 1 s series starts at `cheer_t0`)."""
     if preset.get("audience") is True:
-        return True
-    if any(angle == "crowd" for _, _, angle in shots):
-        return True
+        return 0.0
+    out = [float(s) for s, _, angle in shots if angle == "crowd"]
     run = 0
-    for x in np.nan_to_num(np.asarray(cheer, float)):
+    for i, x in enumerate(np.nan_to_num(np.asarray(cheer, float))):
         run = run + 1 if x >= detect.AUDIENCE_CHEER else 0
         if run >= detect.AUDIENCE_S:
-            return True
-    return False
+            out.append(cheer_t0 + i)
+            break
+    return min(out) if out else None
 
 
 # ---------------------------------------------------------------- reading
@@ -135,11 +144,12 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
     data_len = len(sec.get("crowd_dev", []))
     ended = (all(s.capture_state in ("ended", "failed", "refused") for s in sources) and bool(sources)
              and ev.worker_pid("audio") is None and ev.worker_pid("shots") is None)
+    since = audience_since(preset, shots, sec.get("cheer", np.zeros(0)), sec_t0)
     return detect.Snapshot(now_t=ev.now_t(), pot_t0=pot_t0, pot=pot_v, flash=flash, sec_t0=sec_t0,
                            sec=sec, drops=drops, shots=shots, downbeats=downbeats, archive=archive,
                            baseline=saved or data_len >= 90, markers=markers, ended=ended, cfg=cfg,
                            picture=picture, sound=sound,
-                           audience=has_audience(preset, shots, sec.get("cheer", np.zeros(0))))
+                           audience=since is not None, audience_since=since)
 
 
 # ---------------------------------------------------------------- the brain
@@ -185,6 +195,13 @@ class Brain:
         self.snap: detect.Snapshot | None = None
         self.edited: set[str] | None = None  # moments that already have an edit (A7)
         self.edit_failures: dict[str, tuple[int, float]] = {}  # id -> (tries, show time)
+        self.noted: set[tuple[str, bool]] = set()  # review A8U, no. 1: score notes already logged
+        from engine.edit import data as edit_data
+        if edit_data.people_enabled():  # A9: the people models ready before the first edit
+            # in this thread: a second thread on the Mac's GPU next to the brain's own
+            # detection left a three-camera evening without a single moment (seen once)
+            from engine.signals import people
+            people.warm()
 
     # -------------------------------------------------------- journal and rows
     def _system(self, text: str) -> None:
@@ -205,7 +222,13 @@ class Brain:
                     m.status = "edited"  # the edit (A7) marked it: the brain keeps that
                 elif old.get("status") == "dropped" and old.get("reason", "").startswith("Clipul nu a ieșit"):
                     m.status, m.reason = "dropped", old["reason"]  # the render gave up (A8)
-                data = c.Moment(**score.to_contract(m)).model_dump_json()
+                valid, note = score.checked(m)  # review A8U, no. 1: never stops the brain
+                if note and (m.id, valid is None) not in self.noted:
+                    self.noted.add((m.id, valid is None))  # once per moment, not at every pass
+                    self.ev.journal(note)
+                if valid is None:
+                    continue
+                data = json.dumps(valid, ensure_ascii=False)
                 conn.execute("INSERT INTO moments(id, created_seq, updated_seq, data) VALUES (?,?,?,?) "
                              "ON CONFLICT(id) DO UPDATE SET updated_seq=excluded.updated_seq, "
                              "data=excluded.data", (m.id, seq, seq, data))
@@ -258,6 +281,7 @@ class Brain:
             n, last = self.edit_failures.get(m.id, (0, -1e9))
             if snap.now_t - last < self.EDIT_RETRY_S and not snap.ended:
                 continue
+            edit_data.LAST_TIMINGS.clear()
             try:
                 ed = edit_data.make_edit(self.ev, m.id)
             except EditError as exc:
@@ -279,13 +303,19 @@ class Brain:
                 self._write([m])
                 self._system(f"Montajul fazei {m.id} nu s-a putut face: {exc}; faza e lăsată.")
                 continue
-            edit_data.save_edit(self.ev, ed)
+            took = dict(edit_data.LAST_TIMINGS)  # A9: the reframing time of this edit
+            edit_data.save_edit(self.ev, ed, took.get("reframe"))
             self.edited.add(m.id)
             m.status = "edited"
             rhythm = (f"pe {ed.tempo_bpm:.1f} BPM".replace(".", ",") if ed.tempo_bpm
                       else "fără ritm, pe secunde")
             dur = f"{ed.clip_end_t - ed.clip_start_t:.1f}".replace(".", ",")
-            self._system(f"Montajul fazei {m.id}: {len(ed.cuts)} cadre, {dur} s, {rhythm}.")
+            virt = sum(1 for x in ed.cuts if x.virtual)
+            extra = ""
+            if "reframe" in took:  # A9: the people, the virtual camera, the reframing time
+                extra = (f"; {virt} din camera virtuală" if virt else "") + \
+                    f"; reîncadrarea {took['reframe']:.1f} s".replace(".", ",")
+            self._system(f"Montajul fazei {m.id}: {len(ed.cuts)} cadre, {dur} s, {rhythm}{extra}.")
 
     def _edit_due(self, m: detect.Moment, snap: detect.Snapshot) -> bool:
         from engine.edit import data as edit_data
@@ -459,10 +489,70 @@ class Brain:
         return best
 
     # -------------------------------------------------------- loop
+    # -------------------------------------------------------- people, continuous (A9)
+    PEOPLE_BUDGET_S = 0.2   # real seconds of detection per pass of the brain
+    PEOPLE_COUNT_HOLD = 2   # frames (1 per second) a new count must hold before the journal says it
+
+    def people_tick(self) -> None:
+        """Card A9, step 7 and plan 6.5: the people of every camera at 1 frame per
+        second, continuously, while the brain has nothing else to do (at most
+        PEOPLE_BUDGET_S per pass; at x4 with several cameras it falls behind and the
+        edit detects the rest). The frames are kept, so an edit finds its plan's
+        people already there. The journal says how many people a camera shows when
+        that changes and holds for two seconds."""
+        from engine.edit import data as edit_data
+        if not edit_data.people_enabled() or os.environ.get("GREFIER_PEOPLE_TICK", "1") == "0":
+            return
+        from engine.signals import people
+        conn = self.ev.conn
+        if not hasattr(self, "people_done"):
+            self.people_done: dict[str, float] = {}
+            self.people_count: dict[str, tuple[int, int, int]] = {}  # id -> (said, seen, held)
+        t0 = time.monotonic()
+        for src in self.ev.sources():
+            if time.monotonic() - t0 > self.PEOPLE_BUDGET_S:
+                return
+            row = conn.execute("SELECT MIN(source_start), MAX(source_end) FROM segments WHERE "
+                               "source_id=? AND track='proxy'", (src.id,)).fetchone()
+            if row is None or row[1] is None:
+                continue
+            # whole seconds of the source's own time (the 1-per-second grid), a few per pass
+            done = self.people_done.get(src.id, float(np.ceil(row[0])) - 1.0)
+            first, last = done + 1.0, float(np.floor(float(row[1]) - 0.5))
+            if last < first:
+                continue
+            upto = min(last, first + 3.0)
+            try:
+                got = people.people(conn, self.ev.root, src, first - 0.01, upto + 0.01, offset_s=0.0,
+                                    step=1.0)
+            except Exception as exc:  # noqa: BLE001  the edit detects what is missing
+                self.people_done[src.id] = upto
+                self._system(f"Oamenii din imagine („{src.name}”) nu s-au putut detecta: {exc}.")
+                continue
+            self.people_done[src.id] = upto
+            for st in sorted(got):
+                n = sum(1 for b in got[st] if b[3] - b[1] >= 0.12)
+                said, seen, held = self.people_count.get(src.id, (-1, -1, 0))
+                held = held + 1 if n == seen else 1
+                if n != said and held >= self.PEOPLE_COUNT_HOLD:
+                    word = "nimeni" if n == 0 else ("un om" if n == 1 else f"{n} oameni")
+                    text = (f"„{src.name}”: {word} în imagine" if said < 0 else
+                            f"„{src.name}”: {word} în imagine (înainte {said})")
+                    with db.write(conn):
+                        journal_store.append(conn, "scene", text, t=st + src.offset_s,
+                                             source_id=src.id, source_t=st,
+                                             values={"people": float(n)})
+                    said = n
+                self.people_count[src.id] = (said, n, held)
+
     def run(self, interval_s: float = 0.5) -> None:
         idle_since = None
         while True:
             self.step()
+            try:
+                self.people_tick()
+            except Exception:  # noqa: BLE001  never stops the brain
+                pass
             if db.get_meta(self.ev.conn, "started_epoch") is None:
                 return
             snap = self.snap
@@ -499,21 +589,29 @@ def store_clips(ev: Evening) -> list[tuple[float, float]]:
     return out
 
 
+def _has_vision(conn) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vision'").fetchone() is not None
+
+
 def spent(conn) -> tuple[float, float]:
-    total = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls").fetchone()[0]
-    hour = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls WHERE created_epoch > ?",
-                        (time.time() - 3600,)).fetchone()[0]
-    return float(total), float(hour)
+    """The project's spend on the API (D3), from the one ledger (engine/core/claude.py,
+    block AW): the Redactor, Claude looking at the cameras and the last word, every
+    evening of this work copy. `conn` is kept for the callers; the cap is not per evening."""
+    total, hour, _, _ = claude.spent()
+    return total, hour
 
 
 def cost_state(conn, mode: str | None = None) -> c.Cost:
-    total, hour = spent(conn)
     if mode is None:
         row = conn.execute("SELECT mode FROM editor_calls ORDER BY n DESC LIMIT 1").fetchone()
         mode = row[0] if row else resolve_mode()[0]
-    calls = conn.execute("SELECT COUNT(*) FROM editor_calls WHERE made_by='editor'").fetchone()[0]
+    total, hour, n_all, _ = claude.spent()
+    evening = db.get_meta(conn, "started_at")
+    ev_total, _, ev_n, per = claude.spent(evening) if evening else (0.0, 0.0, 0, {})
     return c.Cost(mode=mode, spent_usd=round(total, 4), spent_last_hour_usd=round(hour, 4),
-                  cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=calls)
+                  cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=ev_n,
+                  requests_total=n_all, evening_spent_usd=round(ev_total, 4),
+                  evening_by_use={k: round(v, 4) for k, v in per.items()})
 
 
 def enabled() -> bool:

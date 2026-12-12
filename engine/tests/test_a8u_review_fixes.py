@@ -54,7 +54,7 @@ def test_a_failure_outside_clip_error_is_retried_then_dropped_and_the_process_go
     _edited_moments(ev)
     rendered = []
 
-    def fake(conn, root, ed, m, sources, prof, now_t=None, clip_id=None):
+    def fake(conn, root, ed, m, sources, prof, now_t=None, clip_id=None, check=None):
         if ed.id == "edit-0001":
             raise failure
         rendered.append(ed.id)

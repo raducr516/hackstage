@@ -8,6 +8,7 @@ os.environ.setdefault("GREFIER_SHOTS", "0")
 os.environ.setdefault("GREFIER_AUDIO", "0")
 os.environ.setdefault("GREFIER_BRAIN", "0")
 os.environ.setdefault("GREFIER_RENDER", "0")  # A8: the render process
+os.environ.setdefault("GREFIER_PEOPLE", "0")  # A9: people detection at edit time (tests that need it turn it on)
 # A6: recordings of the Redactor made by tests never land in ~/hackstage-date
 os.environ.setdefault("GREFIER_RECORDINGS", os.path.join(
     os.environ.get("TMPDIR", "/tmp"), f"grefier-test-recordings-{os.getpid()}"))
@@ -51,3 +52,8 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if "real_call" in item.keywords:
                 item.add_marker(skip)
+
+
+# AW: the one spend ledger of every test run is its own file, never data/ledger.db
+os.environ.setdefault("GREFIER_LEDGER", os.path.join(
+    os.environ.get("TMPDIR", "/tmp"), f"grefier-test-ledger-{os.getpid()}.db"))

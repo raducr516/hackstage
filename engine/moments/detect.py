@@ -28,7 +28,9 @@ the reaction's 15 points to the other four parts (score.py).
 States. `detected` while the window is still open; at its end the local score
 decides: under the profile's `edit_min_score` -> `pending` while the hall has not
 reacted (the score has no reaction in it yet), which becomes `ready` when the
-reaction comes inside its window and `expired` a minute after the peak; with
+reaction comes inside its window; a minute after the peak without a reaction it
+is judged on the music alone, as without an audience (block A9: nothing may
+depend on the audience), and becomes `ready` or `dropped` (never `expired`); with
 the reaction, a score under the profile's `edit_min_score` -> `dropped`,
 otherwise `ready`. `edited` is set by the
 edit (A7). A moment a person marked is never dropped or left pending: the
@@ -38,6 +40,7 @@ All durations are on the show clock (plan 6.5).
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass, field
 
@@ -82,9 +85,20 @@ class Snapshot:
     sound: list[tuple[float, float]] | None = None
     baseline: bool = True                     # the hall's usual level is known
     audience: bool = True                     # A8U: the evening has a measurable audience
+    # review A8U, no. 3: the show time from which it has one (None: `audience` holds for
+    # the whole evening). A moment is judged on the audience known at its own end, so a
+    # crowd shot at 120 s analysed in a late batch does not make a moment that ended at
+    # 70 s wait for a hall that was not measurable then.
+    audience_since: float | None = None
     markers: list[tuple[int, float]] = field(default_factory=list)  # new (id, t)
     ended: bool = False                       # the evening's analysis is over
     cfg: dict = field(default_factory=dict)   # config/potential.json
+
+    def audience_at(self, t: float) -> bool:
+        """The evening had a measurable audience at show time t."""
+        if not self.audience:
+            return False
+        return self.audience_since is None or self.audience_since <= t + 1e-9
 
     @property
     def data_end(self) -> float:
@@ -306,7 +320,7 @@ class Detector:
             self.scorer(m, snap, self.rules)
         if m.origin == "marker":
             m.status = "ready"
-        elif not snap.audience:  # A8U: no measurable audience, nothing to wait for
+        elif not snap.audience_at(m.end_t):  # A8U: no measurable audience, nothing to wait for
             m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
         elif not m.cause.get("reaction"):
             m.status = "pending"  # the score has no reaction in it yet: judged when it comes
@@ -325,7 +339,15 @@ class Detector:
             m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
             changed[m.id] = m
         elif snap.now_t - m.peak_t > PENDING_EXPIRE_S or snap.ended:
-            m.status = "expired"
+            # block A9 (the people's premise): nothing may depend on the audience. A
+            # moment the hall ignored does not expire: it is judged on its own merits,
+            # the music, as in an evening without an audience (the reaction's points
+            # spread over the other parts), and becomes a clip if that score is enough.
+            if self.scorer is not None:
+                self.scorer(m, dataclasses.replace(snap, audience=False, audience_since=None),
+                            self.rules)
+                m.reason = f"{m.reason} Sala nu a reacționat în {PENDING_EXPIRE_S:.0f} s: faza e judecată pe muzică."
+            m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
             changed[m.id] = m
 
     def _merge(self, changed: dict, snap: Snapshot) -> None:

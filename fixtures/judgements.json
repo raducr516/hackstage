@@ -1,0 +1,96 @@
+[
+  {
+    "moment_id": "mom-0001",
+    "edit_id": "edit-0001",
+    "clip_id": "clip-0001",
+    "judge": {
+      "verdict": "good",
+      "reason": "Bun.",
+      "reasons": [],
+      "replace_cuts": [],
+      "replaced": [],
+      "attempt": 1,
+      "first_verdict": null,
+      "first_reasons": [],
+      "model": "claude-opus-5-5",
+      "elapsed_s": 5.4,
+      "cost_usd": 0.019,
+      "checked_at": "2026-12-12T21:31:58+02:00"
+    }
+  },
+  {
+    "moment_id": "mom-0001",
+    "edit_id": "edit-0001",
+    "clip_id": null,
+    "judge": {
+      "verdict": "redo",
+      "reason": "De refăcut: 1 probleme.",
+      "reasons": [
+        "Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."
+      ],
+      "replace_cuts": [
+        1
+      ],
+      "replaced": [],
+      "attempt": 1,
+      "first_verdict": null,
+      "first_reasons": [],
+      "model": "claude-opus-5-5",
+      "elapsed_s": 5.6,
+      "cost_usd": 0.02,
+      "checked_at": "2026-12-12T21:32:06+02:00"
+    }
+  },
+  {
+    "moment_id": "mom-0001",
+    "edit_id": "edit-0001-r",
+    "clip_id": "clip-0002",
+    "judge": {
+      "verdict": "redo",
+      "reason": "De refăcut: 1 probleme.",
+      "reasons": [
+        "Cadrul 3 (src-wide, 8,0–12,5 s): în cadru se văd doar haine, corp sau păr, fără față."
+      ],
+      "replace_cuts": [
+        2
+      ],
+      "replaced": [
+        {
+          "index": 1,
+          "source_id": "src-close",
+          "start_t": 104.0,
+          "end_t": 108.0,
+          "reason": "Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."
+        }
+      ],
+      "attempt": 2,
+      "first_verdict": "redo",
+      "first_reasons": [
+        "Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."
+      ],
+      "model": "claude-opus-5-5",
+      "elapsed_s": 11.3,
+      "cost_usd": 0.041,
+      "checked_at": "2026-12-12T21:32:11+02:00"
+    }
+  },
+  {
+    "moment_id": "mom-0001",
+    "edit_id": "edit-0001",
+    "clip_id": "clip-0003",
+    "judge": {
+      "verdict": "unchecked",
+      "reason": "Clipul nu a fost controlat: rularea aceasta (teste, testul scurt, măsurare) nu cheamă API-ul.",
+      "reasons": [],
+      "replace_cuts": [],
+      "replaced": [],
+      "attempt": 1,
+      "first_verdict": null,
+      "first_reasons": [],
+      "model": null,
+      "elapsed_s": 0.0,
+      "cost_usd": 0.0,
+      "checked_at": "2026-12-12T21:32:50+02:00"
+    }
+  }
+]

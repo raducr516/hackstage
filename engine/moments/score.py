@@ -126,7 +126,8 @@ def score(m: Moment, snap: Snapshot, rules: dict, reaction_until: float | None =
     cheer = snap.sec_window("cheer", peak - 4, until)
     dev = float(devs.max()) if len(devs) else 0.0
     fixed = float(cheer.max()) if (len(cheer) and not snap.baseline) else 0.0
-    if not snap.audience:
+    audience = snap.audience_at(b)  # review A8U, no. 3: the audience known at the moment's end
+    if not audience:
         dev, fixed = 0.0, 0.0
     reaction = 15 * clip01(max(dev / 6.0, fixed if fixed >= REACTION_FIXED else 0.0))
     reacted = dev >= REACTION_DEV or fixed >= REACTION_FIXED
@@ -141,10 +142,10 @@ def score(m: Moment, snap: Snapshot, rules: dict, reaction_until: float | None =
     # the parts on the plan's scale, then on this moment's maxima (A8U)
     raw = {"hook": hook / 25, "strength": strength / 25, "clarity": clarity / 20,
            "reaction": reaction / 15, "quality": quality / 15}
-    mx = maxima(rules, snap.audience)
+    mx = maxima(rules, audience)
     m.score = {k: round(float(raw[k] * mx[k]), 2) for k in PARTS}
     m.score_max = mx
-    m.hall_measured = bool(snap.audience)
+    m.hall_measured = bool(audience)
     # the cause, for the kind, the reason and the confidence
     lvl = snap.sec_window("level_dev", peak - 4, peak + 2)
     lvl_dev = float(lvl.max()) if len(lvl) else 0.0
@@ -245,6 +246,33 @@ def to_contract(m: Moment) -> dict:
             "origin": m.origin, "created_at": m.created_at,
             **({"score_max": m.score_max} if m.score_max else {}),
             **({"hall_measured": m.hall_measured} if m.hall_measured is not None else {})}
+
+
+def checked(m: Moment) -> tuple[dict | None, str]:
+    """Review A8U, no. 1: the contract's Moment, validated; a moment whose score
+    lands outside its bounds must never stop the brain. A part over its maximum
+    (or under 0) is clamped to `score_max` and the clamp is reported; a moment
+    that still does not validate is left out, with the reason. Returns (the
+    validated dict or None, a Romanian note; empty when nothing was wrong)."""
+    from pydantic import ValidationError
+
+    from engine.core import contract as c
+    d = to_contract(m)
+    try:
+        return c.Moment(**d).model_dump(mode="json"), ""
+    except ValidationError as e:
+        first = str(e.errors()[0].get("msg", e))[:160]
+    mx = m.score_max or {k: v for k, v in zip(PARTS, (25.0, 25.0, 20.0, 15.0, 15.0))}
+    parts = {k: round(min(max(float(d["score"].get(k, 0.0)), 0.0), float(mx.get(k, 0.0))), 2)
+             for k in PARTS}
+    fixed = {**d, "score": parts, "score_total": round(sum(parts.values()), 2)}
+    try:
+        out = c.Moment(**fixed).model_dump(mode="json")
+    except ValidationError as e:
+        return None, (f"Faza {m.id} nu se poate scrie ({str(e.errors()[0].get('msg', e))[:160]}); "
+                      f"lăsată deoparte, creierul merge mai departe.")
+    m.score = parts
+    return out, f"Faza {m.id}: scorul ieșea din limite ({first}); părțile au fost aduse la maxim."
 
 
 def window_mean(x: np.ndarray) -> float:

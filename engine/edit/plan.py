@@ -45,6 +45,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from engine.core import contract as c
+from engine.edit import reframe as rf
 
 CONFIG = Path(__file__).resolve().parents[2] / "config" / "edit.json"
 TOL = 0.05        # s: a time is "on" a beat or a downbeat within this (beat_this works on 20 ms)
@@ -54,6 +55,7 @@ BORROWABLE = ("crowd", "wide", "aerial")  # card A7, step 4: a close-up is never
 EDITED = ("broadcast", "unknown")  # sources cut by a director: the angle comes from each shot
 INF = float("inf")
 
+TIGHTER = {"wide": "medium", "medium": "closeup"}  # A9: the virtual camera's framing of an angle
 WORD = {"wide": "planul larg", "medium": "planul mediu", "closeup": "prim-planul",
         "crowd": "publicul", "aerial": "vederea de sus"}
 SHORT = {"wide": "plan larg", "medium": "plan mediu", "closeup": "prim-plan",
@@ -126,6 +128,26 @@ class EditInput:
     audio_source_id: str
     started_at: str | None = None  # the evening's start, for clock times in reasons
     edit_id: str = "edit-0001"
+    # A9: people detected on each source's picture, {source id: {show time: boxes}}
+    # (engine/signals/people.py); without them the crops stay centred and there is
+    # no virtual camera
+    people: dict[str, dict[float, list[list[float]]]] | None = None
+    # A9: the stretches (show clock) in which a voice is heard (AST "singing" of the
+    # reference); while it is, the person singing is preferred (the people's rule)
+    vocal: list[tuple[float, float]] | None = None
+    # A9, card step 6: cuts sent back by the trajectory (their subject was not whole
+    # in the window): (candidate key, start, end); the plan pays `hidden` there
+    sent_back: list[tuple[str, float, float]] | None = None
+    # A9T: the reference's level (show time, dBFS every 0.1 s): a clip does not start
+    # before the music
+    level: list[tuple[float, float]] | None = None
+    # A9T: what every camera shows, as Claude saw it (engine/edit/vision.py Table);
+    # None: the local measure decides
+    vision: object | None = None
+    # AW: cuts the last word objected to, (source id, start, end): a redo may not
+    # use the source's own picture there (another camera, a borrowed shot, or,
+    # when nothing else exists, the wider framing of engine/edit/data.py)
+    forbidden: list[tuple] | None = None  # (source id, start, end[, widest crop])
 
 
 # ---------------------------------------------------------------- helpers
@@ -179,6 +201,9 @@ class Cand:
     shot: Shot | None = None   # borrowed: the shot the picture comes from
     usable: float = 0.0        # borrowed: longest picture that keeps the margins
     distance: float = 0.0      # borrowed: seconds between its picture and the peak
+    virtual: bool = False      # A9: a tighter framing of the source's own picture
+    track: int | None = None   # A9: the person it frames (reframe.tracks of the clip)
+    zoom: float = 1.0          # A9: over the standard 9:16 crop
 
     @property
     def borrowed(self) -> bool:
@@ -191,6 +216,12 @@ class Cand:
 class Planner:
     def __init__(self, inp: EditInput, cfg: dict | None = None):
         self.inp, self.cfg = inp, cfg or load_config()
+        calm = self.cfg.get("calm") or {}
+        self.calm = calm if calm.get("enabled") else None  # A9T: calmer cuts
+        self.tracks_of: dict[str, list[rf.Track]] = {}
+        self.wide_subject: dict[str, int | None] = {}
+        self.singers: dict[str, int | None] = {}
+        self.window_ = (0.0, 0.0)
         self.m = inp.moment
         self.src = {s.id: s for s in inp.sources}
         self.shots_of: dict[str, list[Shot]] = {}
@@ -232,6 +263,12 @@ class Planner:
         return len(beats) >= 8 and len(downs) >= 2 and quiet < 0.5 * (b - a)
 
     def bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
+        a, b = self._bounds(lo, hi, rhythmic)
+        if self.calm and self.inp.level:
+            a, b = self.music_start(a, b, lo, hi, rhythmic, (a, b))
+        return a, b
+
+    def _bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
         m, rules = self.m, self.inp.rules
         max_len = float(rules["max_len_s"])
         peak = m["peak_t"]
@@ -279,7 +316,16 @@ class Planner:
                 pts = [x for p, q in zip(pts, pts[1:]) for x in (p, (p + q) / 2)] + [b]
                 bpm, period = bpm * 2, period / 2
             pts = self._merge_tiny(pts, 0.4 * period)
-            return pts, [_on(r.downbeats, p) for p in pts], period
+            pts, free = self._fill_gaps(pts, period, a, b)
+            on_bar = [_on(r.downbeats, p) or p in free for p in pts]
+            if self.calm:
+                # A9T, calmer cuts: one slot per bar, a cut only on a bar start
+                keep = [i for i, ok in enumerate(on_bar) if ok or i in (0, len(pts) - 1)]
+                if len(keep) <= 2 and len(pts) > 8:  # no downbeats from the tracker: every 4 beats
+                    keep = sorted(set(range(0, len(pts) - 1, 4)) | {len(pts) - 1})
+                pts = self._merge_tiny([pts[i] for i in keep], 2.0 * period)
+                return pts, [True] * len(pts), period
+            return pts, on_bar, period
         # without rhythm: one-second slots, ends snapped to shot boundaries
         bounds = sorted(t for t in self.all_regie if a + 0.5 <= t <= b - 0.5)
         pts, k = [a], 1
@@ -293,7 +339,34 @@ class Planner:
             k += 1
         pts.append(b)
         pts = self._merge_tiny(pts, 0.5)
+        if self.calm:  # A9T: without rhythm, slots of about two seconds
+            pts = self._merge_tiny(pts, float(self.calm["free_slot_s"]) - 0.25)
         return pts, [True] * len(pts), 1.0
+
+    def _fill_gaps(self, pts: list[float], period: float, a: float, b: float
+                   ) -> tuple[list[float], set[float]]:
+        """Review A7, no. 5: a stretch without beats inside a rhythmic clip (the
+        tracker's `no_rhythm`) gets one-second slots from its start, snapped to a
+        shot boundary within 0.5 s, as a clip without rhythm does; otherwise one slot
+        spans the whole stretch and hides the director's cuts in it. The new points
+        are not bar starts, but a stretch without rhythm has no bars: they count as
+        free places to cut (returned as the second value)."""
+        bounds = sorted(t for t in self.all_regie if a + 0.5 <= t <= b - 0.5)
+        out, free = [pts[0]], set()
+        for p, q in zip(pts, pts[1:]):
+            if q - p > max(1.5 * period, 1.5):
+                k = 1
+                while p + k < q - 0.5:
+                    t = p + k
+                    j = bisect.bisect_left(bounds, t - 0.5)
+                    if j < len(bounds) and abs(bounds[j] - t) <= 0.5:
+                        t = bounds[j]
+                    if t - out[-1] >= 0.5 and q - t >= 0.5:
+                        out.append(t)
+                        free.add(t)
+                    k += 1
+            out.append(q)
+        return out, free
 
     @staticmethod
     def _merge_tiny(pts: list[float], least: float) -> list[float]:
@@ -314,9 +387,88 @@ class Planner:
                 best, ov = sh, o
         return best
 
+    def people_of(self, sid: str) -> dict[float, list[list[float]]]:
+        return (self.inp.people or {}).get(sid) or {}
+
+    def vocal_at(self, a: float, b: float) -> bool:
+        """A voice is heard over most of [a, b]."""
+        got = sum(max(0.0, min(b, e) - max(a, s)) for s, e in (self.inp.vocal or []))
+        return got >= 0.5 * (b - a)
+
+    def vocal_times(self, sid: str) -> list[float]:
+        return [t for t in sorted(self.people_of(sid)) if self.vocal_at(t - 0.1, t + 0.1)]
+
+    def tracks_for(self, sid: str) -> list[rf.Track]:
+        if sid not in self.tracks_of:
+            a, b = self.window_
+            self.tracks_of[sid] = rf.tracks(self.people_of(sid), a, b)
+        return self.tracks_of[sid]
+
+    def slot_subject(self, cand: Cand, angle: str, a: float, b: float) -> rf.Track | None:
+        """The person a candidate shows in [a, b]: a virtual framing's own; at a
+        close or medium shot the largest person there; at a wide shot the clip's
+        subject (the singer, when the faces tell)."""
+        trs = self.tracks_for(cand.src.id)
+        if cand.virtual:
+            return trs[cand.track] if cand.track is not None and cand.track < len(trs) else None
+        near = [t for t in self.people_of(cand.src.id) if a - 0.5 - 1e-6 <= t <= b + 0.5 + 1e-6]
+        here = [tr for tr in trs if any(t in tr.boxes for t in near)]
+        if not here:
+            return None
+        if angle in ("closeup", "medium"):
+            return max(here, key=lambda tr: (sum(1 for t in near if t in tr.boxes), tr.area, -tr.id))
+        key = cand.src.id
+        vt = self.inp.vision
+        if vt is not None and key in vt.cameras:
+            x = vt.singer_x(key, a, b) if vt.who_sings(a, b) in ("A", "B", "C", "D") else None
+            if x is None:
+                return None  # nobody named: the framing holds everyone it can
+            best = min(here, key=lambda tr: (abs(tr.cx - x), tr.id))
+            return best if abs(best.cx - x) <= 0.2 else None
+        if key not in self.wide_subject:
+            times = sorted(self.people_of(key))
+            w, _ = rf.crop_size(1.0, cand.src.width, cand.src.height)
+            kind, ids = rf.subject_for("wide", trs, times, w, self.vocal_times(key))
+            self.wide_subject[key] = ids[0] if kind == "one" and ids else None
+        i = self.wide_subject[key]
+        return trs[i] if i is not None and i < len(trs) else None
+
+    def virtuals(self, a: float, b: float) -> list[Cand]:
+        """A9, the virtual camera: for every person a source shows over most of the
+        clip, a tighter framing of that source's picture, always offered; the
+        cost decides. Only on a source that is not cut by a director (a separate
+        camera): on an edited broadcast a person is not the same from shot to shot."""
+        vc = self.cfg.get("virtual") or {}
+        self.window_ = (a, b)
+        if not vc or not self.inp.people:
+            return []
+        out = []
+        for s in sorted(self.inp.sources, key=lambda s: s.id):
+            ppl = self.people_of(s.id)
+            if not s.has_video or s.edited or not ppl:
+                continue
+            trs = self.tracks_for(s.id)
+            times = [t for t in sorted(ppl) if a - 1e-6 <= t <= b + 1e-6]
+            limit = rf.zoom_limit(vc, s.width, s.height)
+            if limit < vc["min_extra_zoom"]:
+                continue
+            for tr in trs:
+                if rf.presence(tr, times) < vc["min_presence"]:
+                    continue
+                # tight enough that the person fills the crop (`subject_fill` of its
+                # height shows), never past the limit for this source's resolution
+                zoom = min(limit, max(vc["min_extra_zoom"], 1.0 / max(vc["subject_fill"] * tr.height, 1e-3)))
+                out.append(Cand(key=f"virt:{s.id}:{tr.id}", src=s, virtual=True, track=tr.id,
+                                zoom=round(zoom, 3)))
+        return out
+
     def candidates(self, a: float, b: float) -> list[Cand]:
         tracks = [Cand(key=s.id, src=s) for s in sorted(self.inp.sources, key=lambda s: s.id)
                   if s.has_video]
+        virt = self.virtuals(a, b)
+        self.virt_ = virt
+        if not self.calm:
+            tracks += virt
         if not self.inp.rules.get("borrowed_shots"):
             return tracks
         cfg, peak = self.cfg, self.m["peak_t"]
@@ -356,9 +508,30 @@ class Planner:
         None when it has none there (no archive, or a non-scene shot in it)."""
         if cand.borrowed:
             return cand.shot.angle, cand.shot.confidence, cand.shot.id
+        if cand.virtual:  # A9: the same picture, tighter, only while its person is there
+            real = self.look(Cand(key=cand.src.id, src=cand.src), a, b)
+            if real is None or real[0] not in TIGHTER:
+                return None
+            ppl = self.people_of(cand.src.id)
+            trs = self.tracks_of.get(cand.src.id, [])
+            near = [t for t in ppl if a - 0.5 - 1e-6 <= t <= b + 0.5 + 1e-6]
+            if not near or cand.track is None or cand.track >= len(trs):
+                return None
+            seen = sum(1 for t in near if t in trs[cand.track].boxes) / len(near)
+            if seen < self.cfg["virtual"]["min_presence"]:
+                return None
+            return TIGHTER[real[0]], real[1], f"{real[2]}:virt{cand.track}"
         s = cand.src
         if not s.covers(a, b):
             return None
+        vt = self.inp.vision
+        if vt is not None and s.id in vt.cameras and not s.edited and vt.unusable(s.id, a, b):
+            # A9T: Claude saw nothing usable here (blur, a card, a shirt, nobody); on an
+            # edited broadcast nothing can replace the director's shot: it is widened
+            return None
+        if s.continuous and vt is not None and s.id in vt.cameras and \
+                vt.shows(s.id, a, b) == "hands_on_instrument":
+            return "closeup", 1.0, s.id  # A9T: a detail of hands on an instrument
         if s.continuous:  # A8U: the label of the camera's own shot (it may zoom); one picture
             sh = self.shot_at(s.id, a, b)
             if sh is not None and sh.angle in EDITABLE:
@@ -393,7 +566,116 @@ class Planner:
                 out.append("build" if k < pk else "tail")
         return out
 
-    def slot_terms(self, cand: Cand, angle: str, conf: float, role: str) -> dict[str, float]:
+    def seen(self, cand: Cand, angle: str, a: float, b: float) -> float | None:
+        """A9, card step 6: the share of the detection frames around [a, b] in which
+        someone can be framed (None: no detection data, or a close-up of hands or
+        an instrument, which has no person to frame and is not punished for it)."""
+        ppl = self.people_of(cand.src.id)
+        if not ppl or cand.borrowed or cand.virtual:
+            return None
+        vt = self.inp.vision
+        told = None
+        if vt is not None and cand.src.id in vt.cameras:
+            if vt.shows(cand.src.id, a, b) == "hands_on_instrument":
+                return None  # A9T: hands on an instrument are a good (short) shot
+            told = vt.face_whole(cand.src.id, a, b)
+            if angle not in ("closeup", "medium") and told is not None:
+                # a wide shot holds small whole people; heads cut by the frame at
+                # every instant of the slot only weigh a little
+                told = 0.5 if told == 0 else None
+        near = [t for t in ppl if a - 0.5 - 1e-6 <= t <= b + 0.5 + 1e-6]
+        if not near:
+            return None
+        anyone = [t for t in near if any(x[3] - x[1] >= rf.MIN_H for x in ppl[t])]
+        if not anyone and angle == "closeup":
+            return None  # nobody at all: a detail of hands or an instrument, not punished
+        w, h = rf.crop_size(cand.zoom, cand.src.width, cand.src.height)
+        aspect = (cand.src.width / cand.src.height) if cand.src.width and cand.src.height else 16 / 9
+        # A9, the people's rule: the 9:16 window must be able to hold the main
+        # person's head whole (a large person shows a face); only hair, a shirt or
+        # half a face fails
+        def main(t):
+            xs = [x for x in ppl[t] if x[3] - x[1] >= rf.MIN_H]
+            return max(xs, key=lambda x: (x[2] - x[0]) * (x[3] - x[1])) if xs else None
+        got = [t for t in near if main(t) is not None and rf.holdable(main(t), w, h, aspect)]
+        local = len(got) / len(near)
+        return local if told is None else min(local, told)  # A9T: Claude's eyes and the frames
+
+    def performer(self, cand: Cand, angle: str, a: float, b: float) -> float:
+        """A9, the people's rule: while a voice is heard the picture need not be on
+        the singer all the time, but it must not sit on the one who is not singing.
+        A close shot of a face whose mouth stays shut costs `idle` per slot; a shot
+        without the singer (a detail, a face not seen) costs `not_singer`."""
+        pc = self.cfg.get("performer") or {}
+        vt = self.inp.vision
+        if pc and not cand.borrowed and vt is not None and cand.src.id in vt.cameras:
+            return self._performer_seen(vt, cand, angle, a, b, pc)
+        if not pc or cand.borrowed or not self.people_of(cand.src.id) or not self.vocal_at(a, b):
+            return 0.0
+        tr = self.slot_subject(cand, angle, a, b)
+        if tr is None:
+            return pc["not_singer"]
+        singer = self.singer_of(cand.src)
+        if singer is not None:  # two faces in this camera: the one who sings, compared over the clip
+            sings = tr.id == singer
+        else:  # one face: its own mouth, here (a close camera's large face is measured well)
+            near = [t for t in self.people_of(cand.src.id) if a - 1.0 - 1e-6 <= t <= b + 1.0 + 1e-6]
+            sing = rf.performing(tr, [t for t in near if self.vocal_at(t - 0.1, t + 0.1)])
+            if sing is None:
+                return pc["not_singer"]
+            sings = sing >= rf.SINGING
+        if sings:
+            return 0.0
+        return pc["idle"] if (angle in ("closeup", "medium") or cand.virtual) else pc["not_singer"]
+
+    def _performer_seen(self, vt, cand: Cand, angle: str, a: float, b: float, pc: dict) -> float:
+        """A9T: the same rule, read from Claude's table of the cameras. While a voice
+        is heard: a camera showing the singer (or everyone) costs nothing; hands on an
+        instrument a little; a close shot of a performer who is not singing `idle`;
+        when nobody can tell who sings, a framing that holds both people is preferred."""
+        sid = cand.src.id
+        shows = vt.shows(sid, a, b)
+        if shows == "hands_on_instrument":
+            return pc.get("hands", 0.3)
+        if not self.vocal_at(a, b):
+            return 0.0
+        who = vt.who_sings(a, b)
+        if cand.virtual:
+            if who not in ("A", "B", "C", "D"):
+                return pc.get("unknown_tight", 0.8)
+            x = vt.singer_x(sid, a, b)
+            trs = self.tracks_for(sid)
+            if x is None or cand.track is None or cand.track >= len(trs):
+                return pc["idle"]
+            return 0.0 if abs(trs[cand.track].cx - x) <= 0.15 else pc["idle"]
+        if who not in ("A", "B", "C", "D"):
+            return 0.0 if shows == "both" or angle == "wide" else pc.get("unknown_tight", 0.8)
+        if shows in ("singer", "both") or vt.sings_in(sid, a, b):
+            # the singer known: a close shot of him is best, a wide shot holds him small
+            # (unless the held shot can move in on him: the virtual camera, A9T)
+            if angle in ("wide", "aerial"):
+                can_move = self.calm and self.move_target(cand.src, a, b) is not None
+                return 0.0 if can_move else pc.get("wide_when_known", 0.4)
+            return 0.0
+        if shows == "other_performer":
+            return pc["idle"] if angle in ("closeup", "medium") else pc["not_singer"]
+        return pc["not_singer"]
+
+    def singer_of(self, src: SourceInfo) -> int | None:
+        """The track of the person singing, when a camera shows two faces or more
+        over the clip and one mouth opens clearly more while the voice is heard
+        (small faces of a wide shot are compared, not measured alone)."""
+        if src.id not in self.singers:
+            trs = self.tracks_for(src.id)
+            vt = self.vocal_times(src.id)
+            sing = {tr.id: rf.performing(tr, vt) for tr in trs}
+            known = sorted(((v, k) for k, v in sing.items() if v is not None), reverse=True)
+            self.singers[src.id] = (known[0][1] if len(known) >= 2
+                                    and known[0][0] - known[1][0] >= rf.SING_MARGIN else None)
+        return self.singers[src.id]
+
+    def slot_terms(self, cand: Cand, angle: str, conf: float, role: str,
+                   seen: float | None = None) -> dict[str, float]:
         cfg = self.cfg
         if role == "after" and not getattr(self, "crowd_here", True):
             role_row = cfg["role_angle"].get("after_stage", cfg["role_angle"]["after"])
@@ -404,16 +686,83 @@ class Planner:
             sync = 0.0 if s.reference else cfg["unsynced"]
         else:
             sync = cfg["sync_weight"] * max(0.0, 1 - s.sync_confidence / cfg["sync_good"])
+        vc = cfg.get("virtual") or {}
+        hidden = 0.0
+        if seen is not None and seen < vc.get("visible_min", 0.6):  # card step 6: sent back
+            hidden = vc.get("hidden", 2.0) * (1 - seen)
+        perf = self.performer(cand, angle, *self.slot_) if getattr(self, "slot_", None) else 0.0
+        price = 0.0
+        if cand.virtual:  # A9: a closer framing costs more the more it enlarges the source
+            mag = rf.magnification(cand.zoom, s.height)
+            std = max(1.0, rf.magnification(1.0, s.height))
+            price = vc["per_slot"] + vc["per_magnification"] * max(0.0, mag - std)
         return {"role": cfg["role_weight"][role] * role_row.get(angle, 0.5),
-                "vis": cfg["visibility_weight"] * (1 - cfg["visibility"].get(angle, 0.5)),
+                "vis": cfg["visibility_weight"] * (1 - cfg["visibility"].get(angle, 0.5)) + hidden,
                 "conf": cfg["angle_conf_weight"] * (1 - max(0.0, min(1.0, conf))),
-                "sync": sync}
+                "sync": sync, "virtual": price, "performer": perf}
 
     def length_cost(self, n: int) -> float:
         cfg = self.cfg
         if n < cfg["min_beats"]:
             return cfg["short_run_per_beat"] * (cfg["min_beats"] - n)
         return cfg["long_run_per_beat"] * max(0, n - cfg["max_beats"])
+
+    def window(self) -> tuple[float, float]:
+        """A9: the clip's ends before the plan (the stretch the people are detected on)."""
+        lo, hi = self.coverage()
+        return self.bounds(lo, hi, self.rhythmic(lo, hi))
+
+    def second_level(self, t: float) -> float | None:
+        """The level of [t, t + 1] (power mean of the 0.1 s values), dBFS."""
+        import math
+        vals = [v for x, v in (self.inp.level or []) if t - 1e-6 <= x < t + 1.0 - 1e-6]
+        if not vals:
+            return None
+        return 10 * math.log10(sum(10 ** (v / 10) for v in vals) / len(vals))
+
+    def music_start(self, a: float, b: float, lo: float, hi: float, rhythmic: bool,
+                    ends: tuple[float, float]) -> tuple[float, float]:
+        """A9T: a clip does not start before the music. If its first second lies far
+        below the clip's own median level (more than `quiet_db`), the start moves to
+        the music's entry: the last bar start at most one bar before it whose first
+        second is loud enough (without beats, the entry itself, on the 0.1 s grid);
+        the length is kept by moving the end (within the recording and the profile)."""
+        calm = self.calm or {}
+        quiet = float(calm.get("quiet_db", 12.0))
+        secs = [(t, self.second_level(t)) for t in [a + k for k in range(int(b - a))]]
+        secs = [(t, v) for t, v in secs if v is not None]
+        if len(secs) < 4:
+            return ends
+        med = sorted(v for _, v in secs)[len(secs) // 2]
+        first = self.second_level(a)
+        if first is None or first >= med - quiet:
+            return ends
+        # the entry: the first 0.1 s from which the next second is near the music's own
+        # level (the upper quartile of the clip's seconds, less `entry_db`)
+        top = sorted(v for _, v in secs)[(3 * len(secs)) // 4]
+        loud = max(med - quiet, top - float(calm.get("entry_db", 8.0)))
+        grid = [round(a + k * 0.1, 2) for k in range(int((b - a - 1) / 0.1))]
+        entry = next((t for t in grid if (self.second_level(t) or -999) >= loud), None)
+        if entry is None:
+            return ends
+        r = self.inp.rhythm
+        bar = 4 * 60.0 / r.tempo if (rhythmic and r.tempo) else 1.5
+        start = None
+        if rhythmic:
+            downs = [d for d in r.downbeats if entry - bar - 1e-6 <= d <= entry + 0.5 and d >= lo]
+            ok = [d for d in downs if (self.second_level(d) or -999) >= loud]
+            start = ok[-1] if ok else None
+        if start is None:
+            start = max(lo, entry)
+        length = ends[1] - ends[0]
+        max_len = float(self.inp.rules["max_len_s"])
+        end = min(hi, start + max(length, float(self.inp.rules["min_len_s"])), start + max_len)
+        if rhythmic:
+            later = [d for d in r.downbeats if start + float(self.inp.rules["min_len_s"]) - TOL <= d <= end + TOL]
+            end = later[-1] if later and later[-1] >= start + 0.6 * length else end
+        if end - start < 1.0 or not start - 1e-6 <= self.m["peak_t"] + 8.0:
+            return ends
+        return round(start, 3), round(end, 3)
 
     # ------------------------------------------------------------ step 4
     def plan(self) -> c.Edit:
@@ -428,8 +777,9 @@ class Planner:
         covered = [any(row[k] is not None for row in view) for k in range(len(pts) - 1)]
         if not all(covered):
             pts, on_bar, view = self._trim(pts, on_bar, view, covered)
+        solve = self._solve_calm if self.calm else self._solve
         try:
-            return self._solve(pts, on_bar, period, rhythmic, cands, view)
+            return solve(pts, on_bar, period, rhythmic, cands, view)
         except EditError:
             if not any(cd.borrowed for cd in cands):
                 raise
@@ -437,7 +787,7 @@ class Planner:
         live = [any(v is not None for cd, row in zip(cands, view) if not cd.borrowed
                     for v in (row[k],)) for k in range(len(pts) - 1)]
         pts, on_bar, view = self._trim(pts, on_bar, view, live)
-        return self._solve(pts, on_bar, period, rhythmic, cands, view)
+        return solve(pts, on_bar, period, rhythmic, cands, view)
 
     def _trim(self, pts, on_bar, view, covered):
         """A stretch with no usable picture (a card, a black frame, a hole in the
@@ -457,14 +807,168 @@ class Planner:
         s1 = bars1[-1] if bars1 and s1 < len(covered) else s1
         return pts[s0:s1 + 1], on_bar[s0:s1 + 1], [row[s0:s1] for row in view]
 
+    def _terms(self, pts, cands, view, roles):
+        terms = []
+        for cd, row in zip(cands, view):
+            line = []
+            for k, v in enumerate(row):
+                self.slot_ = (pts[k], pts[k + 1])
+                seen = self.seen(cd, v[0], pts[k], pts[k + 1]) if v is not None else None
+                if v is not None and any(key == cd.key and pts[k] < e - 1e-6 and pts[k + 1] > a_ + 1e-6
+                                         for key, a_, e in (self.inp.sent_back or [])):
+                    seen = 0.0  # card step 6: sent back, shortened or replaced
+                if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
+                    v = None  # AW: the judge objected to this cut; it is not used as it was
+                line.append(None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen))
+            terms.append(line)
+        self.slot_ = None
+        return terms
+
+    def forbidden_at(self, cd: Cand, a: float, b: float) -> bool:
+        """AW: the source's own picture over [a, b] overlaps a cut the judge objected to."""
+        if cd.borrowed:
+            return False
+        return any(sid == cd.src.id and a < e - 0.05 and b > s0 + 0.05
+                   for sid, s0, e, *_ in (self.inp.forbidden or []))
+
+    def same_look(self, i: int, j: int, k: int, cands, view) -> bool:
+        """A9T: two framings that look alike (the same camera; or the same size on the
+        same people): a cut between them is a jump cut."""
+        ci, cj = cands[i], cands[j]
+        if ci.src.id == cj.src.id and not (ci.borrowed or cj.borrowed):
+            return True
+        ai, aj = view[i][k - 1][0], view[j][k][0]
+        if ai != aj:
+            return False
+        vt = self.inp.vision
+        if vt is not None and ci.src.id in vt.cameras and cj.src.id in vt.cameras:
+            a, b = self.pts_[k - 1], self.pts_[k + 1] if k + 1 < len(self.pts_) else self.pts_[k]
+            pi = {p for v in vt.views(ci.src.id, a, b) for p in v.get("people", [])}
+            pj = {p for v in vt.views(cj.src.id, a, b) for p in v.get("people", [])}
+            if pi and pj and pi != pj:
+                return False  # the same size on different people
+        return True
+
+    def _solve_calm(self, pts, on_bar, period, rhythmic, cands, view) -> c.Edit:
+        """A9T, the calmer cut (what multicamera editors do): one slot per bar, a shot
+        of at least `min_slots` bars, at most `max_shots` shots (Label 4, UGC more),
+        cuts on bar starts at the end of a phrase (an even bar from the clip start),
+        the wide shot to open, never a cut between two framings that look alike."""
+        n = len(pts) - 1
+        self.pts_ = pts
+        roles = self.roles(pts)
+        cfg, calm = self.cfg, self.calm
+        terms = self._terms(pts, cands, view, roles)
+        self.terms_ = terms
+        cost = [[INF if t is None else sum(t.values()) for t in row] for row in terms]
+        has_wide = any(view[i][0] is not None and view[i][0][0] in ("wide", "aerial")
+                       and not cd.borrowed for i, cd in enumerate(cands))
+        if has_wide:  # open on the wide shot when there is one
+            for i, row in enumerate(view):
+                if cost[i][0] < INF and row[0][0] not in ("wide", "aerial"):
+                    cost[i][0] += calm["open_not_wide"]
+        mins, cap = int(calm["min_slots"]), int(calm["max_slots"])
+        # hands on an instrument: a good shot, a short one (at most `hands_max_slots`)
+        vt = self.inp.vision
+        hands = [[bool(vt is not None and cd.src.id in vt.cameras and not cd.borrowed
+                       and vt.shows(cd.src.id, pts[k], pts[k + 1]) == "hands_on_instrument")
+                  for k in range(n)] for cd in cands]
+        hands_max = int(calm.get("hands_max_slots", 2))
+        max_shots = int((calm.get("max_shots") or {}).get(self.inp.profile_id, 4))
+        bidx = {i: j for j, i in enumerate(i for i, cd in enumerate(cands) if cd.borrowed)}
+
+        def run_cost(run: int) -> float:
+            if run < mins:
+                return calm["short_per_slot"] * (mins - run)
+            return calm["long_per_slot"] * max(0, run - cap)
+
+        def regie_ok(i: int, j: int, k: int) -> bool:
+            gap = cfg["regie_gap_s"]
+            return not any(not cd.borrowed and cd.src.edited and _near(self.regie.get(cd.src.id, []), pts[k], gap)
+                           for cd in (cands[i], cands[j]))
+        # state: (candidate, run in slots (capped), borrowed mask, shots so far)
+        cur: dict = {}
+        layers: list[dict] = []
+        for i, cd in enumerate(cands):
+            if cost[i][0] == INF or (cd.borrowed and pts[1] - pts[0] > cd.usable):
+                continue
+            extra = cfg["borrow"] + cfg["borrow_per_s"] * cd.distance if cd.borrowed else 0.0
+            cur[(i, 1, (1 << bidx[i]) if cd.borrowed else 0, 1)] = (cost[i][0] + extra, None)
+        layers.append(cur)
+        for k in range(1, n):
+            nxt: dict = {}
+
+            def offer(key, val, back):
+                if val < nxt.get(key, (INF,))[0]:
+                    nxt[key] = (val, back)
+            for (i, run, mask, shots), (val, _) in cur.items():
+                cd = cands[i]
+                if cost[i][k] < INF and not (cd.borrowed and pts[k + 1] - pts[k - run] > cd.usable):
+                    extra = calm["hands_per_slot"] if hands[i][k] and run + 1 > hands_max else 0.0
+                    offer((i, min(run + 1, cap + 1), mask, shots), val + cost[i][k] + extra,
+                          (i, run, mask, shots))
+                if shots >= max_shots or run < mins:
+                    continue
+                for j, cj in enumerate(cands):
+                    if j == i or cost[j][k] == INF or not regie_ok(i, j, k):
+                        continue
+                    if cj.borrowed and (cd.borrowed or (mask >> bidx[j]) & 1 or pts[k + 1] - pts[k] > cj.usable):
+                        continue
+                    if self.same_look(i, j, k, cands, view):
+                        continue
+                    extra = run_cost(run) + (calm["off_phrase"] if k % 2 else 0.0)
+                    mask2 = mask
+                    if cj.borrowed:
+                        extra += cfg["borrow"] + cfg["borrow_per_s"] * cj.distance
+                        mask2 |= 1 << bidx[j]
+                    offer((j, 1, mask2, shots + 1), val + cost[j][k] + extra, (i, run, mask, shots))
+            cur = nxt
+            layers.append(cur)
+        usable = sum(1 for i, cd in enumerate(cands) if not cd.borrowed
+                     and sum(1 for k in range(n) if cost[i][k] < INF) >= max(1, n // 2)
+                     and (vt is None or cd.src.id not in vt.cameras
+                          or any(vt.shows(cd.src.id, pts[k], pts[k + 1]) in ("singer", "both")
+                                 for k in range(n))))  # A9T: a second camera worth a cut
+        best, best_key = INF, None
+        for key, (val, _) in cur.items():
+            i, run, _, shots = key
+            total = val + run_cost(run) * (1 if shots > 1 or n >= mins else 0)
+            if shots < int(calm["min_shots"]) and usable >= 2:
+                total += calm["few_shots"]
+            if total < best:
+                best, best_key = total, key
+        if best_key is None:
+            raise EditError("nicio imagine nu acoperă tot clipul")
+        path = [best_key]
+        for k in range(n - 1, 0, -1):
+            path.append(layers[k][path[-1]][1])
+        path.reverse()
+        chosen = [key[0] for key in path]
+        self.pts, self.rhythmic_ = pts, rhythmic
+        return self._edit(pts, period, rhythmic, cands, chosen, view, roles)
+
     def _solve(self, pts, on_bar, period, rhythmic, cands, view) -> c.Edit:
         n = len(pts) - 1
         roles = self.roles(pts)
         cfg = self.cfg
         cap = cfg["max_beats"] + 1
         a, b = pts[0], pts[-1]
-        terms = [[None if v is None else self.slot_terms(cd, v[0], v[1], roles[k])
-                  for k, v in enumerate(row)] for cd, row in zip(cands, view)]
+        terms = []
+        for cd, row in zip(cands, view):
+            line = []
+            for k, v in enumerate(row):
+                self.slot_ = (pts[k], pts[k + 1])
+                seen = self.seen(cd, v[0], pts[k], pts[k + 1]) if v is not None else None
+                if v is not None and any(key == cd.key and pts[k] < e - 1e-6 and pts[k + 1] > a_ + 1e-6
+                                         for key, a_, e in (self.inp.sent_back or [])):
+                    seen = 0.0  # card step 6: sent back, shortened or replaced
+                if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
+                    v = None  # AW: the judge objected to this cut; it is not used as it was
+                line.append(None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen))
+            terms.append(line)
+        self.slot_ = None
+        self.terms_ = terms
+        vcut = (cfg.get("virtual") or {}).get("cut", 0.0)
         cost = [[INF if t is None else sum(t.values()) for t in row] for row in terms]
         bidx = {i: j for j, i in enumerate(i for i, cd in enumerate(cands) if cd.borrowed)}
 
@@ -492,6 +996,8 @@ class Planner:
             extra = edge(i, pts[0], cfg["regie_gap_s"])
             if cd.borrowed:
                 extra += cfg["borrow"] + cfg["borrow_per_s"] * cd.distance
+            if cd.virtual:
+                extra += vcut
             mask = (1 << bidx[i]) if cd.borrowed else 0
             cur[(i, 1, mask)] = (cost[i][0] + extra, None)
         layers.append(cur)
@@ -526,6 +1032,8 @@ class Planner:
                         continue  # an insert goes back to the live picture before the next one
                     if cj.borrowed and pts[k + 1] - pts[k] > cj.usable:
                         continue
+                    if (cj.virtual or cd.virtual) and not on_bar[k]:
+                        continue  # A9: the virtual camera changes framing on bar starts
                     extra = self.length_cost(run)
                     if view[j][k][0] == view[i][k - 1][0]:
                         extra += cfg["repeat_angle"]
@@ -535,6 +1043,8 @@ class Planner:
                     if cj.borrowed:
                         extra += cfg["borrow"] + cfg["borrow_per_s"] * cj.distance
                         mask2 |= 1 << bidx[j]
+                    if cj.virtual:
+                        extra += vcut
                     offer((j, 1, mask2), val + cost[j][k] + extra, (i, run, mask))
             cur = nxt
             layers.append(cur)
@@ -569,14 +1079,22 @@ class Planner:
             if cd.borrowed:
                 pieces.append([i, pts[k0], pts[k1], cd.shot.angle, k0, k1, False])
                 continue
-            start, kf = pts[k0], k0  # a run on a director-cut source holds the director's cuts
-            for k in range(k0 + 1, k1):
-                if view[i][k][2] != view[i][k - 1][2]:
-                    cut_t = self._regie_cut_in(cd.src.id, pts[k - 1], pts[k + 1]) or pts[k]
-                    pieces.append([i, start, cut_t, view[i][k - 1][0], kf, k, start != pts[k0]])
-                    start, kf = cut_t, k
-            angle = (self._most(view[i], kf, k1) if cd.src.continuous else view[i][k1 - 1][0])
-            pieces.append([i, start, pts[k1], angle, kf, k1, start != pts[k0]])
+            if cd.src.edited:
+                # review A7, no. 5: a run on a director-cut source is split at every
+                # director's cut inside it, not only where the slots' shots differ
+                # (two cuts inside one slot, or one slot over a stretch without beats)
+                cuts_in = [t for t in self.regie.get(cd.src.id, [])
+                           if pts[k0] + SAME_CUT < t < pts[k1] - SAME_CUT]
+                edges = [pts[k0]] + cuts_in + [pts[k1]]
+                for s0, e0 in zip(edges, edges[1:]):
+                    kf = max(k0, bisect.bisect_right(pts, s0 + 1e-9) - 1)
+                    kt = min(k1, max(kf + 1, bisect.bisect_left(pts, e0 - 1e-9)))
+                    sh = self.shot_at(cd.src.id, s0, e0)
+                    angle = sh.angle if sh is not None and sh.angle in EDITABLE else view[i][kf][0]
+                    pieces.append([i, s0, e0, angle, kf, kt, s0 != pts[k0]])
+                continue
+            angle = (self._most(view[i], k0, k1) if cd.src.continuous else view[i][k1 - 1][0])
+            pieces.append([i, pts[k0], pts[k1], angle, k0, k1, False])
         # one rounded boundary list: neighbouring cuts share their boundary exactly;
         # a piece shorter than one output frame goes to its neighbour
         for p in pieces:
@@ -591,6 +1109,7 @@ class Planner:
                 continue
             kept.append(p)
         cuts, prev_angle = [], None
+        self.hints: list[dict] = []
         for p in kept:
             i, s0, e0, angle, kf, kt, by_director = p
             cd = cands[i]
@@ -606,17 +1125,174 @@ class Planner:
             pic = None
             if cd.borrowed:
                 pic = round(cd.shot.start_t + (cd.shot.end_t - cd.shot.start_t - (e0 - s0)) / 2, 3)
+            # A9: the crop follows the subject (the people of the plan, 1 per second;
+            # engine/edit/data.py draws it again at 5 per second)
+            subject_cx = None
+            if cd.virtual:
+                subject_cx = self.tracks_for(cd.src.id)[cd.track].cx
+            elif not cd.borrowed and angle not in ("closeup", "medium") and self.people_of(cd.src.id):
+                tr = self.slot_subject(cd, angle, s0, e0)  # the wide shot's subject: the singer
+                subject_cx = tr.cx if tr is not None else None
+            hint = {"key": cd.key, "virtual": cd.virtual, "zoom": cd.zoom, "angle": angle,
+                    "subject_cx": subject_cx,
+                    "shift": (pic - s0) if pic is not None else 0.0,
+                    "vocal": [t for t in self.vocal_times(cd.src.id) if s0 - 1 <= t <= e0 + 1]}
+            fr = rf.frame_piece(self.people_of(cd.src.id), s0, e0, angle, cd.zoom, cd.src.width,
+                                cd.src.height, self.cfg.get("reframe"), hint["subject_cx"],
+                                hint["shift"], hint["vocal"])
+            hint["seen1"] = fr.visibility  # the 1-per-second visibility (None: not measured)
+            self.hints.append(hint)
+            if cd.virtual:
+                reason = self._virtual_reason(cands, i, kf, kt, view, roles, chosen, angle)
             cuts.append(c.Cut(
                 source_id=cd.src.id, start_t=s0, end_t=e0, angle=angle,
                 beats=round((e0 - s0) / period, 2), borrowed=cd.borrowed,
-                crop=[c.CropKey(t=s0, cx=0.5, cy=0.5, w=round(crop_width(cd.src), 4))],
-                visibility=self.cfg["visibility"].get(angle, 0.5), reason=reason,
-                picture_start_t=pic, offset_s=round(cd.src.offset_s, 4)))
+                crop=crop_keys(fr), visibility=(round(fr.visibility, 3) if fr.visibility is not None
+                                                else self.cfg["visibility"].get(angle, 0.5)),
+                reason=reason, picture_start_t=pic, offset_s=round(cd.src.offset_s, 4),
+                virtual=cd.virtual, zoom=round(cd.zoom, 3)))
             prev_angle = angle
+        if self.calm:
+            cuts = self._moves(cuts, kept, cands, pts, period)
         return c.Edit(id=self.inp.edit_id, moment_id=self.m["id"], profile_id=self.inp.profile_id,
                       tempo_bpm=round(60.0 / period, 1) if rhythmic else None,
                       clip_start_t=cuts[0].start_t, clip_end_t=cuts[-1].end_t,
                       audio_source_id=self.inp.audio_source_id, cuts=cuts)
+
+    # ------------------------------------------------------------ A9T: moves inside a held shot
+    def move_target(self, src: SourceInfo, a: float, b: float) -> Cand | None:
+        """The virtual framing on the person singing in this camera over [a, b]."""
+        virt = [v for v in getattr(self, "virt_", []) if v.src.id == src.id]
+        if not virt:
+            return None
+        trs = self.tracks_for(src.id)
+        vt = self.inp.vision
+        if vt is not None and src.id in vt.cameras:
+            if vt.who_sings(a, b) not in ("A", "B", "C", "D"):
+                return None  # nobody named: the framing keeps everyone
+            x = vt.singer_x(src.id, a, b)
+            if x is None:
+                return None
+            best = min(virt, key=lambda v: (abs(trs[v.track].cx - x), v.track))
+            return best if abs(trs[best.track].cx - x) <= 0.15 else None
+        singer = self.singer_of(src)
+        return next((v for v in virt if v.track == singer), None)
+
+    def _moves(self, cuts: list[c.Cut], kept: list, cands, pts: list[float], period: float
+               ) -> list[c.Cut]:
+        """A9T: never a hard cut between a camera and its own tighter framing. Inside
+        a held shot of a separate camera the virtual camera moves instead: a slow
+        push-in (at least `move_min_s`, eased) on the person singing, starting on a bar
+        start so the tight framing holds the peak, and a pull-out later when the shot
+        has room. A single camera gets its variety this way only. Numbers the shots."""
+        calm, out, hints = self.calm, [], []
+        peak = self.m["peak_t"]
+        reals = {cd.src.id for cd in cands if not cd.borrowed}
+        shot_no, prev = 0, None
+        dis = calm.get("dissolve") or {}
+        r = self.inp.rhythm
+        slow = bool(dis.get("enabled", True)) and (
+            not self.rhythmic_ or (r.tempo is not None and r.tempo <= float(dis.get("max_bpm", 88))))
+        for x, hint, p in zip(cuts, self.hints, kept):
+            new_shot = (prev is None or prev.source_id != x.source_id or x.borrowed or prev.borrowed
+                        or p[6])
+            ours = prev is not None and new_shot and not p[6]  # a cut of ours, not the director's
+            shot_no += 1 if new_shot else 0
+            prev = x
+            if ours and slow:  # a slow passage: a short dissolve instead of a straight cut
+                x = x.model_copy(update={"transition": "dissolve",
+                                         "transition_frames": int(dis.get("frames", 10))})
+            cd = cands[p[0]]
+            bar = 4 * period if self.rhythmic_ else float(calm["free_slot_s"])
+            length = x.end_t - x.start_t
+            target = (self.move_target(cd.src, x.start_t, x.end_t)
+                      if calm.get("push_in") and not cd.borrowed and not cd.src.edited
+                      and x.angle in TIGHTER else None)
+            long_enough = length >= 4 * bar - 0.05 or (len(reals) == 1 and length >= 3 * bar - 0.05)
+            if target is None or not long_enough:
+                out.append(x.model_copy(update={"shot": shot_no}))
+                hints.append(hint)
+                continue
+            mv = max(float(calm["move_min_s"]), min(float(calm["move_s"]), bar))
+            if mv < bar - 0.05:
+                mv = bar  # the move fills its bar: it starts and ends on bar starts
+            elif mv > bar + 0.05:
+                mv = 2 * bar
+            starts = [t for t in pts if x.start_t + bar - 0.05 <= t <= x.end_t - mv - bar + 0.05]
+            if not starts:
+                out.append(x.model_copy(update={"shot": shot_no}))
+                hints.append(hint)
+                continue
+            before = [t for t in starts if t + mv <= peak + 0.05]
+            ps = before[-1] if before else starts[0]
+            pe = round(ps + mv, 3)
+            pulls = [t for t in pts if t >= max(pe + 2 * bar, peak) - 0.05 and t + mv <= x.end_t - bar + 0.05]
+            qs = pulls[0] if pulls else None
+            edges = [(x.start_t, ps, None), (ps, pe, "push_in")]
+            if qs is not None:
+                edges += [(pe, qs, "tight"), (qs, round(qs + mv, 3), "pull_out"), (round(qs + mv, 3), x.end_t, None)]
+            else:
+                edges += [(pe, x.end_t, "tight")]
+            pieces, pinfo = self._move_pieces(x, hint, cd, target, edges, period)
+            out += [y.model_copy(update={"shot": shot_no}) for y in pieces]
+            hints += pinfo
+        self.hints = hints
+        return out
+
+    def _move_pieces(self, x: c.Cut, hint: dict, cd: Cand, target: Cand, edges, period):
+        src, people = cd.src, self.people_of(cd.src.id)
+        trs = self.tracks_for(src.id)
+        tight_angle = TIGHTER[x.angle]
+        cfg = self.cfg.get("reframe")
+        vocal = hint.get("vocal")
+        tcx = trs[target.track].cx
+        mag = rf.magnification(target.zoom, src.height)
+        what = (f"camera virtuală ×{target.zoom:.2f}, mărire {mag:.1f}×".replace(".", ","))
+        pieces, infos = [], []
+        for a, b, kind in edges:
+            a, b = round(a, 3), round(b, 3)
+            if b - a < 1 / 30:
+                continue
+            wide = rf.frame_piece(people, a, b, x.angle, 1.0, src.width, src.height, cfg,
+                                  hint.get("subject_cx"), 0.0, vocal)
+            info = {**hint, "move": kind}
+            if kind is None:
+                crop = crop_keys(wide)
+                vis = wide.visibility if wide.visibility is not None else x.visibility
+                upd = {"crop": crop, "visibility": round(vis, 3)}
+            else:
+                tight = rf.frame_piece(people, a, b, tight_angle, target.zoom, src.width, src.height,
+                                       cfg, tcx, 0.0, vocal)
+                info.update({"zoom_to": target.zoom, "subject_cx_tight": tcx, "tight_angle": tight_angle})
+                if kind == "tight":
+                    crop = crop_keys(tight)
+                    vis = tight.visibility
+                    reason = (f"{self._role_text(self._role_at(a, b), WORD[tight_angle])}, o încadrare mai "
+                              f"strânsă a aceluiași cadru din „{src.name}” ({what}), ținută după o apropiere "
+                              "lentă: fără tăietură în aceeași cameră")
+                    upd = {"virtual": True, "zoom": round(target.zoom, 3), "angle": tight_angle,
+                           "reason": reason}
+                else:
+                    f0, f1 = (wide, tight) if kind == "push_in" else (tight, wide)
+                    keys = rf.blend(f0, f1, a, b)
+                    crop = [c.CropKey(t=t, cx=cx, cy=cy, w=w) for t, cx, cy, w in keys]
+                    vis = min(v for v in (wide.visibility, tight.visibility, x.visibility) if v is not None)
+                    verb = "se apropie încet" if kind == "push_in" else "se depărtează încet"
+                    reason = (f"camera virtuală {verb} ({b - a:.1f} s) ".replace(".", ",")
+                              + f"de cel care cântă, în același cadru din „{src.name}” ({what}): "
+                                "fără tăietură în aceeași cameră")
+                    upd = {"virtual": True, "zoom": round(target.zoom, 3), "move": kind, "reason": reason}
+                upd.update({"crop": crop, "visibility": round(vis if vis is not None else x.visibility, 3)})
+            upd.update({"start_t": a, "end_t": b, "beats": round((b - a) / period, 2)})
+            pieces.append(x.model_copy(update=upd))
+            infos.append(info)
+        return pieces, infos
+
+    def _role_at(self, a: float, b: float) -> str:
+        peak = self.m["peak_t"]
+        if a - 1e-6 <= peak < b:
+            return "peak"
+        return "build" if b <= peak else "tail"
 
     @staticmethod
     def _most(row, k0: int, k1: int) -> str:
@@ -644,12 +1320,12 @@ class Planner:
         when = self._role_text(role, WORD.get(angle, "imaginea"))
 
         def parts(j: int) -> dict[str, float] | None:
-            out = {"role": 0.0, "vis": 0.0, "conf": 0.0, "sync": 0.0}
+            out = {"role": 0.0, "vis": 0.0, "conf": 0.0, "sync": 0.0, "virtual": 0.0, "performer": 0.0}
             for k in range(k0, k1):
                 v = view[j][k]
-                if v is None:
+                if v is None or self.terms_[j][k] is None:
                     return None
-                for name, x in self.slot_terms(cands[j], v[0], v[1], roles[k]).items():
+                for name, x in self.terms_[j][k].items():
                     out[name] += x
             out["repeat"] = cfg["repeat_angle"] if prev_angle and view[j][k0][0] == prev_angle else 0.0
             cj = cands[j]
@@ -680,8 +1356,48 @@ class Planner:
                  "repeat": f"schimbă unghiul după {WORD.get(prev_angle, 'cadrul dinainte')}",
                  "sync": f"sursa „{cd.src.name}” e sincronizată sigur pe sunet",
                  "conf": "unghiul se recunoaște sigur aici",
-                 "borrow": "fără împrumut: imaginea din aceeași clipă"}.get(term)
+                 "borrow": "fără împrumut: imaginea din aceeași clipă",
+                 "performer": "aici se vede cine cântă"}.get(term)
         return when if extra is None else f"{when}; {extra}"
+
+    def _virtual_reason(self, cands, i, k0, k1, view, roles, chosen, angle) -> str:
+        """A9: a virtual cut says plainly that it is a closer framing of the same
+        shot, and why the edit needed it: no other real angle, a real shot that
+        would run past the length range, or the subject not seen well enough in
+        the real shots."""
+        cd, cfg = cands[i], self.cfg
+        role = self._top_role(roles, k0, k1)
+        mag = rf.magnification(cd.zoom, cd.src.height)
+        what = (f"{WORD.get(angle, 'imaginea')}, o încadrare mai strânsă a aceluiași cadru din "
+                f"„{cd.src.name}” (camera virtuală, ×{cd.zoom:.2f}".replace(".", ",")
+                + f", mărire {mag:.1f}×)".replace(".", ","))
+        head = self._role_text(role, what)
+        reals = [j for j, cj in enumerate(cands) if not cj.virtual and not cj.borrowed]
+        others = [j for j in reals if cands[j].src.id != cd.src.id
+                  and all(view[j][k] is not None for k in range(k0, k1))]
+        if not others:
+            if len([cj for cj in cands if not cj.virtual and not cj.borrowed]) == 1:
+                return f"{head}; o singură cameră: fără ea ar rămâne același cadru"
+            return f"{head}; nicio altă cameră reală nu are imagine bună aici"
+        hidden, idle = [], []
+        for j in others:
+            seen = [self.seen(cands[j], view[j][k][0], self.pts[k], self.pts[k + 1]) for k in range(k0, k1)]
+            if any(x is not None and x < (cfg.get("virtual") or {}).get("visible_min", 0.6) for x in seen):
+                hidden.append(cands[j].src.name)
+            elif any((self.terms_[j][k] or {}).get("performer", 0.0) > 0 for k in range(k0, k1)):
+                idle.append(cands[j].src.name)
+        if hidden or idle:
+            why = []
+            if hidden:
+                verb = "nu pot" if len(hidden) > 1 else "nu poate"
+                why.append(f"{', '.join(f'„{n}”' for n in hidden)} {verb} ține capul întreg aici")
+            if idle:
+                why.append(f"{', '.join(f'„{n}”' for n in idle)} nu arată pe cine cântă")
+            if len(hidden) + len(idle) == len(others):
+                return f"{head}; {' și '.join(why)}"
+        if k0 > 0 and cands[chosen[k0 - 1]].src.id == cd.src.id and not cands[chosen[k0 - 1]].virtual:
+            return f"{head}; altfel cadrul real ar fi ținut peste {cfg['max_beats']} bătăi"
+        return f"{head}; schimbă unghiul fără să piardă subiectul"
 
     def _role_text(self, role: str, phrase: str) -> str:
         if role == "open":
@@ -700,6 +1416,12 @@ class Planner:
         if hall:
             return f"finalul, cât se liniștește sala: {phrase}"
         return f"finalul, după vârf: {phrase}"
+
+
+def crop_keys(fr: rf.Framing) -> list[c.CropKey]:
+    """The contract's crop keys of a framing (still stretches keep only their ends)."""
+    return [c.CropKey(t=round(t, 3), cx=min(max(x, 0.0), 1.0), cy=min(max(y, 0.0), 1.0),
+                      w=round(fr.w, 4)) for t, x, y in rf.compress(fr.keys)]
 
 
 def crop_width(src: SourceInfo) -> float:

@@ -248,8 +248,12 @@ def main() -> int:
     DATA.parent.mkdir(parents=True, exist_ok=True)
     preset_file = DATA.parent / "smoke-c1.preset.json"
     preset_file.write_text(json.dumps(preset, ensure_ascii=False))
+    # A9: the people are detected when the edit is made (the reframing is tested), but
+    # not continuously at 1 frame per second: in the short test that only competes for
+    # the GPU with the slow tests running beside it (the A2 render time failed twice)
     env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
-           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1", "GREFIER_RENDER": "1"}
+           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1", "GREFIER_RENDER": "1",
+           "GREFIER_PEOPLE": "1", "GREFIER_PEOPLE_TICK": "0"}
     py = str(ROOT / ".venv" / "bin" / "python")
     stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
                           capture_output=True, timeout=30)  # a leftover evening, if any

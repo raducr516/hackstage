@@ -29,7 +29,13 @@ FIXTURE_MODELS: dict[str, tuple[type[BaseModel], bool]] = {
     "processes": (c.ProcessStatus, True),
     "figures": (c.Figures, False),
     "events": (c.Event, True),
+    # 0.12.0, planned (A12): example uploads and their events (not replayed by /ws)
+    "uploads": (c.Upload, True),
+    "upload_events": (c.Event, True),
+    "judgements": (c.ClipJudged, True),  # AW: payloads of `clip.judged`
 }
+
+NOT_STATE = {"events", "upload_events", "judgements"}
 
 
 def _read(name: str):
@@ -44,7 +50,7 @@ def load_profiles() -> list[c.Profile]:
 
 
 def load_state() -> c.State:
-    data = {name: _read(name) for name in FIXTURE_MODELS if name != "events"}
+    data = {name: _read(name) for name in FIXTURE_MODELS if name not in NOT_STATE}
     return c.State.model_validate(
         {
             "contract_version": c.CONTRACT_VERSION,

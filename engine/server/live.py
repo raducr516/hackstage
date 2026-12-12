@@ -57,8 +57,11 @@ class LiveView:
         self.ev = Evening(self.root)  # decides ownership before writing anything (A5 nr. 1)
 
     def clock(self) -> c.ShowClock:
+        preset = db.get_meta(self.ev.conn, "preset") or {}
+        name = preset.get("name") if isinstance(preset, dict) else None
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
-                           started_at=db.get_meta(self.ev.conn, "started_at", "") or "")
+                           started_at=db.get_meta(self.ev.conn, "started_at", "") or "",
+                           name=name or None)
 
     def journal(self, after_seq: int = 0) -> list[c.JournalLine]:
         """Show times of source lines resolved with the current offsets (A5)."""
@@ -493,6 +496,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "moment_ids": {m.id for m in st.moments},
                     "edits": view.edits_seq(),
                     "cost": st.cost.model_dump_json(),
+                    "judged": len(db.get_meta(view.ev.conn, "judgements") or []),
                 }
             return st, cur
 
@@ -536,6 +540,10 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                 if cost.model_dump_json() != cur["cost"]:
                     cur["cost"] = cost.model_dump_json()
                     out.append(("cost.updated", cost.model_dump(mode="json")))
+                judged = db.get_meta(view.ev.conn, "judgements") or []
+                for item in judged[cur.get("judged", 0):]:  # AW, contract 0.13.0
+                    out.append(("clip.judged", item))
+                cur["judged"] = len(judged)
                 versions = store.clip_versions(view.ev.conn)
                 if versions != cur["clips"]:
                     for clip in view.clips():

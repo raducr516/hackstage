@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.10.0"
+CONTRACT_VERSION = "0.13.0"
 
 
 class Model(BaseModel):
@@ -228,13 +228,16 @@ class ScoreParts(Model):
     """Plan 6.5: 25 + 25 + 20 + 15 + 15 = 100. From 0.10.0 (A8U) the maxima of a
     moment are in `Moment.score_max`: without a measurable audience the 15 points
     of the reaction go to the other four parts (x 100/85), so a part may pass
-    its usual maximum; these bounds are the largest possible after that."""
+    its usual maximum. 0.11.0 (review A8U, no. 1): the maxima depend on the
+    profile's weights (UGC: hook 30, reaction 20; without an audience hook 37.5,
+    strength 31.25), so a part is bounded here only by 0..100 and `Moment`
+    checks every part against its own `score_max`."""
 
-    hook: float = Field(ge=0, le=29.42)  # primele două secunde
-    strength: float = Field(ge=0, le=29.42)  # forța momentului
-    clarity: float = Field(ge=0, le=23.53)  # se înțelege fără context
-    reaction: float = Field(ge=0, le=15)  # reacția sălii
-    quality: float = Field(ge=0, le=17.65)  # imagine și sunet
+    hook: float = Field(ge=0, le=100)  # primele două secunde
+    strength: float = Field(ge=0, le=100)  # forța momentului
+    clarity: float = Field(ge=0, le=100)  # se înțelege fără context
+    reaction: float = Field(ge=0, le=100)  # reacția sălii
+    quality: float = Field(ge=0, le=100)  # imagine și sunet
 
     @property
     def total(self) -> float:
@@ -340,6 +343,29 @@ class Cut(Interval):
     reason: str = ""
     picture_start_t: float | None = None  # 0.8.0: borrowed cut: where its picture starts
     offset_s: float | None = None  # 0.8.0: the source's offset when the edit was made
+    # 0.11.0 (A9): the virtual camera: a tighter framing of the same shot (same source,
+    # same time), never moved in time; `zoom` is its magnification over the standard
+    # 9:16 crop (1 = the standard crop, full height). `crop` is the trajectory: keys
+    # every 0.2 s where the crop moves (a still framing keeps its two ends), drawn as
+    # straight lines between keys; `w` is constant within a cut.
+    virtual: bool = False
+    zoom: float = Field(default=1.0, ge=1.0, le=4.0)
+    # 0.12.0 (A9T, calmer cuts): `shot` numbers the shots of the clip (from 1); the
+    # pieces of one held shot share it, and between them nothing is cut: the virtual
+    # camera moves instead (`move`: a slow push-in or pull-out of at least two
+    # seconds, `crop[].w` changes along it). `transition` is how the shot starts:
+    # a straight cut, or a short dissolve of `transition_frames` output frames on a
+    # slow passage.
+    shot: int | None = None
+    move: Literal["push_in", "pull_out"] | None = None
+    transition: Literal["cut", "dissolve"] = "cut"
+    transition_frames: int = Field(default=0, ge=0, le=30)
+    # 0.12.0 (A9T, the wider framing): the face cannot be held whole in the 9:16
+    # window and nothing can replace the shot: a wider window of the same frame (crop
+    # `w` up to 1, the full width, full height) is shown over a blurred and darkened
+    # copy of that frame filling the 9:16 picture; `widened_reason` says why
+    widened: bool = False
+    widened_reason: str = ""
 
 
 EDIT_EPS = 0.001  # s: cut boundaries are shared exactly (rounded to the millisecond)
@@ -392,6 +418,48 @@ class ClipTexts(Model):
     name_band: str = ""
 
 
+class JudgeVerdict(str, Enum):
+    """AW: the last word on an automatic clip (engine/judge)."""
+    good = "good"  # „bun”
+    redo = "redo"  # „de refăcut”
+    unchecked = "unchecked"  # „necontrolat”
+
+
+class ReplacedCut(Model):
+    """AW: a cut of the first plan that the redo could not use as it was."""
+    index: int = Field(ge=0)  # in the first edit's cuts (from 0)
+    source_id: str | None = None
+    start_t: float
+    end_t: float
+    reason: str  # Romanian, the judge's reasons for this cut
+
+
+class ClipJudge(Model):
+    """AW (0.13.0): the last word, on a clip of the automatic road (null on a clip
+    made on demand, and on clips from before 0.13.0)."""
+    verdict: JudgeVerdict
+    reason: str  # one Romanian sentence for the badge
+    reasons: list[str] = []  # „Cadrul 2 (cam3, 2,2–6,0 s): …”, ready to show
+    replace_cuts: list[int] = []  # cuts of THIS clip's edit the judge objected to (from 0)
+    replaced: list[ReplacedCut] = []  # attempt 2: the first plan's cuts that were replaced
+    attempt: int = Field(default=1, ge=1, le=2)  # 2: judged after one redo
+    first_verdict: JudgeVerdict | None = None  # attempt 2: what the first judgement said
+    first_reasons: list[str] = []  # attempt 2: the first judgement's reasons
+    model: str | None = None
+    elapsed_s: float = Field(default=0.0, ge=0)  # the judge's own time (both attempts summed)
+    cost_usd: float = Field(default=0.0, ge=0)
+    checked_at: str  # wall clock, ISO 8601
+
+
+class ClipJudged(Model):
+    """AW (0.13.0): payload of `clip.judged`, sent at every judgement, also the
+    first one of a clip that is redone (then `clip_id` is null: no clip yet)."""
+    moment_id: str
+    edit_id: str
+    clip_id: str | None = None
+    judge: ClipJudge
+
+
 class Clip(Model):
     id: str
     moment_id: str | None = None  # null for a clip made on demand (A2)
@@ -410,6 +478,9 @@ class Clip(Model):
     height: int = 1920
     timings_s: dict[str, float] = {}  # e.g. cut, reframe, text, total, latency
     created_at: str
+    # AW (0.13.0): the last word; timings_s gains `judge` (seconds, both attempts) and
+    # `redo` (seconds of the second plan and render) when there was one
+    judge: ClipJudge | None = None
 
 
 # ---------------------------------------------------------------- data for the interface
@@ -466,6 +537,12 @@ class Cost(Model):
     cap_total_usd: float = Field(ge=0)
     cap_hour_usd: float = Field(ge=0)
     calls: int = Field(ge=0)
+    # AW (0.13.0): the one ledger. `spent_usd` and `spent_last_hour_usd` are the whole
+    # project's spend (every evening of this copy; the cap applies to it); `calls` and
+    # the two fields below are this evening's paid requests only
+    requests_total: int = Field(default=0, ge=0)
+    evening_spent_usd: float = Field(default=0.0, ge=0)
+    evening_by_use: dict[str, float] = Field(default_factory=dict)  # editor | vision | judge
 
 
 class ProcessStatus(Model):
@@ -497,6 +574,76 @@ class ShowClock(Model):
     now_t: float
     speed: float = Field(gt=0)  # 1 or 4
     started_at: str
+    # 0.12.0 (A9T, asked by B): the evening's name, the preset's `name`; null when
+    # no evening has started yet
+    name: str | None = None
+
+
+# ---------------------------------------------------------------- uploads (planned, A12)
+# 0.12.0: shapes only. The engine side ("Adaugă un unghi", "Trimite o filmare") comes
+# in block A12; until then the routes do not exist and `State.uploads` stays empty.
+
+
+class UploadOrigin(str, Enum):
+    desktop = "desktop"  # "Adaugă un unghi" in the Montaj workspace
+    phone = "phone"  # "Trimite o filmare" on the phone page
+
+
+class UploadStatus(str, Enum):
+    uploading = "uploading"  # the file is arriving (upload.progress)
+    checking = "checking"  # received; codec, sound, frame rate are checked
+    aligning = "aligning"  # its sound is searched in the evening's archive (A3)
+    aligned = "aligned"  # found on the evening clock (offset, confidence)
+    same_picture = "same_picture"  # the same picture as an existing source
+    refused = "refused"  # cannot be used; the reason is in `message`
+    added = "added"  # became a source (`source_id`) and a candidate of the edit
+
+
+class Upload(Model):
+    id: str  # upload-0001
+    origin: UploadOrigin
+    file_name: str
+    name: str  # shown name, e.g. "Telefonul lui Andrei"
+    angle: Angle = Angle.unknown
+    rights: Rights
+    bytes_total: int | None = Field(default=None, ge=0)
+    bytes_received: int = Field(default=0, ge=0)
+    status: UploadStatus
+    duration_s: float | None = Field(default=None, ge=0)
+    start_t: float | None = None  # where it falls on the evening clock, once aligned
+    end_t: float | None = None
+    offset_s: float | None = None  # show_t = source_t + offset_s, as for a Source
+    confidence: float | None = Field(default=None, ge=0)  # as Source.sync_confidence
+    same_as_source_id: str | None = None
+    similarity: float | None = Field(default=None, ge=0, le=1)  # CLIP, aligned frames
+    source_id: str | None = None  # the source it became (status `added`)
+    message: str = ""  # Romanian, shown as is
+    created_at: str
+
+
+class UploadProgress(Model):
+    upload_id: str
+    bytes_received: int = Field(ge=0)
+    bytes_total: int | None = Field(default=None, ge=0)
+
+
+class UploadRequest(Model):
+    """Body of POST /api/uploads (JSON), before the file itself is sent."""
+
+    origin: UploadOrigin
+    file_name: str
+    bytes_total: int = Field(gt=0)
+    name: str | None = None
+    angle: Angle = Angle.unknown
+    rights: Rights | None = None  # required from the desktop; the phone sends `own`
+
+
+class UploadAccepted(Model):
+    """Answer of POST /api/uploads: where to PUT the file."""
+
+    upload_id: str
+    put_url: str  # /api/uploads/<id>/file
+    max_bytes: int
 
 
 class State(Model):
@@ -518,6 +665,7 @@ class State(Model):
     cost: Cost
     processes: list[ProcessStatus]
     figures: Figures
+    uploads: list[Upload] = []  # 0.12.0, planned (A12): empty until the engine exists
 
 
 # ---------------------------------------------------------------- WebSocket and errors
@@ -541,6 +689,14 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "cost.updated": Cost,
     "process.updated": ProcessStatus,
     "figures.updated": Figures,
+    # 0.12.0, planned (A12): uploads of an added angle or of a phone recording
+    "upload.created": Upload,
+    "upload.progress": UploadProgress,
+    "upload.updated": Upload,
+    "upload.aligned": Upload,
+    "upload.same_picture": Upload,
+    "upload.refused": Upload,
+    "clip.judged": ClipJudged,  # 0.13.0 (AW)
     "error": None,  # data is ErrorBody
 }
 
@@ -549,6 +705,9 @@ EventType = Literal[
     "journal.appended", "moment.created", "moment.updated", "edit.created",
     "clip.created", "clip.updated", "beats.updated", "signals.appended",
     "chat.reply", "cost.updated", "process.updated", "figures.updated", "error",
+    "upload.created", "upload.progress", "upload.updated", "upload.aligned",
+    "upload.same_picture", "upload.refused",
+    "clip.judged",  # 0.13.0 (AW)
 ]
 
 

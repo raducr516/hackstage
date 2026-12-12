@@ -439,8 +439,14 @@ class Evening:
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots",
                           "signal_chunks", "beats", "beat_windows", "moments", "markers",
-                          "editor_calls", "edits"):
+                          "editor_calls", "edits", "people"):
                 self.conn.execute(f"DELETE FROM {table}")
+            # review A9T no. 1: Claude's answers of the old evening are never read by
+            # the new one (the same moment ids come back); the spend stays in the
+            # project's ledger (engine/core/claude.py), where the cap applies
+            if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vision'"
+                                 ).fetchone():
+                self.conn.execute("DELETE FROM vision")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)
         (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")

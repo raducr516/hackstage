@@ -1,0 +1,234 @@
+[
+  {
+    "type": "upload.created",
+    "seq": 1,
+    "t": 112.0,
+    "data": {
+      "id": "upload-0001",
+      "origin": "desktop",
+      "file_name": "unghi-balcon.mp4",
+      "name": "Balconul din stânga",
+      "angle": "wide",
+      "rights": "written_consent",
+      "bytes_total": 48200000,
+      "bytes_received": 0,
+      "status": "uploading",
+      "duration_s": null,
+      "start_t": null,
+      "end_t": null,
+      "offset_s": null,
+      "confidence": null,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": null,
+      "message": "Se încarcă.",
+      "created_at": "2026-12-12T21:32:00+02:00"
+    }
+  },
+  {
+    "type": "upload.progress",
+    "seq": 2,
+    "t": 113.0,
+    "data": {
+      "upload_id": "upload-0001",
+      "bytes_received": 12050000,
+      "bytes_total": 48200000
+    }
+  },
+  {
+    "type": "upload.progress",
+    "seq": 3,
+    "t": 114.0,
+    "data": {
+      "upload_id": "upload-0001",
+      "bytes_received": 24100000,
+      "bytes_total": 48200000
+    }
+  },
+  {
+    "type": "upload.progress",
+    "seq": 4,
+    "t": 115.0,
+    "data": {
+      "upload_id": "upload-0001",
+      "bytes_received": 36150000,
+      "bytes_total": 48200000
+    }
+  },
+  {
+    "type": "upload.progress",
+    "seq": 5,
+    "t": 116.0,
+    "data": {
+      "upload_id": "upload-0001",
+      "bytes_received": 48200000,
+      "bytes_total": 48200000
+    }
+  },
+  {
+    "type": "upload.updated",
+    "seq": 6,
+    "t": 116.5,
+    "data": {
+      "id": "upload-0001",
+      "origin": "desktop",
+      "file_name": "unghi-balcon.mp4",
+      "name": "Balconul din stânga",
+      "angle": "wide",
+      "rights": "written_consent",
+      "bytes_total": 48200000,
+      "bytes_received": 48200000,
+      "status": "checking",
+      "duration_s": 31.2,
+      "start_t": null,
+      "end_t": null,
+      "offset_s": null,
+      "confidence": null,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": null,
+      "message": "Primit. Se verifică fișierul.",
+      "created_at": "2026-12-12T21:32:00+02:00"
+    }
+  },
+  {
+    "type": "upload.updated",
+    "seq": 7,
+    "t": 117.0,
+    "data": {
+      "id": "upload-0001",
+      "origin": "desktop",
+      "file_name": "unghi-balcon.mp4",
+      "name": "Balconul din stânga",
+      "angle": "wide",
+      "rights": "written_consent",
+      "bytes_total": 48200000,
+      "bytes_received": 48200000,
+      "status": "aligning",
+      "duration_s": 31.2,
+      "start_t": null,
+      "end_t": null,
+      "offset_s": null,
+      "confidence": null,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": null,
+      "message": "Se caută sunetul lui în arhiva serii.",
+      "created_at": "2026-12-12T21:32:00+02:00"
+    }
+  },
+  {
+    "type": "upload.aligned",
+    "seq": 8,
+    "t": 118.5,
+    "data": {
+      "id": "upload-0001",
+      "origin": "desktop",
+      "file_name": "unghi-balcon.mp4",
+      "name": "Balconul din stânga",
+      "angle": "wide",
+      "rights": "written_consent",
+      "bytes_total": 48200000,
+      "bytes_received": 48200000,
+      "status": "aligned",
+      "duration_s": 31.2,
+      "start_t": 84.6,
+      "end_t": 115.8,
+      "offset_s": 84.6,
+      "confidence": 7.4,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": null,
+      "message": "Aliniat la 1:24,6 pe ceasul serii (încredere 7,4). Se verifică imaginea.",
+      "created_at": "2026-12-12T21:32:00+02:00"
+    }
+  },
+  {
+    "type": "upload.updated",
+    "seq": 9,
+    "t": 120.0,
+    "data": {
+      "id": "upload-0001",
+      "origin": "desktop",
+      "file_name": "unghi-balcon.mp4",
+      "name": "Balconul din stânga",
+      "angle": "wide",
+      "rights": "written_consent",
+      "bytes_total": 48200000,
+      "bytes_received": 48200000,
+      "status": "added",
+      "duration_s": 31.2,
+      "start_t": 84.6,
+      "end_t": 115.8,
+      "offset_s": 84.6,
+      "confidence": 7.4,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": "src-upload-0001",
+      "message": "Aliniat la 1:24,6 pe ceasul serii (încredere 7,4); intră în montaj ca „Balconul din stânga”.",
+      "created_at": "2026-12-12T21:32:00+02:00"
+    }
+  },
+  {
+    "type": "upload.created",
+    "seq": 10,
+    "t": 165.0,
+    "data": {
+      "id": "upload-0004",
+      "origin": "phone",
+      "file_name": "IMG_4480.MOV",
+      "name": "Telefonul lui Andrei",
+      "angle": "unknown",
+      "rights": "own",
+      "bytes_total": 15300000,
+      "bytes_received": 0,
+      "status": "uploading",
+      "duration_s": null,
+      "start_t": null,
+      "end_t": null,
+      "offset_s": null,
+      "confidence": null,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": null,
+      "message": "Se încarcă.",
+      "created_at": "2026-12-12T21:32:50+02:00"
+    }
+  },
+  {
+    "type": "upload.progress",
+    "seq": 11,
+    "t": 168.0,
+    "data": {
+      "upload_id": "upload-0004",
+      "bytes_received": 15300000,
+      "bytes_total": 15300000
+    }
+  },
+  {
+    "type": "upload.refused",
+    "seq": 12,
+    "t": 170.0,
+    "data": {
+      "id": "upload-0004",
+      "origin": "phone",
+      "file_name": "IMG_4480.MOV",
+      "name": "Telefonul lui Andrei",
+      "angle": "unknown",
+      "rights": "own",
+      "bytes_total": 15300000,
+      "bytes_received": 15300000,
+      "status": "refused",
+      "duration_s": 12.4,
+      "start_t": null,
+      "end_t": null,
+      "offset_s": null,
+      "confidence": 1.1,
+      "same_as_source_id": null,
+      "similarity": null,
+      "source_id": null,
+      "message": "Nu se potrivește cu nimic din sunetul serii (încredere 1,1): poate e din altă seară sau fără sunetul scenei.",
+      "created_at": "2026-12-12T21:32:50+02:00"
+    }
+  }
+]

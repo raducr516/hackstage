@@ -10,6 +10,8 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
     "soundfile>=0.12",
+    "opencv-python-headless>=5.1.0.95",
+    "anthropic>=2.20.0",
 ]
 
 [project.optional-dependencies]

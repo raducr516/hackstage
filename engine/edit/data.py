@@ -8,7 +8,9 @@ in `edits` and marks the moment `edited`; `edits(conn)` reads them back.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import time
 
 from engine.capture.evening import Evening
 from engine.core import contract as c
@@ -16,6 +18,7 @@ from engine.core import db
 from engine.core.fixtures import load_profiles
 from engine.edit.plan import EditError, EditInput, Rhythm, Shot, SourceInfo, plan
 from engine.journal import store as journal_store
+from engine.signals import people as people_mod
 
 JOIN_S = 0.02  # archive segments this close are one continuous span
 
@@ -55,6 +58,39 @@ def read_rhythm(conn: sqlite3.Connection, source_id: str, a: float, b: float) ->
                              if not w["rhythm"]])
 
 
+def read_vocal(conn: sqlite3.Connection, source_id: str, least: float) -> list[tuple[float, float]]:
+    """A9: the stretches (show clock) in which a voice is heard: AST's "singing"
+    of the reference at 1 value per second, the value at T describing the 5 s
+    before; a value of at least `least` puts the voice over [T - 4, T - 1]."""
+    off = journal_store.offsets(conn).get(source_id, 0.0)
+    spans = []
+    for r in conn.execute("SELECT source_t0, dt, data FROM signal_chunks WHERE source_id=? "
+                          "ORDER BY source_t0", (source_id,)):
+        vals = json.loads(r["data"]).get("singing")
+        if not vals:
+            continue
+        for i, v in enumerate(vals):
+            if v is not None and v >= least:
+                t = r["source_t0"] + i * r["dt"] + off
+                spans.append((t - 4.0, t - 1.0))
+    return merge_spans(spans)
+
+
+def read_level(conn: sqlite3.Connection, source_id: str, a: float, b: float) -> list[tuple[float, float]]:
+    """A9T: the reference's level (dBFS every 0.1 s) on the show clock over [a, b]."""
+    off = journal_store.offsets(conn).get(source_id, 0.0)
+    out = []
+    for r in conn.execute("SELECT source_t0, dt, data FROM signal_chunks WHERE source_id=? AND dt < 0.5 "
+                          "AND source_t0 BETWEEN ? AND ? ORDER BY source_t0",
+                          (source_id, a - off - 5, b - off + 5)):
+        vals = json.loads(r["data"]).get("level")
+        for i, v in enumerate(vals or []):
+            t = r["source_t0"] + i * r["dt"] + off
+            if v is not None and a <= t <= b:
+                out.append((round(t, 2), float(v)))
+    return out
+
+
 def beats_until(conn: sqlite3.Connection, source_id: str) -> float | None:
     """Show time up to which the beats are committed (they come ~7,5 s late)."""
     off = journal_store.offsets(conn).get(source_id, 0.0)
@@ -88,11 +124,14 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
                   angle=r["angle"], confidence=r["confidence"])
              for r in conn.execute("SELECT * FROM shots ORDER BY source_id, start_t")]
     prof = profile_of(conn)
+    from engine.edit.plan import load_config
+    least = (load_config().get("performer") or {}).get("vocal_min", 0.07)
     return EditInput(moment=moment, profile_id=prof.id, rules=prof.rules.model_dump(),
                      sources=sources, shots=shots,
                      rhythm=read_rhythm(conn, ref.id, moment["start_t"], moment["end_t"]),
                      audio_source_id=ref.id, started_at=db.get_meta(conn, "started_at"),
-                     edit_id=edit_id)
+                     edit_id=edit_id, vocal=read_vocal(conn, ref.id, least),
+                     level=read_level(conn, ref.id, moment["start_t"] - 30, moment["end_t"] + 45))
 
 
 def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
@@ -107,23 +146,299 @@ def next_edit_id(conn: sqlite3.Connection) -> str:
     return f"edit-{n + 1:04d}"
 
 
-def make_edit(ev: Evening, moment_id: str) -> c.Edit:
+PLAN_STEP_S = 1.0   # A9: people for the plan, 1 frame per second on every source (plan 6.5)
+SEND_BACK_ROUNDS = 3  # A9: plan, draw the trajectories, send back the cuts not seen whole, again
+LAST_TIMINGS: dict = {}  # A9: the timings of the last make_edit in this process (the brain reads them)
+
+
+def people_enabled() -> bool:
+    return os.environ.get("GREFIER_PEOPLE", "1") != "0"
+
+
+def crop_w(x: c.Cut) -> float | None:
+    return max(k.w for k in x.crop) if x.crop else None
+
+
+def same_as(x: c.Cut, sid: str, a: float, b: float, w0: float | None = None) -> bool:
+    """AW: a cut that shows the source's own picture over most of [a, b] (or over
+    more than a second of it) in the same framing as the cut the judge objected
+    to (`w0`, its widest crop; None: the standard framing): the cut "as it was"."""
+    if x.borrowed or x.source_id != sid:
+        return False
+    ov = min(x.end_t, b) - max(x.start_t, a)
+    if ov <= min(1.0, 0.5 * (b - a)):
+        return False
+    if not x.widened:
+        return True
+    w = crop_w(x)
+    return w0 is not None and w is not None and abs(w - w0) < 0.02
+
+
+def unchanged(edit: c.Edit, forbidden) -> bool:
+    """AW: every cut the judge objected to is still there as it was (nothing could change it)."""
+    return bool(forbidden) and all(any(same_as(x, *f) for x in edit.cuts) for f in forbidden)
+
+
+def _plan_or_unbanned(inp) -> c.Edit:
+    """AW: the plan with the judge's ban; when nothing else covers the clip, without it."""
+    try:
+        return plan(inp)
+    except EditError:
+        if not inp.forbidden:
+            raise
+        inp.forbidden = None
+        return plan(inp)
+
+
+def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None,
+             hints: list[dict] | None = None) -> c.Edit:
+    """AW: a cut the plan could not replace (one camera, an edited broadcast, the
+    only picture there) is shown in the wider framing: never as it was."""
+    if not forbidden:
+        return edit
+    force = {i for i, x in enumerate(edit.cuts) if any(same_as(x, *f) for f in forbidden)}
+    if not force:
+        return edit
+    from engine.edit.plan import load_config
+    least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
+    # an objected cut that was already widened is widened further (x1.3, up to the full width)
+    wider = {i: min(1.0, (crop_w(edit.cuts[i]) or 0.0) * 1.3) for i in force if edit.cuts[i].widened}
+    return widen(edit, hints or [{} for _ in edit.cuts], inp, least, force=force, at_least=wider)
+
+
+def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
+              forbidden: list[tuple[str, float, float]] | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
-    reads cannot pair an old offset with shots already moved by the new one."""
+    reads cannot pair an old offset with shots already moved by the new one.
+
+    A9: the people in the picture. The plan's window is found first; the people of
+    every source with picture are detected there at 1 frame per second (they make
+    the virtual camera's candidates and the visibility of every shot), the edit is
+    planned, then every cut's crop is drawn again from the people at 5 frames per
+    second on that cut. Detections are kept in the evening's `people` table, so the
+    same data gives the same edit. A detection that fails leaves centred crops and
+    a line in the journal; it never stops the edit. `timings["reframe"]` gets the
+    seconds the people and the trajectories took."""
+    from engine.edit.plan import Planner
     if ev.conn.in_transaction:
         inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
     else:
         with db.snapshot(ev.conn):
             inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
-    return plan(inp)
+    inp.forbidden = forbidden
+    if not people_enabled():
+        return keep_out(_plan_or_unbanned(inp), inp, forbidden)
+    t0 = time.monotonic()
+    by_id = {s.id: s for s in ev.sources()}
+    try:
+        a, b = Planner(inp).window()
+        # A9T: Claude's table of the cameras (stored with the moment; one request per moment)
+        from engine.edit import vision
+        seen = vision.look(ev.conn, ev.root, moment_id,
+                           [by_id[s.id] for s in inp.sources if s.has_video and s.id in by_id],
+                           a, b, note=lambda text: _note(ev, text))
+        inp.vision = vision.Table(seen) if seen else None
+        if timings is not None and seen:
+            timings["vision"] = seen.get("seconds")
+        t0 = time.monotonic()  # the reframing's own time, without the request
+        inp.people = {}
+        for s in inp.sources:
+            if s.has_video and s.id in by_id:
+                inp.people[s.id] = people_mod.people(ev.conn, ev.root, by_id[s.id], a - 0.5, b + 0.5,
+                                                     offset_s=s.offset_s, step=PLAN_STEP_S,
+                                                     note=lambda text: _note(ev, text))
+    except EditError:
+        raise
+    except Exception as exc:  # noqa: BLE001  no people: centred crops, the edit goes on
+        _note(ev, f"Oamenii din imagine nu s-au putut detecta ({type(exc).__name__}: {exc}); "
+                  "decupajul rămâne centrat.")
+        inp.people = None
+        return keep_out(_plan_or_unbanned(inp), inp, forbidden)
+    from engine.edit.plan import load_config
+    least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
+    inp.sent_back = []
+    for _ in range(SEND_BACK_ROUNDS):
+        planner = Planner(inp)
+        try:
+            edit = planner.plan()
+        except EditError:
+            if not inp.forbidden:
+                raise
+            # AW: nothing but the forbidden picture covers the clip (one camera):
+            # planned without the ban, then those cuts are widened (keep_out)
+            inp.forbidden = None
+            planner = Planner(inp)
+            edit = planner.plan()
+        try:
+            edit = refine(ev, edit, planner.hints, inp, by_id)
+        except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
+            _note(ev, f"Traiectoria decupajului la 5 cadre pe secundă nu s-a putut face "
+                      f"({type(exc).__name__}: {exc}); rămâne cea de la 1 cadru pe secundă.")
+            break
+        # card A9, step 6: a cut whose subject is whole under 60 % of the time (measured
+        # on its 5-per-second trajectory) is sent back: the plan pays for it there and
+        # shortens or replaces it. A detail without a person (visibility unknown) stays.
+        back = [(h["key"], x.start_t, x.end_t) for x, h in zip(edit.cuts, planner.hints)
+                if h.get("measured") and x.visibility < least]
+        if not back:
+            break
+        inp.sent_back = inp.sent_back + back
+    # review A9, no. 1 and A9T point 4: no cut below the threshold is saved. One the
+    # plan could not replace (an edited broadcast, a single camera, three rounds
+    # spent) is shown in a wider window of the same frame over a blurred copy of it
+    edit = widen(edit, planner.hints, inp, least)
+    edit = keep_out(edit, inp, forbidden, planner.hints)
+    took = round(time.monotonic() - t0, 2)
+    LAST_TIMINGS["reframe"] = took
+    if timings is not None:
+        timings["reframe"] = took
+    return edit
 
 
-def save_edit(ev: Evening, edit: c.Edit) -> None:
-    """Store the edit and mark its moment `edited` (the brain keeps that status)."""
+def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
+           by_id: dict[str, c.Source]) -> c.Edit:
+    """Every cut's crop drawn again from the people at 5 frames per second (card
+    A9, step 1: 5 per second on the clip's window), on the cut's own picture."""
+    from engine.edit.plan import crop_keys, load_config
+    from engine.edit import reframe as rf
+    from engine.core import contract as c
+    cfg = load_config().get("reframe")
+    info = {s.id: s for s in inp.sources}
+    cuts = []
+    for x, hint in zip(edit.cuts, hints):
+        s = info[x.source_id]
+        shift = hint.get("shift", 0.0)
+        if still(inp.people.get(x.source_id) or {}, x.start_t + shift, x.end_t + shift, cfg):
+            # everyone in the picture sat still at 1 frame per second (one person to the
+            # next within the dead zone, nobody missing): 5 per second would draw the
+            # same still crop; the plan's framing and visibility stay (saves the time)
+            hint["measured"] = x.visibility is not None and hint.get("seen1") is not None
+            cuts.append(x)
+            continue
+        ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
+                                x.end_t + shift + 0.2, offset_s=s.offset_s,
+                                note=lambda text: _note(ev, text))
+        vocal = [t for t in ppl if any(a <= t <= b for a, b in (inp.vocal or []))]
+        move = hint.get("move")
+        if move is not None:  # A9T: a piece of a held shot with the virtual camera moving
+            tight = rf.frame_piece(ppl, x.start_t, x.end_t, hint["tight_angle"], hint["zoom_to"],
+                                   s.width, s.height, cfg, hint.get("subject_cx_tight"), 0.0, vocal)
+            if move == "tight":
+                fr = tight
+            else:
+                wide = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], 1.0, s.width, s.height,
+                                      cfg, hint.get("subject_cx"), 0.0, vocal)
+                f0, f1 = (wide, tight) if move == "push_in" else (tight, wide)
+                keys = rf.blend(f0, f1, x.start_t, x.end_t)
+                vis = [v for v in (wide.visibility, tight.visibility) if v is not None]
+                hint["measured"] = bool(vis)
+                cuts.append(x.model_copy(update={
+                    "crop": [c.CropKey(t=t, cx=cx, cy=cy, w=w) for t, cx, cy, w in keys],
+                    "visibility": round(min(vis), 3) if vis else x.visibility}))
+                continue
+        else:
+            fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
+                                cfg, hint.get("subject_cx"), shift, vocal)
+        vis = round(fr.visibility, 3) if fr.visibility is not None else x.visibility
+        vt = inp.vision
+        if vt is not None and x.source_id in vt.cameras:
+            told = vt.face_whole(x.source_id, x.start_t, x.end_t)
+            if vt.shows(x.source_id, x.start_t, x.end_t) == "hands_on_instrument":
+                vis = max(vis or 0.0, 0.9)  # A9T: hands on an instrument, a good short shot
+            elif told is not None and hint["angle"] in ("closeup", "medium") and fr.visibility is None:
+                vis = round(told, 3)  # A9T: no frames measured here: Claude's eyes
+        hint["measured"] = fr.visibility is not None
+        cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
+    return edit.model_copy(update={"cuts": cuts})
+
+
+def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | None = None,
+          at_least: dict[int, float] | None = None) -> c.Edit:
+    """A9T, the wider framing: a cut whose face cannot be held whole in the 9:16
+    window (measured visibility under `least`, or Claude saw the face cut or nothing
+    usable in a close shot of an edited broadcast) gets a wider window of the same
+    frame, as narrow as holds the subject's faces with a margin, up to the full
+    width; the render puts it over a blurred and darkened copy of the frame."""
+    from engine.edit.plan import load_config
+    wc = load_config().get("widen") or {}
+    if not wc.get("enabled", True) and not force:
+        return edit
+    info = {s.id: s for s in inp.sources}
+    vt = inp.vision
+    cuts = []
+    for i, (x, h) in enumerate(zip(edit.cuts, hints)):
+        s = info.get(x.source_id)
+        bad = bool(h.get("measured")) and x.visibility < least and not x.move
+        why = "chipul nu încape întreg în fereastra verticală"
+        if force and i in force:  # AW: the last word objected and nothing could replace it
+            bad, why = True, "ultimul cuvânt a respins cadrul așa cum era"
+        if vt is not None and s is not None and s.edited and x.source_id in vt.cameras \
+                and x.angle in ("closeup", "medium"):
+            shows = vt.shows(x.source_id, x.start_t, x.end_t)
+            told = vt.face_whole(x.source_id, x.start_t, x.end_t)
+            if shows == "nothing_usable" or (told is not None and told < 0.5):
+                bad, why = True, ("Claude a văzut chipul tăiat sau nimic folosibil în fereastra "
+                                  "verticală")
+        if not bad or s is None or not s.width or not s.height or x.borrowed:
+            cuts.append(x)
+            continue
+        std = min(1.0, s.height * 9 / 16 / s.width)
+        ppl = (inp.people or {}).get(x.source_id) or {}
+        faces = [b for t, bs in ppl.items() if x.start_t - 0.5 <= t <= x.end_t + 0.5 for b in bs
+                 if len(b) >= 11 and b[3] - b[1] >= 0.12]
+        if faces:
+            lo = min(b[5] for b in faces)
+            hi = max(b[7] for b in faces)
+            need = (hi - lo) * float(wc.get("face_margin", 1.6))
+            cx = (lo + hi) / 2
+        else:
+            need, cx = 1.0, 0.5
+        w = min(1.0, max(std * float(wc.get("min_gain", 1.4)), need))
+        w = max(w, (at_least or {}).get(i, 0.0))
+        cx = min(max(cx, w / 2), 1 - w / 2)
+        keys = [c.CropKey(t=x.start_t, cx=round(cx, 4), cy=0.5, w=round(w, 4)),
+                c.CropKey(t=x.end_t, cx=round(cx, 4), cy=0.5, w=round(w, 4))]
+        cuts.append(x.model_copy(update={
+            "move": None,
+            "crop": keys, "widened": True, "visibility": max(x.visibility, least),
+            "widened_reason": f"{why}; nimic nu poate înlocui cadrul aici, deci se arată mai larg "
+                              f"(×{w / std:.2f} din lățimea ferestrei, peste aceeași imagine "
+                              "estompată)".replace(".", ","),
+            "reason": x.reason + "; arătat mai larg, peste aceeași imagine estompată"}))
+    return edit.model_copy(update={"cuts": cuts})
+
+
+def still(ppl: dict, a: float, b: float, cfg: dict | None) -> bool:
+    """The people of [a, b] (1 per second) did not move more than the dead zone,
+    and the same number was there in every frame."""
+    times = [t for t in sorted(ppl) if a - 0.5 <= t <= b + 0.5]
+    if len(times) < 2:
+        return False
+    counts = {sum(1 for x in ppl[t] if x[3] - x[1] >= 0.12) for t in times}
+    if len(counts) != 1 or counts == {0}:
+        return False
+    dz = (cfg or {}).get("dead_zone", 0.04)
+    rows = [sorted((x[0] + x[2]) / 2 for x in ppl[t] if x[3] - x[1] >= 0.12) for t in times]
+    return all(max(r[i] for r in rows) - min(r[i] for r in rows) < dz for i in range(len(rows[0])))
+
+
+def _note(ev: Evening, text: str) -> None:
+    with db.write(ev.conn):
+        ev.journal(text)
+
+
+def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None) -> None:
+    """Store the edit and mark its moment `edited` (the brain keeps that status).
+    A9: the seconds the reframing took go to the evening's meta `reframe_s`, from
+    which the clip's `timings_s.reframe` is read by the render."""
     conn = ev.conn
     with db.write(conn):
+        if reframe_s is not None:
+            took = db.get_meta(conn, "reframe_s") or {}
+            took[edit.id] = reframe_s
+            db.set_meta(conn, "reframe_s", took)
         seq = conn.execute("SELECT COALESCE(MAX(created_seq), 0) + 1 FROM edits").fetchone()[0]
         conn.execute("INSERT OR REPLACE INTO edits(id, moment_id, created_seq, data) VALUES (?,?,?,?)",
                      (edit.id, edit.moment_id, seq, edit.model_dump_json()))
