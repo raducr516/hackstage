@@ -61,7 +61,7 @@
 ## 4. Costuri și scalabilitate
 
 ### Q11. Cât costă să rulezi Grefier o seară întreagă de festival (6–8 ore)?
-- **Dovezi tehnice în repo:** `CONTRACT.md` §4 (`Cost`: plafon implicit 60 $ total / 6 $ pe oră, comutare automată pe `local` la atingerea plafonului), `STATE-A.md` (A9T: 9 cereri Claude Vision = 0,40 $ total, ~0,04–0,05 $/fază; modul 100 % local costă 0 $ în API). *Notă: costul măsurat pe o oră continuă depinde de A13.*
+- **Dovezi tehnice în repo:** `CONTRACT.md` §4 (`Cost`: plafon implicit 60 $ total / 6 $ pe oră, comutare automată pe `local` la atingerea plafonului), `STATE-A.md` (modul 100 % local costă 0 $ în API; A9T: 9 cereri Claude Vision = 0,40 $ total, ~0,03–0,07 $ pe fază; AJ: 48 de cereri, 35 ale judecătorului + 13 Vision = 1,87 $ total; plafonul curent e 90 $, decizia de la 18:11). *Notă: costul măsurat pe o oră continuă depinde de A13.*
 - **Răspunsul echipei:** _[de completat]_
 
 ### Q12. Ce infrastructură hardware trebuie cumpărată sau închiriată ca să scalați pe 3 scene simultan?
@@ -81,7 +81,7 @@
 - **Răspunsul echipei:** _[de completat]_
 
 ### Q15. Cum respectați GDPR (fețe din public) și obligația de transparență din EU AI Act?
-- **Dovezi tehnice în repo:** `engine/render/clip.py` (marcaj ars „montat automat cu AI” pe fiecare clip), `web/src/lib/delivery.ts` (`ensureAiDisclosure` în textele de postare — Art. 9.2 din regulament / Regulamentul UE 2024/1689), `CONTRACT.md` §3 (`safety_flags`: `faces_in_foreground`), procesare 100 % locală a imaginii (fără upload de fețe ale publicului în cloud).
+- **Dovezi tehnice în repo:** `engine/render/clip.py` (marcaj ars „montat automat cu AI” pe fiecare clip), `web/src/lib/delivery.ts` (`ensureAiDisclosure` în textele de postare — Art. 9.2 din regulament / Regulamentul UE 2024/1689), `CONTRACT.md` §3 (`safety_flags`: `faces_in_foreground`), opțiunea de procesare 100 % locală a imaginii (în modul local, fețele publicului nu ajung în cloud).
 - **Răspunsul echipei:** _[de completat]_
 
 ### Q16. Toate modelele și bibliotecile open-source folosite permit utilizarea comercială?

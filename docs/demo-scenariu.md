@@ -110,7 +110,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 - **Ce se vede pe ecran:** Panoul **Surse** din `/montaj` (sau **Setări → Starea surselor**) cu sursele sincronizate și etichetele de drepturi (`al nostru`, `cu acord scris`, `material organizator: doar previzualizare`).
 - **Ce face Operatorul:** Indică sursele și eticheta de drepturi, arătând că materialul `doar previzualizare` blochează exportul.
 - **Ce spune Prezentatorul:**
-  > „Grefier se integrează direct în fluxul existent: merge și pe o singură transmisie montată, și pe mai multe camere separate, și pe filmări trimise de pe telefon `[încărcarea live depinde de A12]`. Fiecare sursă poartă eticheta ei de drepturi — materialul fără acord de publicare rămâne blocat la previzualizare. Imaginea și sunetul stau local, pe laptop, nu pleacă în cloud, iar fiecare clip poartă marcajul *montat automat cu AI*. Pentru un festival sau pentru artiștii Global Records, asta înseamnă conținut de calitate de agenție, livrat în timpul concertului, nu a doua zi.”
+  > „Grefier se integrează direct în fluxul existent: merge și pe o singură transmisie montată, și pe mai multe camere separate, și pe filmări trimise de pe telefon `[încărcarea live depinde de A12]`. Fiecare sursă poartă eticheta ei de drepturi — materialul fără acord de publicare rămâne blocat la previzualizare. Grefier poate rula 100 % local, pe laptop, iar fiecare clip poartă marcajul *montat automat cu AI*. Pentru un festival sau pentru artiștii Global Records, asta înseamnă conținut de calitate de agenție, livrat în timpul concertului, nu a doua zi.”
 - **Tranziție:** Operatorul revine pe `/perete` în ecran complet (`F`) ca fundal vizual puternic pentru încheiere.
 
 ---
