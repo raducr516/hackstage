@@ -47,6 +47,8 @@ class Track:
     last: tuple[float, float] | None = None  # previous (offset, confidence)
     low_in_a_row: int = 0
     history: list[tuple[float, float, float]] = field(default_factory=list)  # (t, offset, conf)
+    good_until: float | None = None  # source time where the last window with conf >= 2 ended
+    search_from: float | None = None  # after a loss: acquisition looks only at sound after this
 
 
 class SyncWatcher:
@@ -80,7 +82,12 @@ class SyncWatcher:
         if last is None or ref_end is None:
             return None
         track = self.tracks.setdefault(src.id, Track())
-        if src.sync_state == "locked" and track.low_in_a_row == 0:
+        if src.sync_state == "locked":
+            # Review A5, no. 2: a locked source is judged only on its current sound
+            # against the reference under the current offset, low confidence or not.
+            # The search through history is for acquisition only: there, old sound
+            # that still matches would reset the count of low measurements and keep
+            # a source that switched to unrelated sound locked for ever.
             # the reference's sound ends here in this source's own time
             end = min(last, ref_end + ref.offset_s - src.offset_s)
             s0, sig = core.source_audio(conn, root, src.id, end - WINDOW_S, end)
@@ -100,7 +107,9 @@ class SyncWatcher:
         r0, ref_sound = core.source_audio(conn, root, ref.id, ref_end - SEARCH_BACK_S, ref_end)
         if len(ref_sound) < MIN_WINDOW_S * core.SR:
             return None
-        s0, sound = core.source_audio(conn, root, src.id, max(first, last - SEARCH_BACK_S), last)
+        # after a loss, only sound from after the last good window can lock it again
+        since = max(first, last - SEARCH_BACK_S, track.search_from or first)
+        s0, sound = core.source_audio(conn, root, src.id, since, last)
         if len(sound) < MIN_WINDOW_S * core.SR:
             return None
         ref_env, env = core.onset_envelope(ref_sound), core.onset_envelope(sound)
@@ -152,6 +161,8 @@ class SyncWatcher:
                  and prev[1] >= core.LOCK_CONFIDENCE and abs(offset - prev[0]) <= TOLERANCE_S)
         track.low_in_a_row = track.low_in_a_row + 1 if conf < core.LOST_CONFIDENCE else 0
         state = src.sync_state.value if hasattr(src.sync_state, "value") else src.sync_state
+        if conf >= core.LOST_CONFIDENCE and state == "locked":
+            track.good_until = at_t - src.offset_s  # the window's end, in source time
         if agree and (state != "locked" or abs(offset - src.offset_s) > TOLERANCE_S):
             self.ev.set_sync(src.id, offset_s=round(offset, 4), confidence=conf, state="locked")
             verb = "s-a prins" if state != "locked" else "și-a corectat decalajul"
@@ -159,6 +170,9 @@ class SyncWatcher:
                             f"încredere {_fmt(conf, 1).lstrip('+')}.", src.id,
                             offset_s=round(offset, 4), confidence=conf)
         elif state == "locked" and track.low_in_a_row >= LOST_AFTER:
+            track.search_from = (track.good_until if track.good_until is not None
+                                 else at_t - src.offset_s - WINDOW_S)
+            track.last = None  # a new lock needs two agreeing measurements of new sound
             self.ev.set_sync(src.id, confidence=conf, state="lost")
             self.ev.journal(f"Sursa „{src.name}” și-a pierdut sincronizarea (încredere sub 2 "
                             f"de {LOST_AFTER} ori la rând); decalajul rămâne {_fmt(src.offset_s)} s.",

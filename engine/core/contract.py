@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.7.0"
+CONTRACT_VERSION = "0.8.0"
 
 
 class Model(BaseModel):
@@ -304,6 +304,10 @@ class CropKey(Model):
 
 
 class Cut(Interval):
+    """One cut of the edit. start_t/end_t are its place in the clip, on the show
+    clock. The picture is the source at the same show time, except for a borrowed
+    cut, whose picture starts at picture_start_t (0.8.0)."""
+
     source_id: str
     angle: Angle
     beats: float = Field(ge=0)
@@ -311,6 +315,11 @@ class Cut(Interval):
     crop: list[CropKey] = []
     visibility: float = Field(ge=0, le=1, description="how visible the subject is")
     reason: str = ""
+    picture_start_t: float | None = None  # 0.8.0: borrowed cut: where its picture starts
+    offset_s: float | None = None  # 0.8.0: the source's offset when the edit was made
+
+
+EDIT_EPS = 0.001  # s: cut boundaries are shared exactly (rounded to the millisecond)
 
 
 class Edit(Model):
@@ -327,16 +336,24 @@ class Edit(Model):
 
     @model_validator(mode="after")
     def _cuts_cover(self):
+        """The cuts cover [clip_start_t, clip_end_t] exactly: at least one cut, each
+        longer than one output frame, neighbours sharing their boundary (no gap,
+        no overlap beyond 1 ms). Backlog A0 no. 5: 50 ms used to pass, more than
+        a frame at 30 fps."""
         if self.clip_end_t <= self.clip_start_t:
             raise ValueError("empty clip")
-        if self.cuts:
-            if abs(self.cuts[0].start_t - self.clip_start_t) > 0.05:
-                raise ValueError("first cut must start at clip_start_t")
-            if abs(self.cuts[-1].end_t - self.clip_end_t) > 0.05:
-                raise ValueError("last cut must end at clip_end_t")
-            for a, b in zip(self.cuts, self.cuts[1:]):
-                if abs(a.end_t - b.start_t) > 0.05:
-                    raise ValueError("cuts must be contiguous")
+        if not self.cuts:
+            raise ValueError("an edit needs at least one cut")
+        if abs(self.cuts[0].start_t - self.clip_start_t) > EDIT_EPS:
+            raise ValueError("first cut must start at clip_start_t")
+        if abs(self.cuts[-1].end_t - self.clip_end_t) > EDIT_EPS:
+            raise ValueError("last cut must end at clip_end_t")
+        for a, b in zip(self.cuts, self.cuts[1:]):
+            if abs(a.end_t - b.start_t) > EDIT_EPS:
+                raise ValueError("cuts must be contiguous (no gap, no overlap)")
+        for x in self.cuts:
+            if x.end_t - x.start_t < 1 / 30:
+                raise ValueError("a cut must last at least one output frame")
         return self
 
 
