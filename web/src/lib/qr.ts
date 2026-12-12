@@ -78,12 +78,17 @@ function rsComputeEcc(data: Uint8Array, ecCount: number): Uint8Array {
   return rem;
 }
 
-function encodeDataCodewords(bytes: Uint8Array, spec: VersionSpec): Uint8Array {
+function encodeDataCodewords(bytes: Uint8Array, spec: VersionSpec, useEciUtf8: boolean): Uint8Array {
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1);
   };
 
+  if (useEciUtf8) {
+    // Indicator ECI = 0111 (4 biți) + ECI 26 = UTF-8 (00011010, 8 biți).
+    pushBits(0b0111, 4);
+    pushBits(26, 8);
+  }
   // Indicator mod Byte = 0100 (4 biți), lungime pe 8 biți (versiuni 1–9).
   pushBits(0b0100, 4);
   pushBits(bytes.length, 8);
@@ -337,16 +342,21 @@ function penaltyScore(modules: boolean[][]): number {
   return score;
 }
 
-/** Generează matricea QR ISO/IEC 18004 (mod Byte, corecție erori M, versiuni 1–7). */
+/** Generează matricea QR ISO/IEC 18004 (mod Byte, ECI 26 UTF-8 pentru non-ASCII, corecție M, versiuni 1–7). */
 export function generateQr(text: string): QrMatrix {
   const bytes = new TextEncoder().encode(text);
-  // 4 biți mod + 8 biți lungime = 12 biți -> max octeți = floor((dataCodewords*8 - 12)/8) = dataCodewords - 2.
-  const spec = VERSIONS_M.find((v) => bytes.length <= v.dataCodewords - 2);
+  const useEciUtf8 = bytes.some((b) => b >= 0x80);
+  // 4 biți mod + 8 biți lungime (+ 12 biți ECI 26 dacă există octeți non-ASCII).
+  const headerBits = (useEciUtf8 ? 12 : 0) + 12;
+  const neededBits = headerBits + bytes.length * 8;
+  const maxSpec = VERSIONS_M[VERSIONS_M.length - 1];
+  const maxBytes = Math.floor((maxSpec.dataCodewords * 8 - headerBits) / 8);
+  const spec = VERSIONS_M.find((v) => neededBits <= v.dataCodewords * 8);
   if (!spec) {
-    throw new Error(`Adresa este prea lungă pentru codul QR (${bytes.length} octeți, maxim 122).`);
+    throw new Error(`Adresa este prea lungă pentru codul QR (${bytes.length} octeți, maxim ${maxBytes}).`);
   }
 
-  const data = encodeDataCodewords(bytes, spec);
+  const data = encodeDataCodewords(bytes, spec, useEciUtf8);
   const codewords = interleaveBlocks(data, spec);
   const { modules: base, isFunc } = drawFunctionPatterns(spec);
 
@@ -411,4 +421,10 @@ export function qrSvgPath(qr: QrMatrix, quiet = 4): { viewBox: string; path: str
   }
   const totalSize = qr.size + quiet * 2;
   return { viewBox: `0 0 ${totalSize} ${totalSize}`, path: parts.join(""), totalSize };
+}
+
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  (window as unknown as {
+    __grefierQr?: { generateQr: typeof generateQr; qrSvgPath: typeof qrSvgPath };
+  }).__grefierQr = { generateQr, qrSvgPath };
 }

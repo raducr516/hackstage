@@ -118,10 +118,10 @@ export function TopBar() {
           data-testid="topbar-qr-btn"
           onClick={() => setQrOpen(true)}
           title="Telefonul producătorului (cod QR)"
-          aria-label="Telefonul producătorului (cod QR)"
-          className="shrink-0 rounded p-1 text-ink-soft hover:bg-panel-2 hover:text-accent"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-rule bg-panel-2 px-2.5 py-1.5 text-sm font-semibold text-ink transition-colors hover:border-accent/60 hover:text-accent"
         >
-          <QrCode className="size-6" />
+          <QrCode className="size-4 shrink-0" />
+          <span>Telefon</span>
         </button>
       </div>
       <PhoneQrDialog open={qrOpen} onClose={() => setQrOpen(false)} />

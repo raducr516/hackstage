@@ -28,6 +28,8 @@ interface Store {
   seenClipIds: string[];
   /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
   localMarkers: LocalMarker[];
+  /** cereri de chat locale / fallback; separate de state.chat și resetate doar la schimbare de seară */
+  localChatRequests: ChatRequest[];
   /** salt cerut în Program (clic pe un cadru din cronologie sau din „De ce așa”) */
   programSeek: {
     clipId: string | null;
@@ -166,6 +168,7 @@ export const useGrefier = create<Store>((set) => ({
   selectionSource: "auto",
   seenClipIds: [],
   localMarkers: [],
+  localChatRequests: [],
   programSeek: null,
   selectClip: (id) => set((s) => {
     const clip = id ? s.state?.clips.find((c) => c.id === id) : null;
@@ -213,8 +216,7 @@ export const useGrefier = create<Store>((set) => ({
   }),
   addChatRequest: (req) => set((s) => {
     if (!s.state) return s;
-    const requests = upsert(s.state.chat.requests, req, (x) => x.id);
-    return { state: { ...s.state, chat: { ...s.state.chat, requests } } };
+    return { localChatRequests: upsert(s.localChatRequests, req, (x) => x.id) };
   }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
@@ -238,8 +240,12 @@ export const useGrefier = create<Store>((set) => ({
             seenClipIds: helloClips.map((c) => c.id),
             programSeek: null,
             localMarkers: [],
+            localChatRequests: [],
           };
         }
+        // reconectare în aceeași seară: păstrăm localChatRequests (filtrând doar pe cele deja în state.chat.requests)
+        const srvChatIds = new Set((next?.chat.requests ?? []).map((r) => r.id));
+        const keptLocalChat = s.localChatRequests.filter((r) => !srvChatIds.has(r.id));
         // reconectare în aceeași seară: păstrăm selecția manuală, dar la „auto” sărim la un clip gata/review mai nou
         const nextSeen = Array.from(new Set([...s.seenClipIds, ...helloClips.map((c) => c.id)]));
         const latestReady = [...helloClips].reverse().find((c) => c.status === "ready" || c.status === "review") ?? null;
@@ -253,6 +259,7 @@ export const useGrefier = create<Store>((set) => ({
               seenClipIds: nextSeen,
               programSeek: null,
               localMarkers: [],
+              localChatRequests: keptLocalChat,
             };
           }
           const stillHasClip = !s.selectedClipId || helloClips.some((c) => c.id === s.selectedClipId);
@@ -261,6 +268,7 @@ export const useGrefier = create<Store>((set) => ({
             selectedClipId: stillHasClip ? s.selectedClipId : null,
             seenClipIds: nextSeen,
             localMarkers: [],
+            localChatRequests: keptLocalChat,
           };
         }
         const stillHasClip = !s.selectedClipId || helloClips.some((c) => c.id === s.selectedClipId);
@@ -271,6 +279,7 @@ export const useGrefier = create<Store>((set) => ({
           selectedMomentId: stillHasMoment ? s.selectedMomentId : null,
           seenClipIds: nextSeen,
           localMarkers: [],
+          localChatRequests: keptLocalChat,
         };
       }
       if (ev.type === "moment.created") {

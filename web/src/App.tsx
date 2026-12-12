@@ -3,10 +3,12 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { LinkBanner, TopBar } from "@/components/TopBar";
 import { EmptySpace } from "@/pages/Empty";
 import { Phone } from "@/pages/Phone";
+import { Subtitrari } from "@/pages/Subtitrari";
 import { Montaj } from "@/pages/montaj/Montaj";
 import { connect } from "@/lib/live";
 
 function Workspace() {
+  useEffect(() => connect(), []);
   return (
     <div className="flex h-full flex-col">
       <TopBar />
@@ -17,7 +19,6 @@ function Workspace() {
 }
 
 export default function App() {
-  useEffect(() => connect(), []);
   return (
     <Routes>
       <Route element={<Workspace />}>
@@ -31,15 +32,7 @@ export default function App() {
             />
           }
         />
-        <Route
-          path="/subtitrari"
-          element={
-            <EmptySpace
-              title="Subtitrări"
-              description="Textele clipului cu timpii lor, editare pe loc și comparație între stiluri pe format 9:16."
-            />
-          }
-        />
+        <Route path="/subtitrari" element={<Subtitrari />} />
         <Route
           path="/livrare"
           element={
