@@ -376,7 +376,7 @@ def test_a_redo_makes_one_new_plan_without_the_cut_then_enters_to_be_seen(tmp_pa
     made, plans = [], []
     monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
 
-    def make_edit(ev_, moment_id, timings=None, forbidden=None):
+    def make_edit(ev_, moment_id, timings=None, forbidden=None, **kw):
         plans.append(forbidden)
         old = edit_data.edits(ev_.conn)[0]
         cuts = list(old.cuts)
@@ -421,7 +421,7 @@ def test_nothing_can_replace_the_cut_no_second_render_and_to_be_seen(tmp_path, m
     made = []
     monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
     monkeypatch.setattr(edit_data, "make_edit",
-                        lambda ev_, mid, timings=None, forbidden=None: edit_data.edits(ev_.conn)[0])
+                        lambda ev_, mid, timings=None, forbidden=None, **kw: edit_data.edits(ev_.conn)[0])
     r = rl.Renderer(ev, judge=True)
     monkeypatch.setattr(r, "_judge", lambda tmp, ed, clip_id: _verdict_on_cut(1))
     clip = r.step()

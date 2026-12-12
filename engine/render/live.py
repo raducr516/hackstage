@@ -204,7 +204,8 @@ class Renderer:
             forbidden = [(ed.cuts[i].source_id, ed.cuts[i].start_t, ed.cuts[i].end_t,
                           crop_w(ed.cuts[i]) if ed.cuts[i].widened else None)
                          for i in j.replace_cuts if 0 <= i < len(ed.cuts)]
-            if not forbidden:  # only the sound: no cut to replace
+            if not forbidden or ed.id.endswith(REDO_SUFFIX):
+                # only the sound, or (review AW no. 1) already a replacement: no further plan
                 self._event(ed, clip_id, j)
                 self._say(line + ": " + " ".join(j.reasons) + " Nu e un cadru de înlocuit; "
                           "clipul intră „de văzut”.")
@@ -223,6 +224,10 @@ class Renderer:
                           "(o singură imagine acolo, deja cât se poate de largă); clipul intră „de văzut”.")
                 return j, c.ClipStatus.review, {"judge": took}
             from engine.edit import data as edit_data
+            # review AW no. 1: the attempt and the first verdict are kept with the
+            # replacement edit, so a failed second render or a restarted renderer
+            # resumes it through the second check (never a third plan)
+            self._remember_redo(new, ed, j.model_copy(update={"elapsed_s": took}))
             edit_data.save_edit(self.ev, new, reframe_s=getattr(self, "replan_s", None))
             self._say(line + ": " + " ".join(j.reasons) + f" Se cere un plan nou ({new.id}), fără "
                       f"cadrele {', '.join(str(i + 1) for i in j.replace_cuts)} așa cum erau.")
@@ -232,11 +237,32 @@ class Renderer:
             raise redo
         return safe(check)
 
+    def _remember_redo(self, new: c.Edit, first_ed: c.Edit, first: c.ClipJudge) -> None:
+        conn = self.ev.conn
+        with db.write(conn):
+            redos = db.get_meta(conn, "redos") or {}
+            redos[new.id] = {"first_edit": first_ed.model_dump(mode="json"),
+                             "first": first.model_dump(mode="json"),
+                             "replan_s": getattr(self, "replan_s", 0.0) or 0.0}
+            db.set_meta(conn, "redos", redos)
+
+    def redo_of(self, ed: c.Edit) -> tuple[c.Edit, c.ClipJudge, float] | None:
+        """Review AW no. 1: (first edit, first verdict, replanning seconds) of a
+        replacement edit, as kept when it was made; None for a first edit."""
+        got = (db.get_meta(self.ev.conn, "redos") or {}).get(ed.id)
+        if not got:
+            return None
+        return (c.Edit.model_validate(got["first_edit"]), c.ClipJudge.model_validate(got["first"]),
+                float(got.get("replan_s") or 0.0))
+
     def replan(self, ed: c.Edit, forbidden: list[tuple]) -> c.Edit:
         from engine.edit import data as edit_data
         t0 = time.monotonic()
         timings: dict = {}
-        new = edit_data.make_edit(self.ev, ed.moment_id, timings=timings, forbidden=forbidden)
+        # review AW no. 3: the redo holds the only render slot, so it plans on the
+        # stored camera answer or the local measure, never a new request
+        new = edit_data.make_edit(self.ev, ed.moment_id, timings=timings, forbidden=forbidden,
+                                  stored_only=True)
         new = new.model_copy(update={"id": ed.id + REDO_SUFFIX})
         self.replan_s = round(time.monotonic() - t0, 2)
         return new
@@ -296,11 +322,16 @@ class Renderer:
             return None  # a clip on demand is rendering: wait for the slot
         from engine.render.edit import render_edit
         prof = self.profiles.get(ed.profile_id, self.profiles["label"])
+        resumed = self.redo_of(ed) if self.judging else None
         try:
+            if resumed is not None:  # review AW no. 1: a replacement always gets the second check
+                first_ed, first, redo_s = resumed
+                check = self.check_second(first_ed, ed, first, clip_id, redo_s)
+            else:
+                check = self.check_first(ed, m, clip_id) if self.judging else None
             try:
                 clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
-                                   now_t=self.ev.now_t, clip_id=clip_id,
-                                   check=self.check_first(ed, m, clip_id) if self.judging else None)
+                                   now_t=self.ev.now_t, clip_id=clip_id, check=check)
             except Redo as redo:  # AW: one new plan, rendered and judged again
                 first_ed, ed = ed, redo.edit
                 redo_s = getattr(redo, "replan_s", 0.0)

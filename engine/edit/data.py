@@ -207,7 +207,8 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
 
 
 def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
-              forbidden: list[tuple[str, float, float]] | None = None) -> c.Edit:
+              forbidden: list[tuple[str, float, float]] | None = None,
+              stored_only: bool = False) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
@@ -238,7 +239,7 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
         from engine.edit import vision
         seen = vision.look(ev.conn, ev.root, moment_id,
                            [by_id[s.id] for s in inp.sources if s.has_video and s.id in by_id],
-                           a, b, note=lambda text: _note(ev, text))
+                           a, b, note=lambda text: _note(ev, text), stored_only=stored_only)
         inp.vision = vision.Table(seen) if seen else None
         if timings is not None and seen:
             timings["vision"] = seen.get("seconds")
