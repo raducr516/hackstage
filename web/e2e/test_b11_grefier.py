@@ -1,4 +1,4 @@
-"""B11: Livrare, Setări, Starea surselor, „Adaugă un unghi” și fluxul „Trimite o filmare” pe telefon.
+"""B11: Livrare, Setări, Starea surselor, „Adaugă o cameră” și fluxul „Trimite o filmare” pe telefon.
 
 Verifică:
 - numele serii din contract 0.12.0 (`ShowClock.name`) în bara de sus, fără suprapuneri la 1440×900 și 1920×1080;
@@ -7,7 +7,7 @@ Verifică:
 - Setări: profil (ponderi, praguri, lungimi, cadre împrumutate), stil, plafon și moduri de cost; fără
   succes fictiv când serverul nu are ruta (404);
 - Starea surselor: decalaj, încredere, derivă (din jurnal) și goluri de captură (din segmente);
-- Dialog „Adaugă un unghi” (desktop) și „Trimite o filmare” (telefon, 390×844) după contract 0.12.0 §10,
+- Dialog „Adaugă o cameră” (desktop) și „Trimite o filmare” (telefon, 390×844) după contract 0.12.0 §10,
   cu drepturi, progres, aliniere, dublură (`same_picture`), confirmare (`added`) și eșec (`refused` / 404);
 - fără jargon tehnic în interfață; capturi desktop 1440×900, 1920×1080 și mobil 390×844.
 """
@@ -250,7 +250,7 @@ def test_setari_profiles_cost_and_source_health(app_url):  # noqa: F811
 
 
 def test_add_angle_dialog_contract_and_404(app_url, tmp_path):  # noqa: F811
-    """Dialog „Adaugă un unghi” (desktop): drepturi obligatorii, eșec onest pe 404, flux contractual §10."""
+    """Dialog „Adaugă o cameră” (desktop): fără istoric sau selector de drepturi, eșec onest pe 404, flux contractual §10."""
     uploads_fx = _fixture("uploads")
     events_fx = _fixture("upload_events")
     sample_file = tmp_path / "unghi-balcon.mp4"
@@ -266,12 +266,11 @@ def test_add_angle_dialog_contract_and_404(app_url, tmp_path):  # noqa: F811
                 dialog = page.get_by_test_id("add-angle-dialog")
                 dialog.wait_for(state="visible")
 
-                # Fără drepturi alese, butonul rămâne dezactivat
-                page.get_by_test_id("add-angle-file").set_input_files(str(sample_file))
+                assert "Adaugă o cameră" in dialog.inner_text()
+                assert dialog.locator("input[type=radio]").count() == 0
+                assert dialog.get_by_test_id("add-angle-history").count() == 0
                 assert page.get_by_test_id("add-angle-submit").is_disabled()
-
-                # După alegerea drepturilor, butonul se activează
-                page.get_by_test_id("add-angle-rights-written_consent").click()
+                page.get_by_test_id("add-angle-file").set_input_files(str(sample_file))
                 assert page.get_by_test_id("add-angle-submit").is_enabled()
 
                 # 1. Server live fără A12 (404): eroare onestă, fără succes fictiv
@@ -316,7 +315,7 @@ def test_add_angle_dialog_contract_and_404(app_url, tmp_path):  # noqa: F811
                 active = page.get_by_test_id("add-angle-active-result")
                 active.wait_for(state="visible", timeout=5000)
                 assert captured_post["body"]["origin"] == "desktop"
-                assert captured_post["body"]["rights"] == "written_consent"
+                assert captured_post["body"]["rights"] == "own"
                 assert captured_post["body"]["angle"] == "wide"
 
                 # Redăm evenimentele contractuale pentru upload-0001 (aligned -> added) + toate stările din fixtures/uploads.json
@@ -339,13 +338,22 @@ def test_add_angle_dialog_contract_and_404(app_url, tmp_path):  # noqa: F811
                 assert "7,4" in active.inner_text()
                 assert active.get_by_test_id("upload-added-detail").is_visible()
 
-                dup = dialog.locator("[data-testid=upload-item][data-upload-id=upload-0003]")
-                assert dup.get_by_test_id("upload-duplicate-detail").is_visible()
-                assert "Cameră largă" in dup.inner_text()
-                assert "0,97" in dup.inner_text()
-
-                refused = dialog.locator("[data-testid=upload-item][data-upload-id=upload-0004]")
-                assert "refuzat" in refused.inner_text().lower()
+                assert dialog.get_by_test_id("upload-item").count() == 1
+                close = dialog.get_by_role("button", name="Închide încărcarea")
+                assert close.count() == 0
+                for item in uploads_fx[2:4]:
+                    page.evaluate("""u => window.__grefier.getState().apply({
+                        type: 'upload.updated', seq: 202, t: 170, data: {...u, id: 'upload-0001'}
+                    })""", item)
+                    if item["status"] == "same_picture":
+                        assert "0,97" in active.get_by_test_id("upload-duplicate-detail").inner_text()
+                assert "refuzat" in active.inner_text().lower()
+                page.route("**/api/uploads/upload-0001", lambda r: r.fulfill(json={"upload_id": "upload-0001"}))
+                with page.expect_request("**/api/uploads/upload-0001") as req:
+                    close.click()
+                assert req.value.method == "DELETE"
+                active.wait_for(state="detached")
+                assert close.count() == 0
 
                 _no_jargon(page, "[data-testid=add-angle-dialog]")
                 assert not errors
@@ -372,11 +380,9 @@ def test_phone_upload_flow_mobile(app_url, tmp_path):  # noqa: F811
             drawer = page.get_by_test_id("phone-upload-drawer")
             drawer.wait_for(state="visible")
 
-            # Fără bifarea confirmării de drepturi, butonul rămâne dezactivat
-            page.get_by_test_id("phone-upload-file").set_input_files(str(sample_file))
+            assert page.get_by_test_id("phone-upload-rights-check").count() == 0
             assert page.get_by_test_id("phone-upload-submit").is_disabled()
-
-            page.get_by_test_id("phone-upload-rights-check").check()
+            page.get_by_test_id("phone-upload-file").set_input_files(str(sample_file))
             assert page.get_by_test_id("phone-upload-submit").is_enabled()
 
             # 404 real -> eroare onestă
@@ -448,5 +454,89 @@ def test_phone_upload_flow_mobile(app_url, tmp_path):  # noqa: F811
             assert not errors
 
             page.screenshot(path=str(SHOTS / "telefon-filmare-390x844.png"))
+        finally:
+            browser.close()
+
+
+def test_remove_camera_and_ended_thumbnail(app_url):
+    with sync_playwright() as p:
+        browser, page, errors = _open(p, 1440, 900)
+        try:
+            page.goto(app_url + "/montaj")
+            page.wait_for_function(READY_JS, timeout=20000)
+            page.route("**/camera.svg*", lambda r: r.fulfill(
+                content_type="image/svg+xml",
+                body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="green"/></svg>'))
+            camera = page.evaluate("""() => {
+              const g = window.__grefier.getState(), s = g.state.sources[1];
+              g.apply({type:'source.updated',seq:400,t:170,data:{...s,angle:'unknown',capture_state:'ended'}});
+              g.apply({type:'shot.added',seq:401,t:170,data:{...g.state.shots[0],source_id:s.id,
+                id:'test-shot',angle:'wide',end_t:999,thumbnail:'/camera.svg'}});
+              return s.id;
+            }""")
+            monitor = page.get_by_test_id("monitor-" + camera)
+            monitor.locator("img").wait_for()
+            assert monitor.locator("img").evaluate("img => img.decode().then(() => img.naturalWidth)") == 160
+            assert "02 larg" in monitor.inner_text()
+            monitor.click()
+            remove = monitor.get_by_role("button", name="Scoate camera")
+            requests = []
+
+            def handle(route):
+                requests.append(route.request.method)
+                if len(requests) == 1:
+                    route.fulfill(status=409, json={"error": {"code": "invalid_state", "message": "Camera este referința."}})
+                else:
+                    route.fulfill(json={"source_id": camera})
+
+            page.route("**/api/sources/" + camera, handle)
+            page.once("dialog", lambda d: d.dismiss())
+            remove.click()
+            assert not requests
+            page.on("dialog", lambda d: d.accept())
+            remove.click()
+            assert monitor.get_by_role("alert").inner_text() == "Camera este referința."
+            remove.click()
+            monitor.wait_for(state="detached", timeout=3000)
+            assert requests == ["DELETE", "DELETE"]
+            page.evaluate("""id => {
+              const g = window.__grefier.getState();
+              for (const source_id of [id,g.state.sources[0].id])
+                g.apply({type:'source.removed',seq:410,t:171,data:{source_id}});
+            }""", camera)
+            assert page.locator(".cameras article").count() == 1
+            assert page.get_by_test_id("clip-row").count() == 3
+            assert not errors
+        finally:
+            browser.close()
+
+
+def test_upload_removed_during_put(app_url):
+    with sync_playwright() as p:
+        browser, page, errors = _open(p)
+        try:
+            page.goto(app_url + "/montaj")
+            page.wait_for_function(READY_JS, timeout=20000)
+            page.route("**/api/uploads", lambda r: r.fulfill(status=201, json={
+                "upload_id": "upload-0042", "put_url": "/api/uploads/upload-0042/file", "max_bytes": 1000,
+            }))
+            pending = []
+            page.route("**/api/uploads/upload-0042/file", lambda r: pending.append(r))
+            page.get_by_test_id("montaj-add-angle-btn").click()
+            page.get_by_test_id("add-angle-file").set_input_files({
+                "name": "camera.mp4", "mimeType": "video/mp4", "buffer": b"test",
+            })
+            with page.expect_request("**/api/uploads/upload-0042/file"):
+                page.get_by_test_id("add-angle-submit").click()
+            close = page.get_by_role("button", name="Închide încărcarea")
+            close.wait_for(timeout=3000)
+            page.evaluate("""() => window.__grefier.getState().apply({
+                type: 'upload.removed', seq: 450, t: 170, data: {upload_id: 'upload-0042'}
+            })""")
+            close.wait_for(state="detached", timeout=3000)
+            page.get_by_test_id("add-angle-uploading").wait_for(state="detached", timeout=3000)
+            assert page.get_by_test_id("add-angle-submit").is_enabled()
+            assert page.get_by_test_id("add-angle-error").count() == 0
+            assert not errors
         finally:
             browser.close()

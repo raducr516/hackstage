@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle, CheckCircle2, Copy, Loader2, ShieldCheck, Upload as UploadIcon, Video, X, XCircle,
 } from "lucide-react";
+import { RemoveButton } from "@/components/RemoveButton";
 import { useGrefier } from "@/store/state";
-import { createUpload, uploadFileBytes } from "@/lib/api";
-import { RIGHTS_LABEL, UPLOAD_STATUS_LABEL, type Upload } from "@/lib/contract";
+import { useUpload } from "@/lib/useUpload";
+import { UPLOAD_STATUS_LABEL, type Upload } from "@/lib/contract";
 import { duration, num, timecode } from "@/lib/format";
 import { signedSeconds } from "@/lib/sourceHealth";
 import {
@@ -14,78 +15,25 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { cn } from "@/lib/utils";
 
 /** Sertar „Trimite o filmare” pe pagina de telefon (B11, contract 0.12.0 §10).
- *  Drepturile trimise sunt „al nostru”, cu confirmare explicită din partea producătorului. */
+ *  Drepturile trimise sunt „al nostru”. */
 export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const state = useGrefier((s) => s.state);
-  const apply = useGrefier((s) => s.apply);
   const sources = useMemo(() => state?.sources ?? [], [state?.sources]);
   const uploads = useMemo(() => state?.uploads ?? [], [state?.uploads]);
   const phoneUploads = useMemo(() => uploads.filter((u) => u.origin === "phone"), [uploads]);
 
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
-  const [rightsConfirmed, setRightsConfirmed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => {
-    abortRef.current?.abort();
-  }, []);
+  const { activeId, progress, submitting, error, send, reset } = useUpload("phone");
 
   if (!open) return null;
 
   const activeUpload: Upload | null = activeId ? uploads.find((u) => u.id === activeId) ?? null : null;
-  const canSend = !!file && rightsConfirmed && !submitting;
+  const canSend = !!file && !submitting;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !rightsConfirmed || submitting) return;
-
-    setSubmitting(true);
-    setError(null);
-    setProgress({ loaded: 0, total: file.size });
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-
-    try {
-      const accepted = await createUpload(
-        {
-          origin: "phone",
-          file_name: file.name,
-          bytes_total: file.size,
-          name: name.trim() || defaultNameFromFile(file.name) || "Filmare de pe telefon",
-          angle: "unknown",
-          rights: "own",
-        },
-        ctrl.signal,
-      );
-      if (file.size > accepted.max_bytes) {
-        throw new Error(`Filmarea depășește limita de ${formatBytes(accepted.max_bytes)}.`);
-      }
-      setActiveId(accepted.upload_id);
-      const uploaded = await uploadFileBytes(
-        accepted.put_url,
-        file,
-        (loaded, total) => setProgress({ loaded, total }),
-        ctrl.signal,
-        accepted.upload_id,
-      );
-      const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
-      apply({ type: "upload.updated", seq: -1, t: nowT, data: uploaded });
-      setProgress(null);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setError(err instanceof Error ? err.message : "Nu am putut trimite filmarea.");
-      setProgress(null);
-    } finally {
-      if (abortRef.current === ctrl) {
-        abortRef.current = null;
-        setSubmitting(false);
-      }
-    }
+    if (file) void send(file, name);
   };
 
   const renderUploadItem = (u: Upload, highlight = false) => {
@@ -152,7 +100,7 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>
               Dublură cu {sameName ? `„${sameName}”` : "o cameră existentă"}
-              {u.similarity != null ? ` (${num(u.similarity, 2)})` : ""}. Nu intră ca unghi nou.
+              {u.similarity != null ? ` (${num(u.similarity, 2)})` : ""}. Nu intră ca o cameră nouă.
             </span>
           </p>
         )}
@@ -163,6 +111,7 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
           </p>
         )}
 
+        {u.status !== "added" && <RemoveButton uploadId={u.id} />}
         {u.message && (
           <p className={cn("text-[13px] leading-snug", u.status === "refused" ? "text-bad" : "text-ink-soft")}>
             {u.message}
@@ -204,7 +153,7 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
               <label htmlFor="phone-upload-file" className="block text-sm font-semibold text-ink">
                 Alege sau filmează un video
@@ -212,13 +161,13 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
               <input
                 id="phone-upload-file"
                 data-testid="phone-upload-file"
+                disabled={submitting}
                 type="file"
                 accept="video/*"
                 onChange={(e) => {
                   const picked = e.target.files?.[0] ?? null;
                   setFile(picked);
-                  setError(null);
-                  setActiveId(null);
+                  reset();
                   if (picked && !name.trim()) setName(defaultNameFromFile(picked.name));
                 }}
                 className="mt-1.5 block w-full rounded-lg border border-dashed border-rule bg-bg p-2.5 text-sm text-ink-soft file:mr-2.5 file:rounded file:border-0 file:bg-panel-2 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink"
@@ -244,32 +193,6 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
                 className="mt-1 min-h-11 w-full rounded-lg border border-rule bg-bg px-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
               />
             </div>
-
-            {/* Confirmare drepturi („al nostru”) */}
-            <label
-              data-testid="phone-upload-rights-box"
-              className={cn(
-                "flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm",
-                rightsConfirmed ? "border-accent bg-accent/10" : "border-rule bg-bg",
-              )}
-            >
-              <input
-                data-testid="phone-upload-rights-check"
-                type="checkbox"
-                checked={rightsConfirmed}
-                onChange={(e) => {
-                  setRightsConfirmed(e.target.checked);
-                  setError(null);
-                }}
-                className="mt-1 size-4 accent-[var(--color-accent)]"
-              />
-              <span className="flex flex-col">
-                <span className="font-semibold text-ink">Drepturi: {RIGHTS_LABEL.own}</span>
-                <span className="text-[13px] text-ink-muted">
-                  Confirm că filmarea îmi aparține și poate intra în montajele serii.
-                </span>
-              </span>
-            </label>
 
             {submitting && progress && (
               <div data-testid="phone-upload-sending" className="space-y-1 rounded-xl border border-rule bg-bg p-3 text-sm">
@@ -302,6 +225,7 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
             )}
 
             {activeUpload && renderUploadItem(activeUpload, true)}
+            {activeId && !activeUpload && <RemoveButton uploadId={activeId} />}
 
             <button
               type="submit"

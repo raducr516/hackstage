@@ -39,7 +39,7 @@ export function phoneServer(): Plugin {
         if (url.pathname === "/telefon" && key && url.searchParams.get("k") === key) {
           res.setHeader("Set-Cookie", "grefierPhone=" + session + "; Path=/; HttpOnly; SameSite=Lax");
         } else if (!authorized(req)) {
-          res.writeHead(403).end("Scanează din nou codul QR de pe laptop.");
+          res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }).end("Scanează din nou codul QR de pe laptop.");
           return;
         }
         vite.middlewares(req, res);
@@ -55,7 +55,7 @@ export function phoneServer(): Plugin {
         const code = req.headers["x-phone-code"];
         if (req.method !== "POST" || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(local ?? "") ||
             typeof code !== "string" || !/^[A-HJ-NP-Z2-9]{1,12}$/.test(code)) {
-          res.writeHead(403).end();
+          res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }).end();
           return;
         }
         const ip = lanAddress();

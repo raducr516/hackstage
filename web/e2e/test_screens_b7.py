@@ -92,15 +92,6 @@ RESOLUTIONS = [
 ]
 
 
-def _rects_intersect(a: dict, b: dict, tol: float = 0.5) -> bool:
-    return (
-        a["x"] < b["x"] + b["width"] - tol
-        and a["x"] + a["width"] > b["x"] + tol
-        and a["y"] < b["y"] + b["height"] - tol
-        and a["y"] + a["height"] > b["y"] + tol
-    )
-
-
 @pytest.mark.parametrize("width,height", RESOLUTIONS)
 def test_all_screens_b7(app_url, width: int, height: int):  # noqa: F811
     pw = pytest.importorskip("playwright.sync_api")
@@ -200,7 +191,7 @@ def test_all_screens_b7(app_url, width: int, height: int):  # noqa: F811
 @pytest.mark.parametrize("width,height", RESOLUTIONS)
 def test_safe_zones_real_mp4_b7(app_url, tmp_path, width: int, height: int):  # noqa: F811
     """Verifică SafeZones pe MP4 real (ambele rezoluții): 4 margini, continuitatea coloanei TikTok,
-    titlu lung fără intersecție cu zonele rezervate și ascunderea ghidajelor când lipsește video-ul."""
+    titlu doar în inspector și ascunderea ghidajelor când lipsește video-ul."""
     pw = pytest.importorskip("playwright.sync_api")
     zones_union = json.loads(SAFE_ZONES_PATH.read_text())["union"]
     mp4 = _make_mp4(tmp_path, f"safe-zones-{width}x{height}.mp4", duration_s=4, color="#1e3a8a")
@@ -250,7 +241,7 @@ def test_safe_zones_real_mp4_b7(app_url, tmp_path, width: int, height: int):  # 
                     type: 'moment.updated',
                     seq: 98002,
                     t: 121,
-                    data: { ...baseMom, top_text: title },
+                    data: { ...baseMom, top_text: "Titlul inițial al fazei" },
                   });
                   g.apply({
                     type: 'clip.created',
@@ -300,17 +291,8 @@ def test_safe_zones_real_mp4_b7(app_url, tmp_path, width: int, height: int):  # 
             assert abs((right_box["y"] + right_box["height"]) - rcol_box["y"]) < 2.0
             assert abs((rcol_box["y"] + rcol_box["height"]) - bot_box["y"]) < 2.0
 
-            # Titlul lung NU intersectează niciuna dintre cele 5 zone rezervate
-            title_box = page.get_by_test_id("program-overlay-title").bounding_box()
-            assert title_box and title_box["width"] > 0 and title_box["height"] > 0
-            for name, zbox in (
-                ("top", top_box),
-                ("bottom", bot_box),
-                ("left", left_box),
-                ("right", right_box),
-                ("right-column", rcol_box),
-            ):
-                assert not _rects_intersect(title_box, zbox), f"Titlul intersectează zona {name}: {title_box} vs {zbox}"
+            assert page.get_by_test_id("program-overlay-title").count() == 0
+            assert page.get_by_test_id("moment-title").inner_text() == long_title
 
             # Debifarea „Zone rezervate” ascunde SafeZones
             page.get_by_label("Zone rezervate").uncheck()

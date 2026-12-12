@@ -371,8 +371,8 @@ export function barAt(beats: Beats | undefined, t: number, tempo?: number | null
 
 /** Titlul unei faze: textul de sus, altfel subiectul, altfel felul ei. */
 export function momentTitle(m: Moment | null, clip?: Clip | null): string {
+  if (clip?.texts.top_text.trim()) return clip.texts.top_text;
   if (m) return m.top_text || m.subject || KIND_LABEL[m.kind] || m.kind;
-  if (clip?.texts.top_text) return clip.texts.top_text;
   if (clip && clip.start_t != null) return "Clip la comandă";
   return "Fără fază";
 }

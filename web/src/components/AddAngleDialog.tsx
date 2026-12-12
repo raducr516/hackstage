@@ -1,19 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, CheckCircle2, Copy, FileVideo, Loader2, ShieldCheck, Upload as UploadIcon, X, XCircle,
 } from "lucide-react";
+import { RemoveButton } from "@/components/RemoveButton";
 import { useGrefier } from "@/store/state";
-import { createUpload, uploadFileBytes } from "@/lib/api";
+import { useUpload } from "@/lib/useUpload";
 import {
-  RIGHTS_LABEL, UPLOAD_STATUS_LABEL,
-  type Angle, type Rights, type Source, type Upload,
+  UPLOAD_STATUS_LABEL,
+  type Angle, type Source, type Upload,
 } from "@/lib/contract";
 import { ANGLE_LABEL } from "@/lib/derive";
 import { duration, num, timecode } from "@/lib/format";
 import { signedSeconds } from "@/lib/sourceHealth";
 import {
   defaultNameFromFile, formatBytes, sourceNameById,
-  UPLOAD_ANGLE_OPTIONS, UPLOAD_RIGHTS_OPTIONS, UPLOAD_STATUS_TONE, uploadProgressPct,
+  UPLOAD_ANGLE_OPTIONS, UPLOAD_STATUS_TONE, uploadProgressPct,
 } from "@/lib/uploads";
 import { StatusBadge } from "@/components/StatusBadge";
 import { cn } from "@/lib/utils";
@@ -104,7 +105,7 @@ function UploadCard({ upload, sources }: { upload: Upload; sources: Source[] }) 
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>
             Aceeași imagine ca {sameName ? `„${sameName}”` : "o cameră deja prezentă"}
-            {upload.similarity != null ? ` (asemănare ${num(upload.similarity, 2)})` : ""}. Nu intră ca unghi nou.
+            {upload.similarity != null ? ` (asemănare ${num(upload.similarity, 2)})` : ""}. Nu intră ca o cameră nouă.
           </span>
         </div>
       )}
@@ -125,28 +126,21 @@ function UploadCard({ upload, sources }: { upload: Upload; sources: Source[] }) 
 
       <div className="flex flex-wrap items-center gap-3 text-[13px] text-ink-muted">
         <span>Fișier: {upload.file_name}</span>
-        <span>Drepturi: {RIGHTS_LABEL[upload.rights]}</span>
       </div>
     </div>
   );
 }
 
-/** Dialog „Adaugă un unghi” (B11, contract 0.12.0 §10): alegere fișier, unghi, drepturi, progres, aliniere, dubluri, eșecuri. */
+/** Dialog „Adaugă o cameră” (B11, contract 0.12.0 §10): alegere fișier, unghi, progres, aliniere, dubluri, eșecuri. */
 export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const state = useGrefier((s) => s.state);
-  const apply = useGrefier((s) => s.apply);
   const sources = useMemo(() => state?.sources ?? [], [state?.sources]);
   const uploads = useMemo(() => state?.uploads ?? [], [state?.uploads]);
 
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [angle, setAngle] = useState<Angle>("unknown");
-  const [rights, setRights] = useState<Rights | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [localProgress, setLocalProgress] = useState<{ loaded: number; total: number } | null>(null);
-  const [activeUploadId, setActiveUploadId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const { activeId, progress, submitting, error, send, reset } = useUpload("desktop");
 
   useEffect(() => {
     if (!open) return;
@@ -157,72 +151,22 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  useEffect(() => () => {
-    abortRef.current?.abort();
-  }, []);
-
   if (!open) return null;
 
-  const activeUpload = activeUploadId ? uploads.find((u) => u.id === activeUploadId) ?? null : null;
-  const canSubmit = !!file && !!rights && !submitting;
+  const activeUpload = activeId ? uploads.find((u) => u.id === activeId) ?? null : null;
+  const canSubmit = !!file && !submitting;
 
   const handleFileChange = (picked: File | null) => {
     setFile(picked);
-    setError(null);
-    setActiveUploadId(null);
-    setLocalProgress(null);
+    reset();
     if (picked && !name.trim()) {
       setName(defaultNameFromFile(picked.name));
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !rights || submitting) return;
-
-    setSubmitting(true);
-    setError(null);
-    setLocalProgress({ loaded: 0, total: file.size });
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-
-    try {
-      const accepted = await createUpload(
-        {
-          origin: "desktop",
-          file_name: file.name,
-          bytes_total: file.size,
-          name: name.trim() || defaultNameFromFile(file.name) || file.name,
-          angle,
-          rights,
-        },
-        ctrl.signal,
-      );
-      if (file.size > accepted.max_bytes) {
-        throw new Error(`Fișierul depășește limita de ${formatBytes(accepted.max_bytes)}.`);
-      }
-      setActiveUploadId(accepted.upload_id);
-      const uploaded = await uploadFileBytes(
-        accepted.put_url,
-        file,
-        (loaded, total) => setLocalProgress({ loaded, total }),
-        ctrl.signal,
-        accepted.upload_id,
-      );
-      // Aplicăm starea primită de la server (de obicei „se verifică”) până vin evenimentele următoare.
-      const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
-      apply({ type: "upload.updated", seq: -1, t: nowT, data: uploaded });
-      setLocalProgress(null);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setError(err instanceof Error ? err.message : "Nu am putut trimite fișierul.");
-      setLocalProgress(null);
-    } finally {
-      if (abortRef.current === ctrl) {
-        abortRef.current = null;
-        setSubmitting(false);
-      }
-    }
+    if (file) void send(file, name, angle);
   };
 
   return (
@@ -244,7 +188,7 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
           <div className="flex items-center gap-2">
             <FileVideo className="size-5 text-accent" />
             <h2 id="add-angle-title" className="text-lg font-extrabold tracking-tight">
-              Adaugă un unghi
+              Adaugă o cameră
             </h2>
           </div>
           <button
@@ -259,27 +203,34 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
         </div>
 
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5">
-          <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             {/* 1. Fișier */}
             <div>
               <label htmlFor="add-angle-file" className="block text-sm font-semibold text-ink">
-                1. Alege filmarea
+                Alege filmarea
               </label>
-              <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-rule bg-bg p-3">
+              <label className="mt-1.5 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-rule bg-bg p-3 hover:border-ink-muted focus-within:border-accent">
                 <input
                   id="add-angle-file"
                   data-testid="add-angle-file"
+                  disabled={submitting}
                   type="file"
                   accept="video/*"
                   onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-                  className="block min-w-0 flex-1 text-sm text-ink-soft file:mr-3 file:rounded file:border-0 file:bg-panel-2 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-ink hover:file:text-accent"
+                  className="sr-only"
                 />
+                <span className="shrink-0 rounded bg-panel-2 px-3 py-1.5 text-sm font-semibold text-ink">
+                  {file ? "Schimbă fișierul" : "Alege fișierul"}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm text-ink-soft">
+                  {file?.name ?? "Niciun fișier selectat"}
+                </span>
                 {file && (
-                  <span data-testid="add-angle-file-meta" className="tabular text-sm font-semibold text-ink">
+                  <span data-testid="add-angle-file-meta" className="tabular shrink-0 text-sm font-semibold text-ink">
                     {formatBytes(file.size)}
                   </span>
                 )}
-              </div>
+              </label>
               <p className="mt-1 text-[13px] text-ink-muted">
                 Filmarea trebuie să aibă sunet din sală pentru a fi aliniată pe ceasul serii.
               </p>
@@ -322,60 +273,20 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
               </div>
             </div>
 
-            {/* 3. Drepturi (obligatoriu de pe calculator) */}
-            <fieldset>
-              <legend className="text-sm font-semibold text-ink">
-                2. Drepturile materialului <span className="text-accent">(obligatoriu)</span>
-              </legend>
-              <div className="mt-1.5 grid grid-cols-1 gap-2">
-                {UPLOAD_RIGHTS_OPTIONS.map((opt) => {
-                  const checked = rights === opt.value;
-                  return (
-                    <label
-                      key={opt.value}
-                      data-testid={`add-angle-rights-${opt.value}`}
-                      className={cn(
-                        "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors",
-                        checked
-                          ? "border-accent bg-accent/10 text-ink"
-                          : "border-rule bg-bg text-ink-soft hover:border-ink-muted",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="angle-rights"
-                        value={opt.value}
-                        checked={checked}
-                        onChange={() => {
-                          setRights(opt.value);
-                          setError(null);
-                        }}
-                        className="mt-1 accent-[var(--color-accent)]"
-                      />
-                      <span className="flex flex-col">
-                        <span className="font-semibold text-ink">{opt.label}</span>
-                        <span className="text-[13px] text-ink-muted">{opt.hint}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-
             {/* Progres trimitere locală înainte de actualizările serverului */}
-            {submitting && localProgress && (
+            {submitting && progress && (
               <div data-testid="add-angle-uploading" className="flex flex-col gap-1 rounded border border-rule bg-bg p-3 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-ink">Se trimite fișierul…</span>
                   <span className="tabular text-ink-soft">
-                    {formatBytes(localProgress.loaded)} din {formatBytes(localProgress.total)}
+                    {formatBytes(progress.loaded)} din {formatBytes(progress.total)}
                   </span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-panel-2">
                   <div
                     className="h-full bg-accent transition-all"
                     style={{
-                      width: `${localProgress.total > 0 ? Math.min(100, Math.round((localProgress.loaded / localProgress.total) * 100)) : 0}%`,
+                      width: `${progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : 0}%`,
                     }}
                   />
                 </div>
@@ -401,6 +312,10 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
               </div>
             )}
 
+            {activeId && activeUpload?.status !== "added" && (
+              <RemoveButton key={activeId} uploadId={activeId} />
+            )}
+
             <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
               <button
                 type="button"
@@ -420,22 +335,6 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
               </button>
             </div>
           </form>
-
-          {/* Încărcările serii (inclusiv de pe telefon și exemplele) */}
-          {uploads.length > 0 && (
-            <section data-testid="add-angle-history" className="flex flex-col gap-2.5 border-t border-rule pt-4">
-              <h3 className="text-sm font-bold text-ink">
-                Încărcările serii <span className="tabular font-normal text-ink-muted">({uploads.length})</span>
-              </h3>
-              <div className="flex flex-col gap-2.5">
-                {uploads
-                  .filter((u) => u.id !== activeUploadId)
-                  .map((u) => (
-                    <UploadCard key={u.id} upload={u} sources={sources} />
-                  ))}
-              </div>
-            </section>
-          )}
         </div>
       </div>
     </div>
