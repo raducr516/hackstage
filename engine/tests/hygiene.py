@@ -18,6 +18,19 @@ SECRET_CONTENT = re.compile(
     r"|ANTHROPIC_API_KEY\s*=\s*['\"]?[A-Za-z0-9_\-]{10,}"
 )
 TEXT_LIMIT = 2_000_000
+TS_PACKET = 188
+
+
+def is_mpeg_ts(path: Path) -> bool:
+    """MPEG-TS: sync byte 0x47 at the start of the first packets (TypeScript never)."""
+    try:
+        with path.open("rb") as f:
+            head = f.read(TS_PACKET * 3)
+    except OSError:
+        return False
+    if len(head) < TS_PACKET + 1:
+        return False
+    return all(head[i] == 0x47 for i in range(0, len(head), TS_PACKET))
 
 
 def find_violations(root: Path, names: list[str]) -> list[str]:
@@ -28,6 +41,9 @@ def find_violations(root: Path, names: list[str]) -> list[str]:
         base = Path(name).name
         if Path(name).suffix.lower() in MEDIA_EXT:
             out.append(f"{name}: fișier video sau audio")
+            continue
+        if Path(name).suffix.lower() == ".ts" and path.is_file() and is_mpeg_ts(path):
+            out.append(f"{name}: segment video MPEG-TS")
             continue
         if base not in ALLOWED_NAMES and SECRET_NAMES.search(name):
             out.append(f"{name}: fișier de secrete")

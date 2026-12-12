@@ -117,7 +117,8 @@
     "angle": null,
     "text": "Sincronizare prinsă: +1,37 s",
     "values": {
-      "offset_s": 1.37
+      "offset_s": 1.37,
+      "peak_ratio": 6.8
     },
     "confidence": 0.92
   },
@@ -448,7 +449,7 @@
     "angle": null,
     "text": "Sincronizare transmisie: caută",
     "values": {
-      "confidence": 0.41
+      "peak_ratio": 1.9
     },
     "confidence": 0.41
   },

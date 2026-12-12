@@ -60,7 +60,7 @@ def sources() -> list[c.Source]:
         c.Source(
             id="src-wide", name="Cameră largă", input_kind="file",
             uri="~/hackstage-date/proba-3min/wide.mp4", angle="wide", rights="own",
-            start_position_s=0, offset_s=0.0, sync_confidence=1.0, sync_state="locked",
+            start_position_s=0, offset_s=0.0, sync_confidence=9.5, sync_state="locked",
             capture_state="running", width=1920, height=1080, fps=30,
             proxy_url="/media/sources/src-wide/proxy.m3u8",
         ),
@@ -68,7 +68,7 @@ def sources() -> list[c.Source]:
             id="src-close", name="Cameră scenă", input_kind="file",
             uri="~/hackstage-date/proba-3min/close.mp4", angle="closeup",
             rights="written_consent", start_position_s=0, offset_s=1.37,
-            sync_confidence=0.92, sync_state="locked", capture_state="running",
+            sync_confidence=6.8, sync_state="locked", capture_state="running",
             width=1920, height=1080, fps=30,
             proxy_url="/media/sources/src-close/proxy.m3u8",
         ),
@@ -76,7 +76,7 @@ def sources() -> list[c.Source]:
             id="src-tv", name="Transmisie organizator", input_kind="stream_url",
             uri="http://127.0.0.1:9000/live/program.m3u8", angle="broadcast",
             rights="organizer_preview", start_position_s=12.0, offset_s=-0.48,
-            sync_confidence=0.41, sync_state="searching", capture_state="running",
+            sync_confidence=1.9, sync_state="searching", capture_state="running",
             width=1920, height=1080, fps=25,
             proxy_url="/media/sources/src-tv/proxy.m3u8",
             avoid_regions=[
@@ -97,7 +97,7 @@ def segments() -> list[c.Segment]:
 
 def shots() -> list[c.Shot]:
     spec = [
-        ("src-wide", 0, 30, "wide", 0.91), ("src-close", 0, 22, "closeup", 0.84),
+        ("src-wide", 0, 30, "wide", 0.91), ("src-close", 1.37, 22, "closeup", 0.84),
         ("src-tv", 0, 18, "broadcast", 0.77), ("src-close", 22, 58, "medium", 0.71),
         ("src-tv", 18, 47, "crowd", 0.82), ("src-wide", 30, 78, "wide", 0.93),
         ("src-close", 58, 95, "closeup", 0.88), ("src-tv", 47, 96, "broadcast", 0.74),
@@ -123,7 +123,7 @@ def journal() -> list[c.JournalLine]:
         (11.0, "sound", "src-wide", "wide", "Urale", {"cheer": 0.77}, 0.76),
         (12.0, "music", "src-wide", None, "Fără ritm între 0 și 12 s", {}, 0.85),
         (12.4, "music", "src-wide", None, "Începe piesa, 128 BPM", {"bpm": 128.0}, 0.92),
-        (14.1, "system", "src-close", None, "Sincronizare prinsă: +1,37 s", {"offset_s": 1.37}, 0.92),
+        (14.1, "system", "src-close", None, "Sincronizare prinsă: +1,37 s", {"offset_s": 1.37, "peak_ratio": 6.8}, 0.92),
         (18.0, "scene", "src-tv", "crowd", "Cadru pe public", {"people": 41}, 0.82),
         (22.0, "scene", "src-close", "medium", "Plan mediu pe solist", {"people": 2}, 0.71),
         (25.5, "sound", "src-wide", "wide", "Publicul cântă", {"singing": 0.58}, 0.61),
@@ -151,7 +151,7 @@ def journal() -> list[c.JournalLine]:
         (132.0, "sound", "src-wide", "wide", "Publicul începe să cânte", {"singing": 0.72}, 0.74),
         (141.0, "sound", "src-wide", "wide", "Cântat în cor, vârf", {"singing": 0.88}, 0.82),
         (150.0, "system", None, None, "Fază în așteptare: cor la 2:21", {"score": 68.0}, 0.55),
-        (163.0, "system", "src-tv", None, "Sincronizare transmisie: caută", {"confidence": 0.41}, 0.41),
+        (163.0, "system", "src-tv", None, "Sincronizare transmisie: caută", {"peak_ratio": 1.9}, 0.41),
         (176.0, "speech", "src-wide", "wide", "„Mulțumim!”", {"words": 1}, 0.77),
     ]
     assert len(rows) == 40

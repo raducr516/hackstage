@@ -83,7 +83,7 @@
       "rights": "own",
       "start_position_s": 0.0,
       "offset_s": 0.0,
-      "sync_confidence": 1.0,
+      "sync_confidence": 9.5,
       "sync_state": "locked",
       "avoid_regions": [],
       "capture_state": "running",
@@ -108,7 +108,7 @@
       "rights": "written_consent",
       "start_position_s": 0.0,
       "offset_s": 1.37,
-      "sync_confidence": 0.92,
+      "sync_confidence": 6.8,
       "sync_state": "locked",
       "avoid_regions": [],
       "capture_state": "running",
@@ -133,7 +133,7 @@
       "rights": "organizer_preview",
       "start_position_s": 12.0,
       "offset_s": -0.48,
-      "sync_confidence": 0.41,
+      "sync_confidence": 1.9,
       "sync_state": "searching",
       "avoid_regions": [
         {
@@ -605,7 +605,8 @@
       "angle": null,
       "text": "Sincronizare prinsă: +1,37 s",
       "values": {
-        "offset_s": 1.37
+        "offset_s": 1.37,
+        "peak_ratio": 6.8
       },
       "confidence": 0.92
     }
@@ -657,7 +658,7 @@
     "seq": 20,
     "t": 22.0,
     "data": {
-      "start_t": 0.0,
+      "start_t": 1.37,
       "end_t": 22.0,
       "id": "shot-01",
       "source_id": "src-close",
@@ -1738,7 +1739,7 @@
       "angle": null,
       "text": "Sincronizare transmisie: caută",
       "values": {
-        "confidence": 0.41
+        "peak_ratio": 1.9
       },
       "confidence": 0.41
     }

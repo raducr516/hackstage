@@ -37,3 +37,13 @@ def test_gitignore_covers_data_and_env():
     text = (ROOT / ".gitignore").read_text()
     for pattern in ("data/", ".env", "*.mp4", "*.wav", "node_modules/", ".venv/"):
         assert re.search(rf"^{re.escape(pattern)}$", text, re.M), pattern
+
+
+def test_detector_catches_mpeg_ts_but_not_typescript(tmp_path):
+    """Review A0, finding 3: archive segments are .ts files; TypeScript is too."""
+    packet = b"\x47\x40\x00\x10" + b"\xff" * 184
+    (tmp_path / "000001.ts").write_bytes(packet * 4)
+    (tmp_path / "app.ts").write_text("export const x: number = 1;\n")
+    (tmp_path / "tiny.ts").write_bytes(b"G")
+    bad = {v.split(":")[0] for v in find_violations(tmp_path, ["000001.ts", "app.ts", "tiny.ts"])}
+    assert bad == {"000001.ts"}

@@ -163,7 +163,8 @@ class Source(Model):
     rights: Rights
     start_position_s: float = Field(ge=0, description="where playback starts in the source")
     offset_s: float = Field(description="show_t = source_t + offset_s")
-    sync_confidence: float = Field(ge=0, le=1)
+    sync_confidence: float = Field(
+        ge=0, description="sync peak ratio (main correlation peak / next one); >= 4 locks")
     sync_state: SyncState
     avoid_regions: list[Region] = []
     capture_state: CaptureState

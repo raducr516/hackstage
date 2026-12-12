@@ -54,8 +54,20 @@ def load_state() -> c.State:
     )
 
 
+def initial_state() -> c.State:
+    """The evening at t = 0, before the replay: everything the events bring is
+    left out, so `hello` + events ends in `load_state()` exactly once."""
+    final = load_state()
+    return final.model_copy(update={
+        "clock": final.clock.model_copy(update={"now_t": 0.0}),
+        "sources": [], "shots": [], "journal": [], "moments": [], "edits": [],
+        "clips": [], "beats": [], "signals": c.Signals(series=[]),
+        "chat": final.chat.model_copy(update={"replies": []}),
+        "figures": c.Figures(),
+    })
+
+
 def load_events() -> list[c.Event]:
-    """The example replay: a `hello` snapshot, then the stored events."""
-    state = load_state()
-    hello = c.Event(type="hello", seq=0, t=0.0, data=state.model_dump(mode="json"))
+    """The example replay: a `hello` snapshot at t = 0, then the stored events."""
+    hello = c.Event(type="hello", seq=0, t=0.0, data=initial_state().model_dump(mode="json"))
     return [hello] + [c.Event.model_validate(e) for e in _read("events")]

@@ -8,7 +8,7 @@
     "rights": "own",
     "start_position_s": 0.0,
     "offset_s": 0.0,
-    "sync_confidence": 1.0,
+    "sync_confidence": 9.5,
     "sync_state": "locked",
     "avoid_regions": [],
     "capture_state": "running",
@@ -28,7 +28,7 @@
     "rights": "written_consent",
     "start_position_s": 0.0,
     "offset_s": 1.37,
-    "sync_confidence": 0.92,
+    "sync_confidence": 6.8,
     "sync_state": "locked",
     "avoid_regions": [],
     "capture_state": "running",
@@ -48,7 +48,7 @@
     "rights": "organizer_preview",
     "start_position_s": 12.0,
     "offset_s": -0.48,
-    "sync_confidence": 0.41,
+    "sync_confidence": 1.9,
     "sync_state": "searching",
     "avoid_regions": [
       {

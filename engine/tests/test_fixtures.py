@@ -91,3 +91,82 @@ def test_moment_rejects_wrong_total():
     m["score_total"] = m["score_total"] + 5
     with pytest.raises(ValueError):
         c.Moment.model_validate(m)
+
+
+# ---- review A0, finding 1: the replay must end in the final snapshot, once
+
+_BY_KEY = {  # event type -> (collection, key), "replace by key, else append"
+    "source.updated": ("sources", "id"), "shot.added": ("shots", None),
+    "journal.appended": ("journal", None), "moment.created": ("moments", "id"),
+    "moment.updated": ("moments", "id"), "edit.created": ("edits", None),
+    "clip.created": ("clips", "id"), "clip.updated": ("clips", "id"),
+    "beats.updated": ("beats", "source_id"), "process.updated": ("processes", "name"),
+    "segment.added": ("segments", None),
+}
+_WHOLE = {"clock": "clock", "cost.updated": "cost", "figures.updated": "figures",
+          "signals.appended": "signals"}
+
+
+def _apply(state: dict, event: dict) -> None:
+    typ, data = event["type"], event["data"]
+    if typ in _WHOLE:
+        state[_WHOLE[typ]] = data
+    elif typ == "chat.reply":
+        state["chat"]["replies"].append(data)
+    elif typ in _BY_KEY:
+        name, key = _BY_KEY[typ]
+        items = state[name]
+        for i, old in enumerate(items):
+            if key and old[key] == data[key]:
+                items[i] = data
+                break
+        else:
+            items.append(data)
+    else:
+        raise AssertionError(f"unknown event {typ}")
+
+
+def _canon(state: dict) -> dict:
+    out = json.loads(json.dumps(state))
+    for name, key in [("sources", "id"), ("shots", "id"), ("journal", "seq"),
+                      ("moments", "id"), ("edits", "id"), ("clips", "id"),
+                      ("beats", "source_id"), ("processes", "name")]:
+        out[name] = sorted(out[name], key=lambda x: x[key])
+    out["segments"] = sorted(out["segments"], key=lambda x: (x["source_id"], x["track"], x["index"]))
+    return out
+
+
+def test_replay_from_hello_reaches_final_state_once():
+    events = [e.model_dump(mode="json") for e in load_events()]
+    assert events[0]["type"] == "hello"
+    state = events[0]["data"]
+    assert state["clock"]["now_t"] == 0
+    for e in events[1:]:
+        _apply(state, e)
+    final = load_state().model_dump(mode="json")
+    assert len(state["journal"]) == len(final["journal"]) == 40
+    assert _canon(state) == _canon(final)
+
+
+# ---- review A0, finding 4: every shot maps to source time >= 0
+
+def test_shots_start_inside_their_source():
+    s = load_state()
+    offset = {x.id: x.offset_s for x in s.sources}
+    for shot in s.shots:
+        assert shot.start_t - offset[shot.source_id] >= 0, shot.id
+
+
+# ---- review A0, finding 2: sync_confidence is a peak ratio, a lock needs >= 4
+
+def test_sync_confidence_accepts_peak_ratio_above_one():
+    src = load_state().sources[0].model_copy(update={"sync_confidence": 6.5})
+    c.Source.model_validate(src.model_dump())
+    with pytest.raises(Exception):
+        c.Source.model_validate({**src.model_dump(), "sync_confidence": -0.1})
+
+
+def test_locked_sources_in_fixtures_have_ratio_at_least_four():
+    for s in load_state().sources:
+        if s.sync_state == "locked":
+            assert s.sync_confidence >= 4, s.id

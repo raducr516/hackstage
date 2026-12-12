@@ -39,7 +39,7 @@ Câmpurile marcate „?” pot fi `null` sau lipsi.
 
 **Region** (dreptunghi în coordonate normalizate 0..1, origine sus-stânga): `kind, x, y, w, h, label`.
 
-**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (0..1), `sync_state, avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message, proxy_url?` (adresa listei HLS a copiei mici, de forma `/media/sources/<id>/proxy.m3u8`; o pui direct în `<video src>`; nou în 0.2.0).
+**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (raportul vârfului de corelație: vârful principal împărțit la următorul; ≥ 0, fără limită de sus; de la 4 în sus sursa poate fi prinsă, pragul exact îl fixează A3; schimbat în 0.3.0, înainte era 0..1), `sync_state, avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message, proxy_url?` (adresa listei HLS a copiei mici, de forma `/media/sources/<id>/proxy.m3u8`; o pui direct în `<video src>`; nou în 0.2.0).
 
 **Segment** (bucată decodabilă singură): `source_id, index, start_t, end_t, file, track` (nou în 0.2.0, implicit `archive`). `file` e URL relativ la server (`/media/sources/<id>/<track>/<nnnnnn>.ts`). Trei piste pe sursă:
 - `archive`: copie fără recodare, MPEG-TS, ~2 s, tăiată doar pe cadre-cheie, deci 2-5 s; din ea se taie clipurile (și sunetul lor); o sursă de 60 de cadre rămâne de 60;
@@ -124,7 +124,7 @@ Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Apoi vin schimbările
 
 În modul live, după `hello` vin `segment.added`, `source.updated`, `journal.appended`, pe măsură ce apar în bază, și `clock` la fiecare 0,5 s.
 
-În modul exemplu serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. La reconectare, interfața primește din nou `hello` și își reface starea din el.
+În modul exemplu `hello` poartă starea serii la secunda 0 (fără ce aduc evenimentele), apoi serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. Aplicate peste `hello`, evenimentele dau exact starea din `GET /api/state`, o singură dată (test în `engine/tests/test_fixtures.py`). La reconectare, interfața primește din nou `hello` și își reface starea din el.
 
 ## 7. Erorile
 

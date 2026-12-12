@@ -6,3 +6,5 @@ Se iau la A14, sau mai devreme dacă blocul care atinge codul respectiv le poate
 |---|---|---|---|
 | A0, nr. 4 | `tools/make_fixtures.py:97` | `src-close` are acoperire de la secunda 0 a serii, deși decalajul ei e +1,37 s; acoperirea începe de fapt la 1,37 s | odată cu reparația 1 din A0, dacă e o linie; altfel A14 |
 | A0, nr. 5 | `engine/core/contract.py:316–323` | validarea montajului primește o listă goală de cadre și goluri sau suprapuneri de 50 ms, adică mai mult de un cadru la 30 fps | A7 |
+| A1, nr. 2 | `engine/capture/evening.py:150–170` | două surse cu același identificator pornesc două ffmpeg care scriu aceleași segmente, iar unul rămâne neurmărit; presetul trebuie refuzat înainte de pornire | A12, când presetele au mai multe surse reale, sau A14 |
+| A1, nr. 5 | `engine/tests/test_capture_live.py:145–164` | testul măsoară acoperirea după cel puțin 31 s, nu la 30 s, iar la repornire compară doar numărul de segmente, deci segmente noi pot ascunde unele pierdute | A13 |
