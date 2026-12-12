@@ -1,0 +1,31 @@
+{
+  "_": "Ponderile montajului pe bătăi (fișa A7, pasul 3). Costul unei variante e suma termenilor de mai jos; montajul ales e cel cu costul cel mai mic. Se schimbă aici, fără cod. Unghiurile: wide larg, medium mediu, closeup prim-plan, crowd public, aerial aerian.",
+  "role_weight": {"open": 2.0, "peak": 2.0, "after": 2.5, "build": 0.5, "tail": 0.5},
+  "role_angle": {
+    "open":  {"wide": 0.0, "aerial": 0.1, "crowd": 0.5, "medium": 0.4, "closeup": 0.6},
+    "peak":  {"closeup": 0.0, "medium": 0.1, "wide": 0.5, "aerial": 0.7, "crowd": 0.8},
+    "after": {"crowd": 0.0, "aerial": 0.5, "wide": 0.6, "medium": 0.8, "closeup": 0.9},
+    "build": {"closeup": 0.1, "medium": 0.1, "wide": 0.2, "crowd": 0.3, "aerial": 0.3},
+    "tail":  {"wide": 0.1, "crowd": 0.15, "closeup": 0.2, "medium": 0.2, "aerial": 0.2}
+  },
+  "open_s": 2.0,
+  "after_slots": 2,
+  "visibility": {"closeup": 0.9, "medium": 0.85, "crowd": 0.7, "wide": 0.6, "aerial": 0.5},
+  "visibility_weight": 0.4,
+  "repeat_angle": 0.6,
+  "off_bar_cut": 0.3,
+  "short_run_per_beat": 4.0,
+  "long_run_per_beat": 0.5,
+  "min_beats": 2,
+  "max_beats": 8,
+  "borrow": 1.2,
+  "borrow_per_s": 0.01,
+  "borrow_reach_s": 90.0,
+  "borrow_max": 4,
+  "borrow_margin_s": 0.5,
+  "angle_conf_weight": 0.5,
+  "sync_weight": 0.5,
+  "sync_good": 8.0,
+  "unsynced": 4.0,
+  "regie_gap_s": 0.5
+}

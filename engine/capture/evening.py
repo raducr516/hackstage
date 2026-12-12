@@ -151,17 +151,33 @@ def check_data_dir(path: Path) -> None:
                        "alegeți alt GREFIER_DATA")
 
 
+def claim_data_dir(root: Path) -> None:
+    """Decide ownership before anything is written into `root` (review A5, no. 1):
+    a missing or empty directory becomes ours (marker), a marked one is ours, an
+    unmarked one from before the marker is adopted only if it already held our
+    database and only our names. Anything else raises (Romanian) before a
+    database, a log or a directory is made there, so a refused directory stays
+    refused on every later start."""
+    why = _protected(root)
+    if why:
+        raise RuntimeError(f"{why}; GREFIER_DATA trebuie să fie un dosar de date Grefier")
+    if root.exists() and not root.is_dir():
+        raise RuntimeError(f"{root} nu e un dosar; alegeți alt GREFIER_DATA")
+    if (root / MARKER).exists():
+        return
+    fresh = not root.exists() or not any(root.iterdir())
+    legacy = (not fresh and _holds_grefier_db(root)
+              and all(x.name in KNOWN_NAMES for x in root.iterdir()))
+    if not (fresh or legacy):
+        check_data_dir(root)  # raises with the reason
+    root.mkdir(parents=True, exist_ok=True)
+    (root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
+
+
 class Evening:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
-        fresh = not self.root.exists() or not any(self.root.iterdir())
-        # an unmarked directory from before the marker: adopted only if it already
-        # held our database and nothing foreign, judged before connect() makes one
-        legacy = (not fresh and not (self.root / MARKER).exists() and _holds_grefier_db(self.root)
-                  and all(x.name in KNOWN_NAMES for x in self.root.iterdir()))
-        self.root.mkdir(parents=True, exist_ok=True)
-        if (fresh or legacy) and _protected(self.root) is None:
-            (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
+        claim_data_dir(self.root)
         self.conn = db.connect(self.root / "grefier.db")
 
     # -- reading
@@ -294,6 +310,7 @@ class Evening:
         self._spawn_shots()
         self._spawn_audio()
         self._spawn_brain()
+        self._spawn_render()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -326,6 +343,13 @@ class Evening:
         if os.environ.get("GREFIER_BRAIN", "1") != "0":
             import sys
             self._spawn_worker("brain", [sys.executable, "-m", "engine.moments", "watch"])
+
+    def _spawn_render(self) -> None:
+        """Card A8: the render process, the road from an edit to the queue.
+        GREFIER_RENDER=0 leaves it out."""
+        if os.environ.get("GREFIER_RENDER", "1") != "0":
+            import sys
+            self._spawn_worker("render", [sys.executable, "-m", "engine.render", "watch"])
 
     def _spawn_worker(self, name: str, args: list[str]) -> None:
         if not self.running_pids():
@@ -395,6 +419,7 @@ class Evening:
         self._stop_worker("shots")
         self._stop_worker("audio")
         self._stop_worker("brain")
+        self._stop_worker("render")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"
@@ -414,7 +439,7 @@ class Evening:
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots",
                           "signal_chunks", "beats", "beat_windows", "moments", "markers",
-                          "editor_calls"):
+                          "editor_calls", "edits"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)

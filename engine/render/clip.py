@@ -78,7 +78,10 @@ def archive_span(conn: sqlite3.Connection, root: Path, source: c.Source,
         where = (f" (lipsesc {holes[0][1] - holes[0][0]:.2f} s în sursă de la "
                  f"{holes[0][0] + source.offset_s:.2f} s)" if holes else "")
         raise ClipError(f"Arhiva sursei „{source.name}” are un gol în acest interval{where}.")
-    return Span([root / r["file"] for r in rows], s, e)
+    # the pts inside the archive are the source time plus the capture muxer's shift
+    from engine.render.shift import archive_shift
+    d = archive_shift(conn, root, source)
+    return Span([root / r["file"] for r in rows], s + d, e + d)
 
 
 def default_interval(conn: sqlite3.Connection, source: c.Source,

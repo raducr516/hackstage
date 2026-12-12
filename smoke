@@ -8,9 +8,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=.venv/bin/python
-if [ ! -x "$PY" ]; then  # a clean checkout makes its environment, like ./run
-  "${UV:-$HOME/.local/bin/uv}" sync --extra ml
-fi
+# the environment follows the dependency list (pyproject.toml, uv.lock), offline first
+. tools/ensure_env.sh
+ensure_env
+# the short test never calls the Claude API, whatever the shell carries (review A6, no. 1)
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN GREFIER_D8
+export GREFIER_NO_CALLS=1 GREFIER_EDITOR=recorded
 T0=$(date +%s)
 mkdir -p data
 "$PY" -m tools.smoke_c1 > data/smoke-c1.log 2>&1 &

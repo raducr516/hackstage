@@ -115,3 +115,39 @@ def sweep_temp(root: Path) -> list[str]:
         shutil.rmtree(tmp, ignore_errors=True)
         removed.append(tmp.name)
     return removed
+
+
+def render_busy(conn: sqlite3.Connection) -> dict | None:
+    """The render job in the meta row, if its process still runs and its clip is
+    not in the queue yet (one render at a time, card A8 step 4)."""
+    job = db.get_meta(conn, "render_job")
+    if not job:
+        return None
+    try:
+        os.waitpid(job["pid"], os.WNOHANG)  # reap it if it is our child
+    except ChildProcessError:
+        pass
+    stamp = job.get("started")
+    alive = same_process(job["pid"], stamp) if stamp else process_stamp(job["pid"]) is not None
+    if not alive or get_clip(conn, job["clip_id"]) is not None or job.get("done"):
+        return None
+    return job
+
+
+def claim_render(conn: sqlite3.Connection, clip_id: str, pid: int) -> dict | None:
+    """Take the single render slot for `clip_id` in one write transaction.
+    Returns None when taken, or the job that holds it."""
+    with db.write(conn):
+        busy = render_busy(conn)
+        if busy is not None:
+            return busy
+        db.set_meta(conn, "render_job", {"clip_id": clip_id, "pid": pid,
+                                         "started": process_stamp(pid)})
+    return None
+
+
+def release_render(conn: sqlite3.Connection, clip_id: str) -> None:
+    with db.write(conn):
+        job = db.get_meta(conn, "render_job")
+        if job and job.get("clip_id") == clip_id:
+            db.set_meta(conn, "render_job", None)

@@ -54,8 +54,7 @@ class LiveView:
 
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.ev = Evening(self.root)
+        self.ev = Evening(self.root)  # decides ownership before writing anything (A5 nr. 1)
 
     def clock(self) -> c.ShowClock:
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
@@ -70,9 +69,15 @@ class LiveView:
         state = "running" if running else "stopped"
         msg = f"{len(running)} surse în captură" if running else "nicio sursă în captură"
         job = self.render_job()
+        from engine.render.live import edits_without_clip
+        waiting = len(edits_without_clip(self.ev.conn))  # A8: edits still on their way to the queue
+        rpid = self.ev.worker_pid("render")
+        after = f"; la rând: {waiting} montaje" if waiting else ""
         render = (c.ProcessStatus(name="render", state="running", pid=job["pid"],
-                                  message=f"{job['clip_id']} în lucru") if job
-                  else c.ProcessStatus(name="render", state="idle", message="niciun clip în lucru"))
+                                  message=f"{job['clip_id']} în lucru{after}") if job
+                  else c.ProcessStatus(name="render", state="idle", pid=rpid,
+                                       message=("procesul de randare așteaptă montaje" if rpid
+                                                else "niciun clip în lucru") + after))
         sources = self.ev.sources()
         locked = sum(1 for s in sources if s.sync_state == "locked" and not s.sync_reference)
         others = sum(1 for s in sources if not s.sync_reference)
@@ -105,19 +110,7 @@ class LiveView:
     def render_job(self) -> dict | None:
         """The clip being rendered now, if its worker is alive (same pid and start
         time as the process the server started)."""
-        job = db.get_meta(self.ev.conn, "render_job")
-        if not job:
-            return None
-        try:
-            os.waitpid(job["pid"], os.WNOHANG)  # reap it if it is our child
-        except ChildProcessError:
-            pass
-        stamp = job.get("started")
-        alive = (store.same_process(job["pid"], stamp) if stamp
-                 else store.process_stamp(job["pid"]) is not None)
-        if not alive or store.get_clip(self.ev.conn, job["clip_id"]) is not None:
-            return None
-        return job
+        return store.render_busy(self.ev.conn)
 
     def supervise_render(self) -> bool:
         """Clean up after a worker that died without doing it (SIGKILL): its
@@ -212,6 +205,15 @@ class LiveView:
         return [c.Moment.model_validate_json(r["data"]) for r in self.ev.conn.execute(
             "SELECT data FROM moments WHERE updated_seq > ? ORDER BY created_seq", (after_seq,))]
 
+    def edits(self, after_seq: int = 0) -> list[c.Edit]:
+        """A7: the edits the brain made, in the order they were made."""
+        from engine.edit.data import edits
+        return edits(self.ev.conn, after_seq)
+
+    def edits_seq(self) -> int:
+        from engine.edit.data import edits_seq
+        return edits_seq(self.ev.conn)
+
     def moments_seq(self) -> int:
         return self.ev.conn.execute("SELECT COALESCE(MAX(updated_seq), 0) FROM moments").fetchone()[0]
 
@@ -234,7 +236,7 @@ class LiveView:
         return c.State(
             contract_version=c.CONTRACT_VERSION, clock=self.clock(), sources=sources,
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
-            shots=self.shots(), journal=journal, moments=self.moments(), edits=[],
+            shots=self.shots(), journal=journal, moments=self.moments(), edits=self.edits(),
             clips=self.clips(), profiles=load_profiles(), beats=self.beats(),
             signals=self.signals(), chat=c.Chat(), cost=self.cost(),
             processes=self.processes(),
@@ -244,6 +246,7 @@ class LiveView:
     def figures(self, sources, journal) -> c.Figures:
         clips = self.clips()
         renders = sorted(x.timings_s["total"] for x in clips if "total" in x.timings_s)
+        lats = sorted(x.timings_s["latency"] for x in clips if "latency" in x.timings_s)  # A8
         count = lambda st: sum(1 for x in clips if x.status == st)  # noqa: E731
         n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
         n_moments = sum(1 for m in self.moments() if m.status != "dropped")
@@ -251,7 +254,8 @@ class LiveView:
                          moments=n_moments,
                          clips_ready=count("ready"), clips_review=count("review"),
                          clips_approved=count("approved"),
-                         median_render_s=renders[len(renders) // 2] if renders else None)
+                         median_render_s=renders[len(renders) // 2] if renders else None,
+                         median_clip_latency_s=lats[len(lats) // 2] if lats else None)
 
     def playlist(self, source_id: str, from_start: bool = False) -> str | None:
         row = self.ev.source_row(source_id)
@@ -309,6 +313,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         "clock": lambda: view.clock().model_dump(mode="json"),
         "processes": lambda: [p.model_dump(mode="json") for p in view.processes()],
         "moments": lambda: [m.model_dump(mode="json") for m in view.moments()],
+        "edits": lambda: [e.model_dump(mode="json") for e in view.edits()],
         "cost": lambda: view.cost().model_dump(mode="json"),
     }
 
@@ -352,6 +357,10 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         except (ClipError, ValueError, TypeError) as exc:
             return error_response(422, "invalid_request", str(exc))
         clip_id = store.next_clip_id(view.ev.conn)
+        held = store.claim_render(view.ev.conn, clip_id, os.getpid())  # the slot, before the spawn
+        if held is not None:  # the render process took it in between (A8)
+            return error_response(409, "render_busy", f"Se randează deja {held['clip_id']}; "
+                                  "încercați după ce apare în coadă.", clip_id=held["clip_id"])
         env = {**os.environ, "GREFIER_DATA": str(view.root)}
         log = open(view.root / "render.log", "ab")
         # the worker cuts with the offset this request was checked against, even if
@@ -482,6 +491,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "procs": {p.name: p.model_dump_json() for p in st.processes},
                     "moments": view.moments_seq(),
                     "moment_ids": {m.id for m in st.moments},
+                    "edits": view.edits_seq(),
                     "cost": st.cost.model_dump_json(),
                 }
             return st, cur
@@ -519,6 +529,9 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                                 else "moment.updated", m.model_dump(mode="json")))
                     cur["moment_ids"].add(m.id)
                 cur["moments"] = view.moments_seq()
+                for e in view.edits(after_seq=cur["edits"]):
+                    out.append(("edit.created", e.model_dump(mode="json")))
+                cur["edits"] = view.edits_seq()
                 cost = view.cost()
                 if cost.model_dump_json() != cur["cost"]:
                     cur["cost"] = cost.model_dump_json()

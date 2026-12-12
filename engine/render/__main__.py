@@ -1,8 +1,11 @@
-"""Render process: `python -m engine.render <check|clip> ...`.
+"""Render process: `python -m engine.render <check|clip|watch|edit> ...`.
 
   check                                     ffmpeg-full, libass, hardware encoder
   clip [--source ID] [--start T --end T]    a clip on demand (default: the last
        [--length 20] [--id clip-0001]       20 s in the archive of the first source)
+  watch                                     the render process (A8): every edit
+                                            without a clip, one at a time, to the queue
+  edit EDIT_ID                              one edit rendered by hand
 The data directory is GREFIER_DATA (default data/evening). The server starts
 `clip` as a separate process; SIGTERM stops it and leaves nothing behind.
 """
@@ -30,6 +33,29 @@ def pick_source(ev: Evening, source_id: str | None):
     raise ClipError("Nicio sursă cu imagine nu e în captură.")
 
 
+def render_one_edit(ev: Evening, edit_id: str) -> int:
+    """Render one edit by hand (it may already have a clip: this makes another)."""
+    import json
+
+    from engine.core import contract as c
+    from engine.render.edit import render_edit
+    from engine.render.live import Renderer
+    row = ev.conn.execute("SELECT e.data AS e, m.data AS m FROM edits e JOIN moments m "
+                          "ON m.id = e.moment_id WHERE e.id=?", (edit_id,)).fetchone()
+    if row is None:
+        print(f"Montajul {edit_id} nu există.", file=sys.stderr)
+        return 2
+    ed, m = c.Edit.model_validate_json(row["e"]), json.loads(row["m"])
+    prof = Renderer(ev).profiles.get(ed.profile_id)
+    try:
+        clip = render_edit(ev.conn, ev.root, ed, m, ev.sources(), prof)
+    except ClipError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(clip.model_dump_json())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m engine.render")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -42,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--id")
     cl.add_argument("--offset", type=float,
                     help="the source's offset_s the request was checked against")
+    sub.add_parser("watch")
+    ed = sub.add_parser("edit")
+    ed.add_argument("edit_id")
     args = ap.parse_args(argv)
     try:
         ffmpeg = check_render_tools()
@@ -52,7 +81,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ffmpeg pentru randare: {ffmpeg} (subtitles, h264_videotoolbox)")
         return 0
 
+    if args.cmd == "watch":
+        from engine.render.live import main_watch
+        main_watch()
+        return 0
     ev = Evening()
+    if args.cmd == "edit":
+        return render_one_edit(ev, args.edit_id)
     try:
         src = pick_source(ev, args.source)
         if args.offset is not None:  # one offset from the check to the cut

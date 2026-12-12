@@ -30,7 +30,9 @@
           }
         ],
         "visibility": 0.7,
-        "reason": "deschidere largă înaintea drop-ului"
+        "reason": "deschidere largă înaintea drop-ului",
+        "picture_start_t": null,
+        "offset_s": 0.0
       },
       {
         "start_t": 81.75,
@@ -54,7 +56,9 @@
           }
         ],
         "visibility": 0.9,
-        "reason": "solistul ridică mâna"
+        "reason": "solistul ridică mâna",
+        "picture_start_t": null,
+        "offset_s": 1.37
       },
       {
         "start_t": 85.5,
@@ -78,7 +82,9 @@
           }
         ],
         "visibility": 0.7,
-        "reason": "publicul începe să sară"
+        "reason": "publicul începe să sară",
+        "picture_start_t": null,
+        "offset_s": 0.0
       },
       {
         "start_t": 87.375,
@@ -102,7 +108,9 @@
           }
         ],
         "visibility": 0.9,
-        "reason": "ultimele bătăi înainte de drop"
+        "reason": "ultimele bătăi înainte de drop",
+        "picture_start_t": null,
+        "offset_s": 1.37
       },
       {
         "start_t": 89.25,
@@ -126,7 +134,9 @@
           }
         ],
         "visibility": 0.7,
-        "reason": "drop-ul, cadru larg cu confetti"
+        "reason": "drop-ul, cadru larg cu confetti",
+        "picture_start_t": null,
+        "offset_s": 0.0
       },
       {
         "start_t": 93.0,
@@ -150,7 +160,9 @@
           }
         ],
         "visibility": 0.9,
-        "reason": "solistul pe marginea scenei"
+        "reason": "solistul pe marginea scenei",
+        "picture_start_t": null,
+        "offset_s": 1.37
       },
       {
         "start_t": 96.75,
@@ -174,7 +186,9 @@
           }
         ],
         "visibility": 0.7,
-        "reason": "publicul strigă refrenul"
+        "reason": "publicul strigă refrenul",
+        "picture_start_t": null,
+        "offset_s": 0.0
       },
       {
         "start_t": 100.5,
@@ -198,7 +212,9 @@
           }
         ],
         "visibility": 0.9,
-        "reason": "încheiere pe solist"
+        "reason": "încheiere pe solist",
+        "picture_start_t": null,
+        "offset_s": 1.37
       }
     ]
   }

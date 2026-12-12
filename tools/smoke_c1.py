@@ -31,6 +31,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# never a paid call from the short test or a measurement, whatever the shell
+# carries (review A6, no. 1): recorded answers, for this process and its children
+from engine.moments.editor import force_offline  # noqa: E402
+
+force_offline()
 PRESET = ROOT / "presets" / "smoke-c1.json"
 DATA = ROOT / "data" / "smoke-c1"
 TOLERANCE_S = 0.040  # plan 6.5: sync error at most 40 ms
@@ -231,7 +237,7 @@ def main() -> int:
     preset_file = DATA.parent / "smoke-c1.preset.json"
     preset_file.write_text(json.dumps(preset, ensure_ascii=False))
     env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
-           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1"}
+           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1", "GREFIER_RENDER": "1"}
     py = str(ROOT / ".venv" / "bin" / "python")
     stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
                           capture_output=True, timeout=30)  # a leftover evening, if any
@@ -298,7 +304,7 @@ def main() -> int:
         t_evening = time.monotonic() - t_cap
         wait("ultimul calcul al sincronizării", lambda: [
             p for p in get(port, "/api/processes") if p["name"] == "analysis"
-            and p["state"] != "running"], 30)
+            and p["state"] != "running"], 60)  # A8: with the render beside it, the analysis ends later
         sources = {s["id"]: s for s in get(port, "/api/sources")}
         for sid, expect in (("extras-a", ex["start_s"]), ("extras-b", ex["start_s"] + ex["shift_s"])):
             s = sources[sid]
@@ -319,15 +325,51 @@ def main() -> int:
                                              if p["name"] == "brain" and p["state"] != "running"], 30)
         c2_lines, c2_bad = check_c2(port, truth, hall, None, presses)
         assert not c2_bad, "\n".join(c2_lines + c2_bad)
-        ready = [m for m in get(port, "/api/moments") if m["status"] == "ready"]
+        ready = [m for m in get(port, "/api/moments") if m["status"] in ("ready", "edited")]
         moments_line = (f"faze: {len(ready)} gata ({', '.join(m['origin'] + ' ' + m['kind'] for m in ready)}); "
                         f"„Asta!” → fază în {presses[0]['real_s']} s"
                         + (f"; sala construită {hall[0]:g}–{hall[1]:g} s" if hall else ""))
+        # A7: every ready moment gets its edit, valid against the contract
+        from engine.core import contract as cc
+        wait("montajul fazelor", lambda: len(get(port, "/api/edits")) >= len(ready), 20)
+        edits = [cc.Edit.model_validate(e) for e in get(port, "/api/edits")]
+        by_moment = {e.moment_id: e for e in edits}
+        for m in ready:
+            assert m["id"] in by_moment, (m["id"], [e.moment_id for e in edits])
+        moments_line += "; montaje: " + ", ".join(
+            f"{e.moment_id} {len(e.cuts)} cadre {e.clip_end_t - e.clip_start_t:.1f} s" for e in edits)
+        # C3 (A8): every edit becomes a clip in the queue by itself; the moment from the
+        # hall (no press) above all: 1080 x 1920, with sound, 10-35 s, the sum of its cuts
+        from engine.render.edit import frame_bounds
+        wait("clipurile montajelor în coadă", lambda: len(
+            [x for x in get(port, "/api/clips") if x.get("edit_id")]) >= len(edits), 60)
+        auto = {x["edit_id"]: x for x in get(port, "/api/clips") if x.get("edit_id")}
+        origin = {m["id"]: m["origin"] for m in ready}
+        no_press = [e for e in edits if origin.get(e.moment_id) != "marker"]
+        if hall:
+            assert no_press, "C3: nicio fază fără apăsare (sala construită)"
+        c3 = []
+        for e in edits:
+            x = auto[e.id]
+            folder = DATA / "clips" / x["id"]
+            assert x["files"]["clean"] and (folder / "clean.mp4").is_file(), x
+            assert 10.0 - 1 / 30 <= x["duration_s"] <= 35.0 + 1 / 30, x["duration_s"]
+            assert abs(x["duration_s"] - frame_bounds(e)[-1] / 30) <= 1 / 30, (x["duration_s"], e.id)
+            problems = verify.check_clip(folder / "final.mp4", x["duration_s"], 1080, 1920, 30,
+                                         check_sound_gaps=True)
+            assert not problems, (x["id"], problems)
+            lat = x["timings_s"].get("latency")
+            assert lat is not None and lat <= 90.0, (x["id"], lat)
+            c3.append(f"{x['id']} ({origin.get(e.moment_id)}, {x['status']}) {x['duration_s']:g} s, "
+                      f"{len(e.cuts)} cadre, randat în {x['timings_s']['total']:g} s, "
+                      f"latența {lat:g} s")
+        moments_line += "; C3 clipuri automate: " + ", ".join(c3)
         time.sleep(0.6)
         kinds = [e["type"] for e in events]
         assert "shot.added" in kinds and "signals.appended" in kinds, set(kinds)
         assert "beats.updated" in kinds, set(kinds)
         assert "moment.created" in kinds, set(kinds)
+        assert "edit.created" in kinds, set(kinds)
         assert kinds and kinds[0] == "hello", kinds[:3]
         assert "segment.added" in kinds and "clip.created" in kinds, set(kinds)
         moved = [e for e in events if e["type"] == "source.updated"

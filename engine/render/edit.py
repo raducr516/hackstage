@@ -1,0 +1,238 @@
+"""An edit rendered into a clip in one ffmpeg run (card A8, steps 1-3).
+
+Every cut is its own input (the archive segments that cover it, joined with
+the `concat:` protocol), cut on absolute source timestamps like a clip on
+demand (A2), cropped 9:16 with its crop key, scaled to 1080 x 1920; the cuts
+are joined with the `concat` filter in the same command, no intermediate file.
+The sound comes from the edit's sound source over the whole clip, with 80 ms
+fades in and out. Two files come out of the same run: `clean.mp4` (no text;
+a change of style later burns text on it, A10) and `final.mp4` (with the text
+layer).
+
+Frame counts (backlog A2, no. 5): the cut boundaries are rounded to output
+frames cumulatively, relative to the clip start: boundary j falls on frame
+k_j = round((b_j - clip_start) * 30) and cut i gets k_{i+1} - k_i frames, so
+rounding never piles up and the last cut ends on the sound. Output frame k of
+cut i shows the cut's picture at show time clip_start + k/30, moved by
+(picture_start_t - start_t) for a borrowed cut, in source time minus the
+cut's `offset_s` (the offset when the edit was made).
+"""
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import signal
+import sqlite3
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from engine.core import contract as c
+from engine.queue import store
+from engine.render import verify
+from engine.render.clip import (AUDIO_BITRATE, AUDIO_RATE, OUT_FPS, OUT_H, OUT_W, VIDEO_BITRATE,
+                                ClipError, Span, _Interrupted, _now_iso, _on_term, archive_span,
+                                overlay_ass, poster_command)
+from engine.render.tools import check_render_tools
+
+FADE_S = 0.08
+RIGHTS_ORDER = ["own", "written_consent", "organizer_preview"]  # least to most strict
+
+
+def frame_bounds(edit: c.Edit) -> list[int]:
+    """Cumulative cut boundaries in output frames from the clip start (k_0 = 0)."""
+    t0 = edit.clip_start_t
+    ks = [0]
+    for x in edit.cuts:
+        k = int(math.floor((x.end_t - t0) * OUT_FPS + 0.5))
+        ks.append(max(k, ks[-1] + 1))  # every cut keeps at least one frame
+    return ks
+
+
+@dataclass
+class CutPlan:
+    source: c.Source
+    span: Span          # the archive files and the source interval of this cut
+    frames: int
+    first_frame: int    # k_i
+    crop: tuple[int, int, int, int] | None  # w, h, x, y in source pixels
+
+
+def crop_box(key: c.CropKey | None, width: int | None, height: int | None
+             ) -> tuple[int, int, int, int] | None:
+    """The 9:16 crop of one key, in even source pixels, inside the picture."""
+    if not width or not height:
+        return None
+    w = 2 * int(round((key.w if key else 0.316) * width / 2))
+    h = 2 * int(round(w * 16 / 9 / 2))
+    if h > height or height - h <= 4:  # full height: the A2 crop (9/16 of the height)
+        h = height
+        w = 2 * int(height * 9 / 16 / 2)
+    w = min(w, width - width % 2)
+    cx, cy = (key.cx, key.cy) if key else (0.5, 0.5)
+    x = int(round(min(max(cx * width - w / 2, 0), width - w)))
+    y = int(round(min(max(cy * height - h / 2, 0), height - h)))
+    return w, h, x, y
+
+
+def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
+              sources: dict[str, c.Source]) -> tuple[list[CutPlan], Span, list[int]]:
+    ks = frame_bounds(edit)
+    t0 = edit.clip_start_t
+    cuts = []
+    for i, x in enumerate(edit.cuts):
+        src = sources.get(x.source_id)
+        if src is None:
+            raise ClipError(f"Sursa „{x.source_id}” a cadrului {i + 1} nu mai e în seară.")
+        if x.offset_s is not None:
+            src = src.model_copy(update={"offset_s": x.offset_s})
+        n = ks[i + 1] - ks[i]
+        show = t0 + ks[i] / OUT_FPS  # the show time output frame k_i stands for
+        pic = (x.picture_start_t if x.picture_start_t is not None else x.start_t) + (show - x.start_t)
+        span = archive_span(conn, root, src, pic, pic + n / OUT_FPS)
+        cuts.append(CutPlan(src, span, n, ks[i], crop_box(x.crop[0] if x.crop else None,
+                                                          src.width, src.height)))
+    audio = sources.get(edit.audio_source_id)
+    if audio is None:
+        raise ClipError(f"Sursa de sunet „{edit.audio_source_id}” nu e în seară.")
+    sound = archive_span(conn, root, audio, t0, t0 + ks[-1] / OUT_FPS)
+    return cuts, sound, ks
+
+
+def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
+                       ass_name: str = "overlay.ass") -> list[str]:
+    """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 and final.mp4."""
+    d = total_frames / OUT_FPS
+    inputs, parts = [], []
+    for i, cp in enumerate(cuts):
+        s, e = cp.span.src_start, cp.span.src_end
+        crop = (f"crop={cp.crop[0]}:{cp.crop[1]}:{cp.crop[2]}:{cp.crop[3]}" if cp.crop
+                else "crop=trunc(ih*9/16/2)*2:ih")
+        parts.append(
+            f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
+            f"fps={OUT_FPS}:start_time=0,trim=end_frame={cp.frames},{crop},"
+            f"scale={OUT_W}:{OUT_H}:flags=bicubic,setsar=1,format=yuv420p[v{i}]")
+        inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
+    a = len(cuts)
+    inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in sound.files)]
+    joined = "".join(f"[v{i}]" for i in range(len(cuts)))
+    parts.append(f"{joined}concat=n={len(cuts)}:v=1:a=0,split=2[vclean][vtext]")
+    parts.append(f"[vtext]subtitles=f={ass_name},format=yuv420p[vfinal]")
+    sa, sb = sound.src_start, sound.src_end
+    parts.append(
+        f"[{a}:a:0]atrim=start={sa:.6f}:end={sb:.6f},asetpts=PTS-{sa:.6f}/TB,"
+        f"aresample={AUDIO_RATE}:async=1:first_pts=0,apad,atrim=end={d:.6f},"
+        f"afade=t=in:st=0:d={FADE_S},afade=t=out:st={max(d - FADE_S, 0):.6f}:d={FADE_S},"
+        f"asplit=2[aclean][afinal]")
+    enc = ["-c:v", "h264_videotoolbox", "-b:v", VIDEO_BITRATE, "-maxrate", "10M", "-bufsize", "16M",
+           "-profile:v", "high", "-g", str(OUT_FPS * 2), "-r", str(OUT_FPS), "-c:a", "aac",
+           "-b:a", AUDIO_BITRATE, "-ac", "2", "-frames:v", str(total_frames), "-t", f"{d:.6f}",
+           "-movflags", "+faststart"]
+    return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-copyts", *inputs,
+            "-filter_complex", ";".join(parts),
+            "-map", "[vclean]", "-map", "[aclean]", *enc, "clean.mp4",
+            "-map", "[vfinal]", "-map", "[afinal]", *enc, "final.mp4"]
+
+
+def strictest(rights: list[str]) -> str:
+    return max(rights, key=lambda r: RIGHTS_ORDER.index(r) if r in RIGHTS_ORDER else len(RIGHTS_ORDER))
+
+
+def grade(moment: dict, profile: c.Profile) -> c.ClipStatus:
+    """Plan 6.5: score >= 70 and confidence >= 0.6 -> "gata", else "de văzut"."""
+    r = profile.rules
+    ok = (moment.get("score_total", 0) >= r.ready_min_score
+          and moment.get("confidence", 0) >= r.ready_min_confidence)
+    return c.ClipStatus.ready if ok else c.ClipStatus.review
+
+
+def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict,
+                sources: list[c.Source], profile: c.Profile, now_t=None,
+                clip_id: str | None = None) -> c.Clip:
+    """Render, check both files, rename into place, then add to the queue with the
+    grade of its moment. Anything that fails or is interrupted removes the
+    temporary folder and leaves the queue untouched (as A2)."""
+    ffmpeg = check_render_tools()
+    root = Path(root)
+    store.sweep_temp(root)
+    t0 = time.monotonic()
+    by_id = {s.id: s for s in sources}
+    cuts, sound, ks = plan_cuts(conn, root, edit, by_id)
+    frames = ks[-1]
+    duration = frames / OUT_FPS
+    clip_id = clip_id or store.next_clip_id(conn)
+    base = store.clips_dir(root)
+    tmp, final_dir = base / f"{store.TMP_PREFIX}{clip_id}", base / clip_id
+    if final_dir.exists():
+        raise ClipError(f"Clipul {clip_id} există deja.")
+    tmp.mkdir(parents=True, exist_ok=True)
+    store.write_pid(tmp / "worker.pid", os.getpid())
+    used = {cp.source.id for cp in cuts} | {edit.audio_source_id}
+    rights = strictest([getattr(by_id[s].rights, "value", by_id[s].rights) for s in used])
+    old = {}
+    proc, renamed = None, False
+    try:
+        try:
+            old = {signal.SIGTERM: signal.signal(signal.SIGTERM, _on_term)}
+        except ValueError:  # not in the main thread
+            old = {}
+        (tmp / "overlay.ass").write_text(overlay_ass(duration, rights), encoding="utf-8")
+        cmd = build_edit_command(ffmpeg, cuts, sound, frames)
+        (tmp / "command.txt").write_text(" ".join(cmd) + "\n")
+        proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE)
+        store.write_pid(tmp / "ffmpeg.pid", proc.pid)
+        _, err = proc.communicate()
+        if proc.returncode != 0:
+            raise ClipError(f"ffmpeg a ieșit cu codul {proc.returncode}: "
+                            f"{err.decode(errors='replace').strip()[-400:]}")
+        t_cut = time.monotonic() - t0
+        problems = verify.check_clip(tmp / "final.mp4", duration, OUT_W, OUT_H, OUT_FPS,
+                                     check_sound_gaps=True)
+        problems += [f"clean: {p}" for p in verify.check_clip(tmp / "clean.mp4", duration, OUT_W,
+                                                               OUT_H, OUT_FPS,
+                                                               check_first_second=False)]
+        if problems:
+            raise ClipError("Clipul nu a trecut verificarea: " + "; ".join(problems) + ".")
+        t_verify = time.monotonic() - t0 - t_cut
+        at = min(max(moment.get("peak_t", edit.clip_start_t) - edit.clip_start_t, 0.0), duration - 0.1)
+        subprocess.run(poster_command(ffmpeg, tmp / "final.mp4", at, tmp / "poster.jpg"),
+                       check=True, capture_output=True, timeout=30)
+        for junk in ("worker.pid", "ffmpeg.pid", "command.txt", "overlay.ass"):
+            (tmp / junk).unlink(missing_ok=True)
+        os.replace(tmp, final_dir)
+        renamed = True
+        total = time.monotonic() - t0
+        timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2)}
+        if now_t is not None:  # card A8, step 5: from the moment's end to the queue (show clock)
+            timings["latency"] = round(now_t() - moment["end_t"], 2)
+        clip = c.Clip(
+            id=clip_id, moment_id=edit.moment_id, edit_id=edit.id,
+            start_t=edit.clip_start_t, end_t=edit.clip_end_t,
+            profile_id=edit.profile_id, style_id="plain",
+            files=c.ClipFiles(clean=f"/media/clips/{clip_id}/clean.mp4",
+                              final=f"/media/clips/{clip_id}/final.mp4",
+                              poster=f"/media/clips/{clip_id}/poster.jpg"),
+            status=grade(moment, profile), rights=rights,
+            texts=c.ClipTexts(top_text=moment.get("top_text", ""),
+                              post_text=moment.get("post_text") or "Montat automat cu AI."),
+            duration_s=round(duration, 3), timings_s=timings, created_at=_now_iso())
+        store.add_clip(conn, clip)
+        return clip
+    except BaseException:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
+        if renamed and store.get_clip(conn, clip_id) is None:
+            shutil.rmtree(final_dir, ignore_errors=True)
+        raise
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
+
+__all__ = ["render_edit", "frame_bounds", "build_edit_command", "plan_cuts", "crop_box", "grade",
+           "_Interrupted"]

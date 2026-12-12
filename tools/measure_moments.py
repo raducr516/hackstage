@@ -25,6 +25,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# never a paid call from the short test or a measurement, whatever the shell
+# carries (review A6, no. 1): recorded answers, for this process and its children
+from engine.moments.editor import force_offline  # noqa: E402
+
+force_offline()
 DATA = ROOT / "data" / "measure-moments"
 MARKER_LIMIT_S = 10.0
 
@@ -98,8 +104,8 @@ def check_c2(port: int, truth: dict | None, hall: tuple[float, float] | None,
             lines.append(f"fereastra notată {a:g}–{b:g} s: {len(hit)} faze")
             if not hit:
                 bad.append(f"nicio fază în fereastra notată {a:g}–{b:g} s")
-    if hall:
-        ready = [m for m in own if m["status"] == "ready"]
+    if hall:  # `edited` is a ready moment the edit (A7) has already taken
+        ready = [m for m in own if m["status"] in ("ready", "edited")]
         in_hall = [m for m in ready if m["start_t"] < hall[1] + 6 and m["end_t"] > hall[0]]
         lines.append(f"sala construită {hall[0]:g}–{hall[1]:g} s: {len(ready)} faze gata în toată "
                      f"seara, {len(in_hall)} pe sală")
@@ -139,6 +145,7 @@ def main(argv=None) -> int:
     ap.add_argument("--strobe")
     ap.add_argument("--marker", type=float, action="append", default=[])
     ap.add_argument("--speed", type=float, default=4)
+    ap.add_argument("--profile", choices=("label", "ugc"))
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     span = lambda x: tuple(float(v) for v in x.split(":")) if x else None  # noqa: E731
@@ -158,6 +165,8 @@ def main(argv=None) -> int:
                    "start_position_s": 0, "sync_reference": True}]}
     if constructed:
         preset["constructed"] = constructed
+    if a.profile:
+        preset["profile"] = a.profile
     DATA.parent.mkdir(parents=True, exist_ok=True)
     pf = DATA.parent / "measure-moments.preset.json"
     pf.write_text(json.dumps(preset, ensure_ascii=False))

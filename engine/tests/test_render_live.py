@@ -45,13 +45,26 @@ def ramp_source() -> Path:
         "-shortest", "-movflags", "+faststart"])
 
 
+def tinted_ramp() -> Path:
+    """Like ramp_source, with a colour (cb 90, cr 170): every frame tells its source."""
+    return ms._make("ramp-tint-23976-40s.mp4", [
+        "-f", "lavfi", "-i",
+        "color=c=black:s=320x180:r=24000/1001:d=40,geq=lum='16+4*mod(N,50)':cb=90:cr=170,"
+        "scale=1280:720",
+        *ms.tone(40), *ms.H264[:-4], "-g", "48", "-pix_fmt", "yuv420p", *ms.AAC,
+        "-shortest", "-movflags", "+faststart"])
+
+
 @pytest.fixture(scope="module")
 def evening(tmp_path_factory):
     root = tmp_path_factory.mktemp("render") / "ev"
     preset = root.parent / "preset.json"
     preset.write_text(json.dumps({"name": "rampă", "sources": [
         {"id": "ramp", "name": "Rampă", "uri": str(ramp_source()), "angle": "wide",
-         "rights": "organizer_preview", "start_position_s": 5}]}))
+         "rights": "organizer_preview", "start_position_s": 5},
+        # A8: a second source, tinted, for the edit of two sources (test_render_edit)
+        {"id": "tint", "name": "Rampă colorată", "uri": str(tinted_ramp()), "angle": "closeup",
+         "rights": "organizer_preview", "start_position_s": 10}]}))
     ev = Evening(root)
     # the small copy is not under test here; the hardware encoder makes it 5x faster
     old = os.environ.get("GREFIER_PROXY_ENCODER")
@@ -268,3 +281,113 @@ def test_server_clip_on_demand_plays_in_chrome(evening):
     finally:
         srv.terminate()
         srv.wait(timeout=10)
+
+# ---------------------------------------------------------------- A8: an edit of two sources
+# (in this module, on the same captured evening, so ./smoke captures once)
+
+from engine.core import contract as c  # noqa: E402
+from engine.render import edit as re_  # noqa: E402
+from engine.tests.test_render_edit import cut  # noqa: E402
+
+FPS = 30
+CHROMA = {"gray": (128, 128), "tint": (90, 170)}
+
+
+def center_yuv(path: Path) -> np.ndarray:
+    from engine.capture.media import ffmpeg_bin
+    raw = subprocess.run(
+        [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vf",
+         "crop=64:64:(iw-64)/2:(ih-64)/2,scale=1:1:flags=area,format=yuv444p",
+         "-f", "rawvideo", "-"], capture_output=True, check=True, timeout=60).stdout
+    return np.frombuffer(raw, dtype=np.uint8).astype(float).reshape(-1, 3)
+
+
+@pytest.mark.slow
+def test_an_edit_of_two_sources_is_exact_to_the_frame_and_fast(evening):
+    """Card A8 "Gata când": the clip lasts the sum of its cuts (one frame), every
+    cut starts on the frame of its boundary (one frame) and shows the right source
+    at the right time (one output frame), a borrowed cut too; 20 s render in
+    at most 20 s; both files pass the check, the sound has no holes."""
+    from engine.core.fixtures import load_profiles
+    from engine.render import verify
+    ev = evening
+    srcs = {s.id: s for s in ev.sources()}
+    b = [8.0, 11.37, 15.012, 18.5, 23.7, 28.0]
+    who = ["ramp", "tint", "ramp", "tint", "ramp"]
+    cuts = [cut(s, x, y, offset_s=srcs[s].offset_s) for s, x, y in zip(who, b, b[1:])]
+    cuts[2] = cuts[2].model_copy(update={"borrowed": True, "picture_start_t": 2.3})
+    ed = c.Edit(id="edit-0001", moment_id="moment-0001", profile_id="label", clip_start_t=b[0],
+                clip_end_t=b[-1], audio_source_id="ramp", cuts=cuts)
+    moment = {"peak_t": 16.0, "end_t": 27.0, "score_total": 80.0, "confidence": 0.9,
+              "top_text": "Sus", "post_text": "Montat automat cu AI."}
+    label = {p.id: p for p in load_profiles()}["label"]
+    clip = re_.render_edit(ev.conn, ev.root, ed, moment, ev.sources(), label, now_t=lambda: 40.0)
+    folder = ev.root / "clips" / clip.id
+    assert clip.status == "ready" and clip.edit_id == ed.id and clip.files.clean
+    assert (folder / "clean.mp4").is_file() and (folder / "poster.jpg").is_file()
+    assert clip.timings_s["latency"] == 13.0
+    final = folder / "final.mp4"
+    assert verify.check_clip(final, 20.0, 1080, 1920, 30, check_sound_gaps=True) == []
+    yuv = center_yuv(final)
+    ks = re_.frame_bounds(ed)
+    assert len(yuv) == ks[-1] == 600  # the sum of the cuts, exactly
+    t0 = {s: first_video_pts(Path(srcs[s].uri)) for s in srcs}
+    errors, switches = [], []
+    for k, (y, u, v) in enumerate(yuv):
+        i = int(np.searchsorted(ks, k, side="right") - 1)
+        x = cuts[i]
+        show = b[0] + ks[i] / FPS
+        pic = (x.picture_start_t if x.picture_start_t is not None else x.start_t) + (show - x.start_t)
+        want = pic + (k - ks[i]) / FPS - x.offset_s
+        tint = min(CHROMA, key=lambda n: abs(CHROMA[n][0] - u) + abs(CHROMA[n][1] - v))
+        assert tint == ("gray" if x.source_id == "ramp" else "tint"), (k, i, u, v)
+        n_near = round((want - t0[x.source_id]) * SRC_FPS)
+        cands = [n for n in range(n_near - 3, n_near + 4) if abs(16 + 4 * (n % 50) - y) <= 2]
+        assert cands, f"frame {k}: luma {y} matches no frame near {n_near}"
+        n = min(cands, key=lambda n: abs(n - n_near))
+        errors.append(abs(t0[x.source_id] + n / SRC_FPS - want))
+        if k and i != int(np.searchsorted(ks, k - 1, side="right") - 1):
+            switches.append(k)
+    assert switches == ks[1:-1]
+    worst_cut = max(abs(k / FPS - (t - b[0])) for k, t in zip(ks, b))
+    print(f"\nA8: 20 s randat în {clip.timings_s['total']:.2f} s (tăiere+encodare două fișiere "
+          f"{clip.timings_s['cut']:.2f} s); tăieturi la cel mult {worst_cut * 1000:.1f} ms de montaj; "
+          f"eroare maximă cadru {max(errors) * 1000:.1f} ms")
+    assert worst_cut <= 1 / FPS and max(errors) <= 1 / FPS + 1e-6
+    assert clip.timings_s["total"] <= 20.0
+
+
+@pytest.mark.slow
+def test_the_render_process_takes_an_edit_to_the_queue_and_waits_for_the_slot(evening):
+    """Card A8, step 4: the render process renders an edited moment's edit, after
+    a clip on demand frees the single slot."""
+    from engine.core import db
+    from engine.queue import store
+    from engine.render.live import Renderer
+    ev = evening
+    srcs = {s.id: s for s in ev.sources()}
+    ed = c.Edit(id="edit-0009", moment_id="moment-0009", profile_id="label", clip_start_t=2.0,
+                clip_end_t=14.0, audio_source_id="ramp",
+                cuts=[cut("ramp", 2.0, 7.0, offset_s=srcs["ramp"].offset_s),
+                      cut("tint", 7.0, 14.0, offset_s=srcs["tint"].offset_s)])
+    m = {"id": "moment-0009", "status": "edited", "score_total": 55.0, "confidence": 0.9,
+         "start_t": 2.0, "peak_t": 6.0, "end_t": 12.0, "top_text": "", "post_text": "Montat automat cu AI."}
+    with db.write(ev.conn):
+        ev.conn.execute("INSERT INTO moments(id, created_seq, updated_seq, data) VALUES (?,?,?,?)",
+                        (m["id"], 99, 99, json.dumps(m)))
+        ev.conn.execute("INSERT INTO edits(id, moment_id, created_seq, data) VALUES (?,?,?,?)",
+                        (ed.id, m["id"], 99, ed.model_dump_json()))
+    r = Renderer(ev)
+    busy = subprocess.Popen(["sleep", "30"])  # a clip on demand holds the slot
+    try:
+        assert store.claim_render(ev.conn, "clip-9999", busy.pid) is None
+        assert r.step() is None and not [x for x in store.list_clips(ev.conn) if x.edit_id == ed.id]
+    finally:
+        busy.kill()
+        busy.wait()
+    t = time.monotonic()
+    clip = r.step()
+    assert clip is not None and clip.edit_id == ed.id and clip.status == "review"
+    assert time.monotonic() - t < 20 and r.step() is None  # nothing else to do
+    lines = [json.loads(x[0])["text"] for x in ev.conn.execute("SELECT data FROM journal")]
+    assert any(x.startswith("Clipul fazei moment-0009 e în coadă (de văzut)") for x in lines), lines
