@@ -196,6 +196,12 @@ class Brain:
         self.edited: set[str] | None = None  # moments that already have an edit (A7)
         self.edit_failures: dict[str, tuple[int, float]] = {}  # id -> (tries, show time)
         self.noted: set[tuple[str, bool]] = set()  # review A8U, no. 1: score notes already logged
+        from engine.edit import data as edit_data
+        if edit_data.people_enabled():  # A9: the people models ready before the first edit
+            import threading
+
+            from engine.signals import people
+            threading.Thread(target=people.warm, name="people-warm", daemon=True).start()
 
     # -------------------------------------------------------- journal and rows
     def _system(self, text: str) -> None:
@@ -483,10 +489,67 @@ class Brain:
         return best
 
     # -------------------------------------------------------- loop
+    # -------------------------------------------------------- people, continuous (A9)
+    PEOPLE_BUDGET_S = 0.2   # real seconds of detection per pass of the brain
+    PEOPLE_COUNT_HOLD = 2   # frames (1 per second) a new count must hold before the journal says it
+
+    def people_tick(self) -> None:
+        """Card A9, step 7 and plan 6.5: the people of every camera at 1 frame per
+        second, continuously, while the brain has nothing else to do (at most
+        PEOPLE_BUDGET_S per pass; at x4 with several cameras it falls behind and the
+        edit detects the rest). The frames are kept, so an edit finds its plan's
+        people already there. The journal says how many people a camera shows when
+        that changes and holds for two seconds."""
+        from engine.edit import data as edit_data
+        if not edit_data.people_enabled():
+            return
+        from engine.signals import people
+        conn = self.ev.conn
+        if not hasattr(self, "people_done"):
+            self.people_done: dict[str, float] = {}
+            self.people_count: dict[str, tuple[int, int, int]] = {}  # id -> (said, seen, held)
+        t0 = time.monotonic()
+        for src in self.ev.sources():
+            if time.monotonic() - t0 > self.PEOPLE_BUDGET_S:
+                return
+            row = conn.execute("SELECT MIN(source_start), MAX(source_end) FROM segments WHERE "
+                               "source_id=? AND track='proxy'", (src.id,)).fetchone()
+            if row is None or row[1] is None:
+                continue
+            done = self.people_done.get(src.id, float(row[0]) - 1.0)
+            upto = min(float(row[1]) - 0.5, done + 4.0)  # a few seconds per pass
+            if upto <= done + 0.5:
+                continue
+            try:
+                got = people.people(conn, self.ev.root, src, done + 0.5, upto, offset_s=0.0, step=1.0)
+            except Exception as exc:  # noqa: BLE001  the edit detects what is missing
+                self.people_done[src.id] = upto
+                self._system(f"Oamenii din imagine („{src.name}”) nu s-au putut detecta: {exc}.")
+                continue
+            self.people_done[src.id] = upto
+            for st in sorted(got):
+                n = sum(1 for b in got[st] if b[3] - b[1] >= 0.12)
+                said, seen, held = self.people_count.get(src.id, (-1, -1, 0))
+                held = held + 1 if n == seen else 1
+                if n != said and held >= self.PEOPLE_COUNT_HOLD:
+                    word = "nimeni" if n == 0 else ("un om" if n == 1 else f"{n} oameni")
+                    text = (f"„{src.name}”: {word} în imagine" if said < 0 else
+                            f"„{src.name}”: {word} în imagine (înainte {said})")
+                    with db.write(conn):
+                        journal_store.append(conn, "scene", text, t=st + src.offset_s,
+                                             source_id=src.id, source_t=st,
+                                             values={"people": float(n)})
+                    said = n
+                self.people_count[src.id] = (said, n, held)
+
     def run(self, interval_s: float = 0.5) -> None:
         idle_since = None
         while True:
             self.step()
+            try:
+                self.people_tick()
+            except Exception:  # noqa: BLE001  never stops the brain
+                pass
             if db.get_meta(self.ev.conn, "started_epoch") is None:
                 return
             snap = self.snap

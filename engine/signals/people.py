@@ -178,6 +178,17 @@ def with_faces(frame: np.ndarray, boxes: list[list[float]]) -> list[list[float]]
     return out
 
 
+def warm() -> None:
+    """Load both models and run them once on a black frame (the GPU compiles its
+    kernels on the first call), so the first edit of an evening does not pay it."""
+    try:
+        frame = np.zeros((FRAME_H, FRAME_W, 3), dtype=np.uint8)
+        detect([frame])
+        with_faces(frame, [[0.1, 0.1, 0.4, 0.9, 0.9]])
+    except Exception:  # noqa: BLE001  the edit will say why when it needs them
+        pass
+
+
 def grid(src_a: float, src_b: float, step: float = STEP_S) -> list[int]:
     """Source times (ms) of the frames on the fixed grid inside [src_a, src_b]."""
     k0 = int(math.ceil(src_a / step - 1e-9))
