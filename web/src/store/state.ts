@@ -1,5 +1,6 @@
 // Un singur depozit de stare: starea întreagă din `hello`, apoi evenimentele de pe /ws.
 import { create } from "zustand";
+import { isLocalHostname } from "@/lib/phoneLink";
 import type {
   Beats, ChatReply, ChatRequest, Clip, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
   Segment, Shot, ShowClock, Signals, Source, State, Upload, UploadProgress,
@@ -210,8 +211,6 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     default: return state;
   }
 }
-
-import { isLocalHostname } from "@/lib/phoneLink";
 
 export const serverUrl = import.meta.env.DEV && typeof window !== "undefined" && !isLocalHostname(window.location.hostname)
   ? window.location.origin

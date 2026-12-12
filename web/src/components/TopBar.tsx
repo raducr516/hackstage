@@ -1,22 +1,16 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
-import { Circle, Clapperboard, QrCode, Radio, Wallet } from "lucide-react";
+import {
+  AlertTriangle, Circle, Clapperboard, Keyboard, Maximize2, Minimize2, QrCode, Radio, RefreshCw, Wallet, X,
+} from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { PROCESS_LABEL, type ProcessState } from "@/lib/contract";
 import { duration, usd, wallClock } from "@/lib/format";
+import { WORKSPACE_TABS } from "@/lib/hotkeys";
+import { reconnectNow } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/StatusBadge";
 import { PhoneQrDialog } from "@/components/PhoneQrDialog";
-
-const TABS = [
-  { to: "/montaj", label: "Montaj" },
-  { to: "/detectare", label: "Detectare" },
-  { to: "/subtitrari", label: "Subtitrări" },
-  { to: "/livrare", label: "Livrare" },
-  { to: "/perete", label: "Perete" },
-  { to: "/setari", label: "Setări" },
-  { to: "/cifre", label: "Cifre" },
-];
 
 const PROC_COLOR: Record<ProcessState, string> = {
   running: "text-ok", idle: "text-ink-muted", stopped: "text-warn", failed: "text-bad",
@@ -25,7 +19,15 @@ const PROC_STATE: Record<ProcessState, string> = {
   running: "merge", idle: "în așteptare", stopped: "oprit", failed: "căzut",
 };
 
-export function TopBar() {
+export function TopBar({
+  isFullscreen = false,
+  onToggleFullscreen,
+  onOpenShortcuts,
+}: {
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+  onOpenShortcuts?: () => void;
+}) {
   const [qrOpen, setQrOpen] = useState(false);
   const state = useGrefier((s) => s.state);
   const link = useGrefier((s) => s.link);
@@ -66,11 +68,11 @@ export function TopBar() {
         </span>
       </div>
 
-      <nav className="flex shrink-0 items-center gap-1">
-        {TABS.map((t) => (
-          <NavLink key={t.to} to={t.to}
+      <nav className="flex shrink-0 items-center gap-0.5 2xl:gap-1">
+        {WORKSPACE_TABS.map((t) => (
+          <NavLink key={t.to} to={t.to} title={`${t.label} (tasta ${t.key})`}
             className={({ isActive }) => cn(
-              "whitespace-nowrap rounded px-2.5 py-1.5 font-semibold transition-colors 2xl:px-3",
+              "whitespace-nowrap rounded px-2 py-1.5 font-semibold transition-colors 2xl:px-3",
               isActive ? "bg-accent/15 text-accent shadow-[inset_0_-2px_0_var(--color-accent)]" : "text-ink-soft hover:bg-panel-2 hover:text-ink",
             )}>
             {t.label}
@@ -78,7 +80,7 @@ export function TopBar() {
         ))}
       </nav>
 
-      <div className="ml-auto flex shrink-0 items-center gap-3.5 tabular 2xl:gap-5">
+      <div className="ml-auto flex shrink-0 items-center gap-2.5 tabular 2xl:gap-4">
         <span data-testid="recording" title="De cât timp se înregistrează fără întrerupere" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           {/* indicatorul de înregistrare: verde când merge (roșul rămâne doar pentru erori) */}
           {link === "open" && capturing
@@ -123,29 +125,182 @@ export function TopBar() {
           ))}
         </span>
 
-        <button
-          type="button"
-          data-testid="topbar-qr-btn"
-          onClick={() => setQrOpen(true)}
-          title="Telefonul producătorului (cod QR)"
-          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-rule bg-panel-2 px-2.5 py-1.5 text-sm font-semibold text-ink transition-colors hover:border-accent/60 hover:text-accent"
-        >
-          <QrCode className="size-4 shrink-0" />
-          <span>Telefon</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="topbar-qr-btn"
+            onClick={() => setQrOpen(true)}
+            title="Telefonul producătorului (cod QR)"
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-rule bg-panel-2 px-2.5 py-1.5 text-sm font-semibold text-ink transition-colors hover:border-accent/60 hover:text-accent"
+          >
+            <QrCode className="size-4 shrink-0" />
+            <span>Telefon</span>
+          </button>
+
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              data-testid="topbar-shortcuts-btn"
+              onClick={onOpenShortcuts}
+              title="Taste rapide (?)"
+              aria-label="Taste rapide"
+              className="flex shrink-0 items-center justify-center rounded border border-rule bg-panel-2 p-1.5 text-ink-soft transition-colors hover:border-accent/60 hover:text-accent"
+            >
+              <Keyboard className="size-4 shrink-0" />
+            </button>
+          )}
+
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              data-testid="topbar-fullscreen-btn"
+              onClick={onToggleFullscreen}
+              title={isFullscreen ? "Ieși din ecran complet (Esc)" : "Ecran complet (F)"}
+              aria-label={isFullscreen ? "Ieși din ecran complet" : "Ecran complet"}
+              aria-pressed={isFullscreen}
+              className={cn(
+                "flex shrink-0 items-center justify-center rounded border p-1.5 transition-colors",
+                isFullscreen
+                  ? "border-accent/60 bg-accent/15 text-accent"
+                  : "border-rule bg-panel-2 text-ink-soft hover:border-accent/60 hover:text-accent",
+              )}
+            >
+              {isFullscreen ? <Minimize2 className="size-4 shrink-0" /> : <Maximize2 className="size-4 shrink-0" />}
+            </button>
+          )}
+        </div>
       </div>
       <PhoneQrDialog open={qrOpen} onClose={() => setQrOpen(false)} />
     </header>
   );
 }
 
-export function LinkBanner() {
+export function LinkBanner({
+  fullscreenPrompt = false,
+  fullscreenError = null,
+  onEnterFullscreen,
+  onDismissFullscreenPrompt,
+  onClearFullscreenError,
+}: {
+  fullscreenPrompt?: boolean;
+  fullscreenError?: string | null;
+  onEnterFullscreen?: () => void;
+  onDismissFullscreenPrompt?: () => void;
+  onClearFullscreenError?: () => void;
+} = {}) {
   const link = useGrefier((s) => s.link);
   const err = useGrefier((s) => s.lastError);
-  if (link === "open" && !err) return null;
+  const processes = useGrefier((s) => s.state?.processes);
+  const failedProcs = processes?.filter((p) => p.state === "failed");
+
+  const showLink = link !== "open" || Boolean(err);
+  const showFailedProcs = link === "open" && Boolean(failedProcs && failedProcs.length > 0);
+  const showFsPrompt = fullscreenPrompt && Boolean(onEnterFullscreen);
+  const showFsError = Boolean(fullscreenError);
+
+  if (!showLink && !showFailedProcs && !showFsPrompt && !showFsError) return null;
+
   return (
-    <div data-testid="link-banner" className="shrink-0 bg-panel-2 px-4 py-1 text-sm text-warn">
-      {link === "connecting" ? "Mă conectez la server…" : err}
+    <div className="shrink-0 divide-y divide-rule/70 border-b border-rule">
+      {showLink && (
+        <div
+          data-testid="link-banner"
+          role={link === "closed" ? "alert" : "status"}
+          className={cn(
+            "flex items-center justify-between gap-3 px-4 py-1.5 text-sm",
+            link === "closed" ? "bg-bad/15 text-bad" : "bg-panel-2 text-warn",
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-2 font-medium">
+            {link === "closed"
+              ? <AlertTriangle className="size-4 shrink-0" />
+              : <Radio className="size-4 shrink-0 animate-pulse" />}
+            <span className="truncate">
+              {link === "connecting" ? "Mă conectez la server…" : err || "Legătura cu serverul s-a întrerupt."}
+            </span>
+          </span>
+          {link === "closed" && (
+            <button
+              type="button"
+              data-testid="link-retry-btn"
+              onClick={() => reconnectNow()}
+              className="flex shrink-0 items-center gap-1.5 rounded border border-bad/50 bg-panel px-2.5 py-0.5 text-sm font-semibold text-ink transition-colors hover:border-accent/60 hover:text-accent"
+            >
+              <RefreshCw className="size-3.5 shrink-0" />
+              <span>Reîncearcă acum</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {showFailedProcs && failedProcs && (
+        <div
+          data-testid="process-error-banner"
+          role="alert"
+          className="flex items-center gap-2 bg-bad/15 px-4 py-1.5 text-sm text-bad"
+        >
+          <AlertTriangle className="size-4 shrink-0" />
+          <span className="truncate font-medium">
+            {failedProcs.length === 1 ? "Proces căzut: " : "Procese căzute: "}
+            {failedProcs.map((p) => `${PROCESS_LABEL[p.name]}${p.message ? ` (${p.message})` : ""}`).join(" · ")}
+          </span>
+        </div>
+      )}
+
+      {showFsPrompt && (
+        <div
+          data-testid="fullscreen-start-prompt"
+          className="flex items-center justify-between gap-3 bg-accent/10 px-4 py-1.5 text-sm text-ink"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Maximize2 className="size-4 shrink-0 text-accent" />
+            <span className="truncate font-medium">
+              Mod proiector: apasă butonul sau tasta F pentru a intra pe tot ecranul.
+            </span>
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              data-testid="fullscreen-start-btn"
+              onClick={onEnterFullscreen}
+              className="rounded border border-accent/60 bg-panel px-2.5 py-0.5 text-sm font-semibold text-accent transition-colors hover:bg-accent/15"
+            >
+              Intră pe tot ecranul
+            </button>
+            {onDismissFullscreenPrompt && (
+              <button
+                type="button"
+                data-testid="fullscreen-start-dismiss"
+                onClick={onDismissFullscreenPrompt}
+                aria-label="Ascunde mesajul de ecran complet"
+                className="rounded p-1 text-ink-soft hover:bg-panel-2 hover:text-ink"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showFsError && (
+        <div
+          data-testid="fullscreen-error-banner"
+          role="status"
+          className="flex items-center justify-between gap-3 bg-panel-2 px-4 py-1.5 text-sm text-warn"
+        >
+          <span className="truncate">{fullscreenError}</span>
+          {onClearFullscreenError && (
+            <button
+              type="button"
+              onClick={onClearFullscreenError}
+              aria-label="Închide mesajul"
+              className="rounded p-1 text-ink-soft hover:bg-panel hover:text-ink"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { Check, Copy, ExternalLink, Lock, RefreshCw, Smartphone, X } from "lucide-react";
 import { generateQr, qrSvgPath } from "@/lib/qr";
@@ -13,6 +13,8 @@ import {
   parsePhoneOrigin,
   savePhoneCode,
   savePhoneOrigin,
+  subscribePhoneCode,
+  subscribePhoneOrigin,
 } from "@/lib/phoneLink";
 
 export function PhoneQrDialog({
@@ -27,26 +29,55 @@ export function PhoneQrDialog({
   const currentOrigin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:5173";
   const envFixed = isPhoneCodeFixedByEnv();
 
-  const [code, setCode] = useState<string>(() => getOrCreatePhoneCode());
-  const [originInput, setOriginInput] = useState<string>(() => {
-    const saved = getSavedPhoneOrigin();
-    return saved || currentOrigin;
-  });
+  const savedCode = useSyncExternalStore(subscribePhoneCode, getOrCreatePhoneCode);
+  const savedOriginRaw = useSyncExternalStore(subscribePhoneOrigin, getSavedPhoneOrigin);
+  const savedManualOrigin = savedOriginRaw && !isLocalHostname(parsePhoneOrigin(savedOriginRaw)?.hostname ?? "")
+    ? savedOriginRaw
+    : "";
+
+  const [codeDraft, setCodeDraft] = useState<string | null>(null);
+  const [originDraft, setOriginDraft] = useState<string | null>(null);
+  const code = codeDraft ?? savedCode;
+  const originInput = originDraft ?? savedManualOrigin;
+
+  const [lanOrigin, setLanOrigin] = useState("");
+  useEffect(() => {
+    setLanOrigin("");
+    if (!open || originInput || !code || !import.meta.env.DEV || !isLocalHostname(window.location.hostname)) return;
+    const controller = new AbortController();
+    fetch("/__phone", {
+      method: "POST",
+      headers: { "X-Phone-Code": code },
+      signal: controller.signal,
+    }).then(async response => {
+      if (response.ok) {
+        const origin = await response.text();
+        if (!controller.signal.aborted) setLanOrigin(origin);
+      }
+    }).catch(() => { /* Adresa manuală rămâne disponibilă. */ });
+    return () => controller.abort();
+  }, [open, originInput, code]);
+
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
   const urlBoxRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (!open) return;
-    setCode(getOrCreatePhoneCode());
-    setCopyState("idle");
+    if (!open) {
+      setCodeDraft(null);
+      setOriginDraft(null);
+      setCopyState("idle");
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
-  const effectiveOrigin = originInput.trim() || currentOrigin;
+  const effectiveOrigin = originInput.trim() || lanOrigin || currentOrigin;
   const parsedOrigin = useMemo(() => parsePhoneOrigin(effectiveOrigin), [effectiveOrigin]);
   const effectiveIsLocal = parsedOrigin ? isLocalHostname(parsedOrigin.hostname) : false;
 
@@ -54,6 +85,9 @@ export function PhoneQrDialog({
     const normCode = normalizePhoneCode(code);
     if (!normCode) {
       return { ok: false as const, error: "Codul scurt nu poate fi gol." };
+    }
+    if (effectiveIsLocal) {
+      return { ok: false as const, error: "Conectează laptopul la Wi-Fi sau introdu adresa de hotspot." };
     }
     if (!parsedOrigin) {
       return {
@@ -70,7 +104,7 @@ export function PhoneQrDialog({
         error: err instanceof Error ? err.message : "Adresa nu este validă.",
       };
     }
-  }, [parsedOrigin, code, clipId]);
+  }, [parsedOrigin, effectiveIsLocal, code, clipId]);
 
   const qrRender = useMemo(() => {
     if (!urlResult.ok) {
@@ -87,7 +121,7 @@ export function PhoneQrDialog({
   if (!open) return null;
 
   const handleOriginChange = (val: string) => {
-    setOriginInput(val);
+    setOriginDraft(val);
     savePhoneOrigin(val);
     if (copyState !== "idle") setCopyState("idle");
   };
@@ -95,7 +129,7 @@ export function PhoneQrDialog({
   const handleCodeChange = (val: string) => {
     if (envFixed) return;
     const norm = normalizePhoneCode(val);
-    setCode(norm);
+    setCodeDraft(norm);
     if (norm) savePhoneCode(norm);
     if (copyState !== "idle") setCopyState("idle");
   };
@@ -103,14 +137,14 @@ export function PhoneQrDialog({
   const handleCodeBlur = () => {
     if (envFixed) return;
     if (!normalizePhoneCode(code)) {
-      setCode(getOrCreatePhoneCode());
+      setCodeDraft(null);
     }
   };
 
   const handleRegenerateCode = () => {
     if (envFixed) return;
     const fresh = generatePhoneCode(6);
-    setCode(fresh);
+    setCodeDraft(fresh);
     savePhoneCode(fresh);
     if (copyState !== "idle") setCopyState("idle");
   };
@@ -212,7 +246,7 @@ export function PhoneQrDialog({
                 id="phone-origin-input"
                 data-testid="phone-origin-input"
                 type="text"
-                value={originInput}
+                value={originInput || lanOrigin}
                 onChange={(e) => handleOriginChange(e.target.value)}
                 placeholder="http://172.20.10.2:5173"
                 className="mt-1 w-full rounded border border-rule bg-bg px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:outline-none"
@@ -222,9 +256,9 @@ export function PhoneQrDialog({
                   Adresa nu este validă (folosește ex. http://172.20.10.2:5173).
                 </p>
               )}
-              {parsedOrigin && effectiveIsLocal && (
+              {parsedOrigin && (effectiveIsLocal || lanOrigin) && (
                 <p data-testid="phone-hotspot-hint" className="mt-1 text-[13px] leading-snug text-warn">
-                  Pe hotspotul telefonului, pune adresa IP a laptopului.
+                  Conectează telefonul și laptopul la aceeași rețea Wi-Fi sau la același hotspot privat.
                 </p>
               )}
             </div>
