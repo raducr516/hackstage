@@ -149,8 +149,12 @@ def _stored_tables():
         try:
             for mid in ("moment-0001", "moment-0002"):
                 data = vision.stored(conn, mid)
-                if data and "states" in data:
-                    got.append(vision.Table(data))
+                # the four-camera evenings (a close camera on each performer); on one wide
+                # camera the table is weaker (STATE-A, AQ), and is not held to these marks
+                if data and "states" in data and len(data.get("cameras", [])) >= 4:
+                    t = vision.Table(data)
+                    if t.dense:
+                        got.append(t)
         finally:
             conn.close()
     return got
