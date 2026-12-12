@@ -16,7 +16,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from engine.capture.evening import Evening, data_dir
+from engine.capture.evening import Evening, data_dir, now_iso
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
@@ -88,7 +88,18 @@ class LiveView:
             message=f"sincronizare pe sunet: {locked} din {others} surse prinse; "
                     f"secvențe: {n_shots}; sunet: "
                     + (f"{tempo[0]:.1f} BPM".replace(".", ",") if tempo else "fără tempo încă"))
-        return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, render,
+        brain_pid = self.ev.worker_pid("brain")
+        rows = [m.status for m in self.moments()]
+        cost = self.cost()
+        mode = {"local": "scor local", "recorded": "răspunsuri înregistrate",
+                "live": "apeluri reale"}.get(cost.mode, cost.mode)
+        n_answers = self.ev.conn.execute("SELECT COUNT(*) FROM editor_calls").fetchone()[0]
+        brain = c.ProcessStatus(
+            name="brain", state="running" if brain_pid else "idle", pid=brain_pid,
+            message=f"faze: {sum(1 for x in rows if x != 'dropped')} "
+                    f"({rows.count('ready')} gata, {rows.count('pending')} în așteptare); "
+                    f"Redactor: {mode}, {n_answers} răspunsuri")
+        return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, brain, render,
                 c.ProcessStatus(name="server", state="running", message="mod live")]
 
     def render_job(self) -> dict | None:
@@ -196,6 +207,18 @@ class LiveView:
     def clips(self) -> list[c.Clip]:
         return store.list_clips(self.ev.conn)
 
+    def moments(self, after_seq: int = 0) -> list[c.Moment]:
+        """A6: the brain's moments, in the order they were found."""
+        return [c.Moment.model_validate_json(r["data"]) for r in self.ev.conn.execute(
+            "SELECT data FROM moments WHERE updated_seq > ? ORDER BY created_seq", (after_seq,))]
+
+    def moments_seq(self) -> int:
+        return self.ev.conn.execute("SELECT COALESCE(MAX(updated_seq), 0) FROM moments").fetchone()[0]
+
+    def cost(self) -> c.Cost:
+        from engine.moments.live import cost_state
+        return cost_state(self.ev.conn)
+
     def state(self, track: str | None = None) -> c.State:
         """Everything from one SQLite snapshot (review A3, no. 5): an offset committed
         while the state is read cannot give old source offsets with segments
@@ -211,10 +234,9 @@ class LiveView:
         return c.State(
             contract_version=c.CONTRACT_VERSION, clock=self.clock(), sources=sources,
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
-            shots=self.shots(), journal=journal, moments=[], edits=[], clips=self.clips(),
-            profiles=load_profiles(), beats=self.beats(), signals=self.signals(), chat=c.Chat(),
-            cost=c.Cost(mode="local", spent_usd=0, spent_last_hour_usd=0, cap_total_usd=60,
-                        cap_hour_usd=6, calls=0),
+            shots=self.shots(), journal=journal, moments=self.moments(), edits=[],
+            clips=self.clips(), profiles=load_profiles(), beats=self.beats(),
+            signals=self.signals(), chat=c.Chat(), cost=self.cost(),
             processes=self.processes(),
             figures=self.figures(sources, journal),
         )
@@ -224,7 +246,9 @@ class LiveView:
         renders = sorted(x.timings_s["total"] for x in clips if "total" in x.timings_s)
         count = lambda st: sum(1 for x in clips if x.status == st)  # noqa: E731
         n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
+        n_moments = sum(1 for m in self.moments() if m.status != "dropped")
         return c.Figures(sources=len(sources), shots=n_shots, journal_lines=len(journal),
+                         moments=n_moments,
                          clips_ready=count("ready"), clips_review=count("review"),
                          clips_approved=count("approved"),
                          median_render_s=renders[len(renders) // 2] if renders else None)
@@ -284,6 +308,8 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         "journal": lambda: [j.model_dump(mode="json") for j in view.journal()],
         "clock": lambda: view.clock().model_dump(mode="json"),
         "processes": lambda: [p.model_dump(mode="json") for p in view.processes()],
+        "moments": lambda: [m.model_dump(mode="json") for m in view.moments()],
+        "cost": lambda: view.cost().model_dump(mode="json"),
     }
 
     # endpoints are async on purpose: they all run on the event loop thread,
@@ -361,6 +387,26 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     async def reject(clip_id: str):
         return await _decide(clip_id, c.ClipStatus.rejected)
 
+    @app.post("/api/markers")
+    async def add_marker(body: dict = Body(default={})):
+        """„Asta!” (A6): {t?, note?}; t on the show clock, default now. The brain
+        turns it into a moment with origin `marker` (moment.created)."""
+        if db.get_meta(view.ev.conn, "started_epoch") is None:
+            return error_response(409, "invalid_state", "Nu rulează nicio seară.")
+        now = view.ev.now_t()
+        try:
+            t = now if body.get("t") is None else float(body["t"])
+            note = str(body.get("note") or "")[:200]
+        except (TypeError, ValueError):
+            return error_response(422, "invalid_request", "„t” trebuie să fie un număr de secunde.")
+        if not (0.0 <= t <= now + 1.0) or t != t:
+            return error_response(422, "invalid_request",
+                                  f"Marcajul trebuie să fie între 0 și acum ({now:.1f} s).".replace(".", ","))
+        with db.write(view.ev.conn):
+            cur = view.ev.conn.execute("INSERT INTO markers(t, created_at, note) VALUES (?,?,?)",
+                                       (round(t, 3), now_iso(), note))
+        return JSONResponse(status_code=202, content={"marker_id": cur.lastrowid, "t": round(t, 3)})
+
     @app.get("/media/clips/{clip_id}/{name}")
     async def clip_file(clip_id: str, name: str):
         base = store.clips_dir(view.root).resolve()
@@ -434,6 +480,9 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "beats": view.beats_rowid(),
                     "clips": store.clip_versions(view.ev.conn),
                     "procs": {p.name: p.model_dump_json() for p in st.processes},
+                    "moments": view.moments_seq(),
+                    "moment_ids": {m.id for m in st.moments},
+                    "cost": st.cost.model_dump_json(),
                 }
             return st, cur
 
@@ -465,6 +514,15 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                 for j in view.journal(after_seq=cur["journal"]):
                     cur["journal"] = j.seq
                     out.append(("journal.appended", j.model_dump(mode="json")))
+                for m in view.moments(after_seq=cur["moments"]):
+                    out.append(("moment.created" if m.id not in cur["moment_ids"]
+                                else "moment.updated", m.model_dump(mode="json")))
+                    cur["moment_ids"].add(m.id)
+                cur["moments"] = view.moments_seq()
+                cost = view.cost()
+                if cost.model_dump_json() != cur["cost"]:
+                    cur["cost"] = cost.model_dump_json()
+                    out.append(("cost.updated", cost.model_dump(mode="json")))
                 versions = store.clip_versions(view.ev.conn)
                 if versions != cur["clips"]:
                     for clip in view.clips():

@@ -106,7 +106,11 @@ def test_signals_are_four_per_second_and_exclude_the_bottom_band():
     t, f = video([(0, 1)], 4)
     f[:, -2:, :, :] = 255  # a bright promo band at the very bottom: excluded
     f[9] = 250             # one flash
-    up = an.ShotAnalyzer(embed=fake_embed, classes=classes_for({1: "wide"})).feed(t, f)
+    sa = an.ShotAnalyzer(embed=fake_embed, classes=classes_for({1: "wide"}))
+    a, b = sa.feed(t, f), sa.finish()  # A6: signals wait until the boundaries are known
+    up = an.Update(t=np.r_[a.t, b.t], motion=np.r_[a.motion, b.motion],
+                   light=np.r_[a.light, b.light], flash=np.r_[a.flash, b.flash],
+                   warm=np.r_[a.warm, b.warm], journal=a.journal + b.journal)
     assert len(up.t) == len(up.light) == len(up.motion) == len(up.flash) == len(up.warm) == 16
     assert up.light[0] == pytest.approx(50 / 255, abs=0.01)  # the band does not count
     assert up.flash[9] > 0.5 and up.flash[8] == 0

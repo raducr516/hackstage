@@ -9,5 +9,6 @@
     "stand_in": {"edit": "presets/proba-montata-provizorie.json"}
   },
   "extract": {"dir": "extras-c1", "start_s": 60, "length_s": 30, "shift_s": 1.37},
-  "clip": {"start_t": 20, "end_t": 40}
+  "clip": {"start_t": 20, "end_t": 40},
+  "c2": {"hall_if_no_truth": [132, 140], "marker_t": 40}
 }

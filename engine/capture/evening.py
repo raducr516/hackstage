@@ -293,6 +293,7 @@ class Evening:
         self._spawn_sync()
         self._spawn_shots()
         self._spawn_audio()
+        self._spawn_brain()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -318,6 +319,13 @@ class Evening:
         if enabled():
             import sys
             self._spawn_worker("audio", [sys.executable, "-m", "engine.signals", "watch"])
+
+    def _spawn_brain(self) -> None:
+        """Card A6: moments, their states and the Redactor, a process of its own
+        that reads the database only. GREFIER_BRAIN=0 leaves it out."""
+        if os.environ.get("GREFIER_BRAIN", "1") != "0":
+            import sys
+            self._spawn_worker("brain", [sys.executable, "-m", "engine.moments", "watch"])
 
     def _spawn_worker(self, name: str, args: list[str]) -> None:
         if not self.running_pids():
@@ -386,6 +394,7 @@ class Evening:
         self._stop_sync()  # it would write the old evening's results into the new one
         self._stop_worker("shots")
         self._stop_worker("audio")
+        self._stop_worker("brain")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"
@@ -404,7 +413,8 @@ class Evening:
         next_clip = db.get_meta(self.conn, "next_clip")
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots",
-                          "signal_chunks", "beats", "beat_windows"):
+                          "signal_chunks", "beats", "beat_windows", "moments", "markers",
+                          "editor_calls"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)

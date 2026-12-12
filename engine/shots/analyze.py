@@ -17,9 +17,17 @@ each continuous stretch of capture is one shot with the declared angle.
 
 Signals (4 per second, bottom band and avoid regions excluded): motion (mean
 absolute difference between consecutive frames, divided by the median of the
-current shot), light (mean luma 0..1), flash (luma jump of one frame over the
-mean of the previous second, ≥ 0) and warm (share of saturated red-orange-
-yellow pixels: flames, torches).
+shot the frame belongs to, so far), light (mean luma 0..1), flash (luma jump of
+one frame over the mean of the previous second, ≥ 0) and warm (share of
+saturated red-orange-yellow pixels: flames, torches).
+
+Review A4, no. 4: CLIP decides a boundary only when the sample after it has
+come, so the raw differences wait in a buffer until the boundaries up to them
+are known. Only then is each frame normalised against its own shot (the first
+frame of a shot compares two shots: it is 1 and does not count in the median)
+and only then are motion lines written. A moving crowd after a still shot no
+longer borrows the still shot's median. The signals come out about one CLIP
+sample (0.5 s) later than the frames.
 """
 from __future__ import annotations
 
@@ -180,7 +188,12 @@ class ShotAnalyzer:
         self.prev_small: np.ndarray | None = None
         self.prev_t: float | None = None
         self.light_hist: list[float] = []
-        self.shot_motion: list[float] = []
+        # review A4, no. 4: frames wait here until the boundaries up to them are known
+        self.pending: list[tuple] = []  # (t, raw, light, flash, warm, starts_run)
+        self.cut_times: list[float] = []
+        self.resolved_t = -np.inf       # boundaries are decided up to this time
+        self.norm_motion: list[float] = []  # raw differences of the current shot, flushed
+        self.flushed_t: float | None = None
         self.last_angle: str | None = None
         self.last_journal: dict[str, float] = {}
         self.motion_state_calm = True
@@ -224,7 +237,7 @@ class ShotAnalyzer:
         angle = self.declared or "unknown"
         self.shot = Shot(start=start, end=start, angle=angle,
                          confidence=1.0 if self.declared else 0.0)
-        self.shot_motion = []
+        self.cut_times.append(start)
 
     # ------------------------------------------------------------ feeding
     def feed(self, times: np.ndarray, frames: np.ndarray) -> Update:
@@ -234,10 +247,6 @@ class ShotAnalyzer:
         f = mask_frames(frames, self.regions)
         small = f[:, ::4, ::4]
         n = len(times)
-        motion = np.zeros(n)
-        light = np.zeros(n)
-        flash = np.zeros(n)
-        warm = np.zeros(n)
         sample_idx = []
         for j in range(n):
             t = float(times[j])
@@ -248,49 +257,32 @@ class ShotAnalyzer:
                 self._close(up, self.prev_t + 1 / FPS)
                 self._new_shot(t)
             g = small[j].astype(np.float32).mean(-1)
-            light[j] = g.mean() / 255
+            light = g.mean() / 255
             prev = self.light_hist[-FPS:]
-            flash[j] = max(0.0, light[j] - float(np.mean(prev))) if prev else 0.0
-            self.light_hist = (self.light_hist + [light[j]])[-FPS:]
-            raw = (float(np.abs(g - self.prev_small).mean() / 255)
-                   if self.prev_small is not None and not gap else 0.0)
+            flash = max(0.0, light - float(np.mean(prev))) if prev else 0.0
+            self.light_hist = (self.light_hist + [light])[-FPS:]
+            starts_run = self.prev_small is None or gap
+            raw = 0.0 if starts_run else float(np.abs(g - self.prev_small).mean() / 255)
             self.prev_small = g
-            self.shot_motion.append(raw)
-            med = float(np.median(self.shot_motion)) if self.shot_motion else 0.0
-            motion[j] = raw / max(med, 1e-3)
-            warm[j] = _warm(small[j])
+            self.pending.append((t, raw, light, flash, _warm(small[j]), starts_run))
             self.frame_t.append(t)
             self.frame_h.append(_hist(small[j]))
             if (self.k + j) % EMBED_EVERY == 0:
                 sample_idx.append(j)
             self.prev_t = t
             self.shot.end = t + 1 / FPS
-            # journal lines on signals (the cut frame itself is not a motion jump)
-            # a motion jump lasts: two frames in a row above MOTION_JUMP after calm.
-            # A cut is a one-frame spike (its own line is the new angle).
-            pm = self.prev_motion
-            if len(self.shot_motion) > 2 and pm is not None:
-                if motion[j] >= MOTION_JUMP and pm >= MOTION_JUMP and self.motion_state_calm:
-                    self._journal(up, "motion", t - 1 / FPS, "Salt de mișcare în imagine.",
-                                  {"motion": round(float(min(motion[j], pm)), 2)},
-                                  min(1.0, min(motion[j], pm) / (2 * MOTION_JUMP)))
-                    self.motion_state_calm = False
-                elif pm < MOTION_CALM and motion[j] < MOTION_CALM:
-                    self.motion_state_calm = True
-            self.prev_motion = float(motion[j])
-            if flash[j] >= FLASH_JUMP:
+            if flash >= FLASH_JUMP:  # a flash does not depend on the shot: written now
                 self._journal(up, "light", t, "Salt de lumină (fulger).",
-                              {"flash": round(float(flash[j]), 3)}, min(1.0, flash[j] / 0.3))
+                              {"flash": round(float(flash), 3)}, min(1.0, flash / 0.3))
         self.k += n
         keep = n + int(FPS * 3)  # the boundary tests below read this batch's frames
         self.frame_t, self.frame_h = self.frame_t[-keep:], self.frame_h[-keep:]
-        up.t, up.motion, up.light, up.flash, up.warm = (np.asarray(times, float), motion,
-                                                         light, flash, warm)
         if self.declared is not None:
-            # thumbnails only; no CLIP
+            # thumbnails only; no CLIP; boundaries (capture holes) are known at once
             for j in sample_idx[::2]:
                 self.shot.thumbs.append((float(times[j]), frames[j, ::2, ::2].copy()))
                 self.shot.thumbs = self.shot.thumbs[-240:]
+            self._flush(up, np.inf)
             up.open = self.shot
             return up
         if sample_idx:
@@ -303,8 +295,50 @@ class ShotAnalyzer:
                 if (len(self.samples_t) - 1) % 2 == 0:  # a thumbnail candidate a second
                     self._sample_frames[t] = frames[j, ::2, ::2].copy()
             self._boundaries(up)
+        self._flush(up, self.resolved_t)
         up.open = self.shot
         return up
+
+    def _flush(self, up: Update, until: float) -> None:
+        """Signals and motion lines of the buffered frames up to `until`, each
+        frame's motion divided by the median of its own shot (review A4, no. 4)."""
+        k = 0
+        while k < len(self.pending) and self.pending[k][0] <= until + 1e-9:
+            k += 1
+        if not k:
+            return
+        done, self.pending = self.pending[:k], self.pending[k:]
+        out = {"t": [], "motion": [], "light": [], "flash": [], "warm": []}
+        for t, raw, light, flash, warm, starts_run in done:
+            new_shot = any((self.flushed_t is None or c > self.flushed_t) and c <= t + 1e-9
+                           for c in self.cut_times)
+            if new_shot:
+                self.norm_motion = []
+                self.motion_state_calm, self.prev_motion = True, None
+            if starts_run or new_shot:
+                m = 1.0  # two shots (or a hole) apart: not motion inside the shot
+                self.prev_motion = None
+            else:
+                self.norm_motion.append(raw)
+                m = raw / max(float(np.median(self.norm_motion)), 1e-3)
+                # a motion jump lasts: two frames in a row above MOTION_JUMP after calm
+                pm = self.prev_motion
+                if len(self.norm_motion) > 2 and pm is not None:
+                    if m >= MOTION_JUMP and pm >= MOTION_JUMP and self.motion_state_calm:
+                        self._journal(up, "motion", t - 1 / FPS, "Salt de mișcare în imagine.",
+                                      {"motion": round(float(min(m, pm)), 2)},
+                                      min(1.0, min(m, pm) / (2 * MOTION_JUMP)))
+                        self.motion_state_calm = False
+                    elif pm < MOTION_CALM and m < MOTION_CALM:
+                        self.motion_state_calm = True
+                self.prev_motion = m
+            self.flushed_t = t
+            for name, v in (("t", t), ("motion", m), ("light", light), ("flash", flash),
+                            ("warm", warm)):
+                out[name].append(v)
+        self.cut_times = [c for c in self.cut_times if c > self.flushed_t]
+        up.t, up.motion, up.light, up.flash, up.warm = (np.asarray(out[k], float) for k in
+                                                         ("t", "motion", "light", "flash", "warm"))
 
     def _boundaries(self, up: Update) -> None:
         """Test every sample that now has its successor."""
@@ -315,6 +349,7 @@ class ShotAnalyzer:
             self.checked += 1
             if i == 0:
                 self._add_sample(0)
+                self.resolved_t = self.samples_t[0]
                 continue
             # the reference: the last second of the shot, without samples that were
             # one-sample spikes themselves (a flash must not pull the mean away)
@@ -334,6 +369,7 @@ class ShotAnalyzer:
                 self.shot_i0 = i
                 self.shot.end = self.prev_t + 1 / FPS
             self._add_sample(i)
+            self.resolved_t = self.samples_t[i]  # no later cut can fall at or before it
             if (self.shot.n == ANNOUNCE_SAMPLES and not self.shot.announced
                     and self.classes is not None):
                 self._announce(up, self.shot, *classify(self.shot.emb_sum / self.shot.n,
@@ -380,6 +416,7 @@ class ShotAnalyzer:
         while self.checked < len(self.samples_e):
             self._add_sample(self.checked)
             self.checked += 1
+        self._flush(up, np.inf)
         self._close(up, self.shot.end)
         self.shot = None
         return up

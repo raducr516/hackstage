@@ -38,3 +38,5 @@ Urmează, după plan (6.4): RT-DETRv2 R18, Whisper large-v3-turbo.
 ## Instrumente AI
 
 Claude Code (Anthropic) pentru scrierea codului. Aplicația nu face apeluri plătite la Claude (decizia D8 nu are „da”): fazele se aleg pe scorul local.
+
+Redactorul (A6): clientul pentru API-ul Claude (`claude-opus-5-5`, prin SDK-ul `anthropic`, din lista 6.4) e scris, dar nu se cheamă: codul refuză apelul fără decizia D8 și fără cheia din mediu, iar SDK-ul nu e instalat. Textele fazelor (motivul, textul de sus, textul postării) vin din șabloane scrise de noi; fiecare text de postare se termină cu „Montat automat cu AI.” (art. 9.2). Răspunsurile înregistrate stau doar în `~/hackstage-date/redactor/`, nu în git.
