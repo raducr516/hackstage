@@ -73,7 +73,8 @@ def hls_js() -> Path:
         subprocess.run(["npm", "pack", f"hls.js@{HLS_JS_VERSION}", "--silent"],
                        cwd=HLS_JS.parent, check=True, timeout=120)
         subprocess.run(["tar", "-xzf", f"hls.js-{HLS_JS_VERSION}.tgz", "-C", str(HLS_JS.parent),
-                        "--strip-components", "2", "package/dist/hls.min.js"], check=True)
+                        "--strip-components", "2", "package/dist/hls.min.js"],
+                       cwd=HLS_JS.parent, check=True)  # the archive is where npm pack wrote it
     return HLS_JS
 
 
