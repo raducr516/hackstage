@@ -20,8 +20,8 @@ from engine.judge.judge import plan_frames
 from engine.judge.rules import frame_defects
 from engine.judge.sound import RATE, check_sound
 
-OK_FACE = {"slate": False, "person": True, "face_visible": True, "head_cut": False,
-           "face_split": False, "headless_torso": False, "singing": True, "shows": "face"}
+OK_FACE = {"slate": False, "person": True, "face_complete": True, "face_cut": False,
+           "singing": True, "shows": "face"}
 
 
 def ans(**kw) -> dict:
@@ -37,19 +37,20 @@ def ans(**kw) -> dict:
     (ans(), None, []),
     (ans(slate=True, shows="slate"), None, ["slate"]),
     (ans(slate=True, shows="several_people"), None, ["slate"]),
-    (ans(face_visible=False, head_cut=True, shows="face"), None, ["head_cut"]),
-    (ans(face_visible=False, shows="face"), None, ["head_cut"]),
-    (ans(face_visible=False, shows="hair", head_cut=True), None, ["body_only"]),
-    (ans(face_visible=False, shows="clothing_or_body"), None, ["body_only"]),
-    (ans(face_visible=False, headless_torso=True, shows="hands_on_instrument"), None, ["body_only"]),
-    (ans(face_visible=False, shows="hands_on_instrument"), None, []),
-    (ans(face_visible=False, shows="instrument", person=False), None, []),
-    (ans(face_visible=False, head_cut=True, shows="hands_on_instrument"), None, ["head_cut"]),
-    (ans(face_visible=True, head_cut=True, shows="several_people"), None, []),
-    (ans(face_visible=False, head_cut=False, shows="several_people"), None, []),
-    (ans(face_visible=False, head_cut=True, shows="several_people"), None, ["head_cut"]),
-    (ans(face_visible=False, person=False, shows="background"), None, ["empty"]),
-    (ans(face_visible=True, head_cut=True, face_split=True), None, []),  # close-up: forehead cut is fine
+    (ans(face_complete=False, face_cut=True, shows="face"), None, ["face_cut"]),
+    (ans(face_complete=False, shows="face"), None, ["face_cut"]),
+    (ans(face_complete=False, shows="hair"), None, ["body_only"]),
+    (ans(face_complete=False, shows="clothing_or_body"), None, ["body_only"]),
+    (ans(face_complete=False, shows="blur"), None, ["body_only"]),
+    (ans(face_complete=False, shows="hands_on_instrument"), None, []),
+    (ans(face_complete=False, shows="instrument", person=False), None, []),
+    (ans(face_complete=False, face_cut=True, shows="hands_on_instrument"), None, ["face_cut"]),
+    (ans(face_complete=True, face_cut=True, shows="several_people"), None, []),
+    (ans(face_complete=False, shows="several_people"), None, []),
+    (ans(face_complete=False, face_cut=True, shows="several_people"), None, ["face_cut"]),
+    (ans(face_complete=False, person=False, shows="background"), None, ["empty"]),
+    # AJ: a tight close-up whose hair / top of the head is cut is complete: good
+    (ans(face_complete=True, face_cut=False, shows="face"), None, []),
     # advisory: a close shot with the mouth closed, only when the caller says a voice sings
     (ans(singing=False), True, ["not_singing"]),
     (ans(singing=False), False, []),
@@ -66,7 +67,9 @@ def test_the_model_overall_opinion_is_never_asked():
 
 
 def test_normalise_needs_every_frame():
-    raw = {"frames": [dict(ans(), frame=1)]}
+    raw = {"frames": [{"frame": 1, "slate": False, "person": True, "face": True, "eyes_inside": True,
+                       "mouth_chin_inside": True, "side_edge_cuts_face": False, "singing": True,
+                       "shows": "face"}]}
     assert normalise(raw, 1)[0]["shows"] == "face"
     with pytest.raises(BackendError):
         normalise(raw, 2)
@@ -164,13 +167,13 @@ def test_good_clip(clip_dir, tmp_path):
 
 def test_slate_and_cut_head_make_a_redo_naming_the_cuts(clip_dir, tmp_path):
     fb = Fake({0: ans(slate=True, shows="slate"),
-               2: ans(face_visible=False, head_cut=True, shows="face")})
+               2: ans(face_complete=False, face_cut=True, shows="face")})
     v = run(clip_dir, tmp_path, fb)
     assert v["verdict"] == REDO
     assert v["replace_cuts"] == [0, 2]
     assert v["cuts"][0]["defects"] == ["slate"]
     assert "clachetă" in v["reasons"][0] and v["reasons"][0].startswith("Cadrul 1 (cam1")
-    assert "capul tăiat" in v["reasons"][1]
+    assert "fața omului din cadru e tăiată" in v["reasons"][1]
 
 
 def test_advisory_alone_does_not_redo_but_is_named(clip_dir, tmp_path):
@@ -225,7 +228,7 @@ def test_missing_clip_or_broken_edit_is_unchecked(tmp_path, clip_dir):
 
 
 def test_same_clip_same_verdict_from_the_store(clip_dir, tmp_path):
-    fb = Fake({2: ans(face_visible=False, shows="hair")})
+    fb = Fake({2: ans(face_complete=False, shows="hair")})
     v1 = run(clip_dir, tmp_path, fb)
     fb2 = Fake()                      # would say "good" if asked
     v2 = run(clip_dir, tmp_path, fb2)

@@ -22,27 +22,39 @@ from typing import Any, Protocol
 
 
 SHOWS = ("face", "hands_on_instrument", "instrument", "several_people",
-         "whole_person", "clothing_or_body", "hair", "background", "slate")
-BOOL_KEYS = ("slate", "person", "face_visible", "head_cut", "face_split", "headless_torso", "singing")
+         "whole_person", "clothing_or_body", "hair", "blur", "background", "slate")
+BOOL_KEYS = ("slate", "person", "face", "eyes_inside", "mouth_chin_inside", "side_edge_cuts_face",
+             "singing")
 
+# AJ: the questions follow the people's taste and the planner's rule (A9T): a face
+# is whole when both eyes, the mouth and the chin are inside the picture and no
+# side edge crosses it; hair or the top of the head cut by the frame does not
+# matter. Each question is about one visible fact, asked positively, so that a
+# careful person gives the same answer twice. The schema is built from BOOL_KEYS.
 SYSTEM = (
     "You check frames cut from a finished vertical (9:16) concert video, before it is posted. "
     "For every frame, answer closed questions about what is visible; describe only what you see. "
-    "Questions, per frame:\n"
+    "The main face is the largest human face in the frame, if any. Questions, per frame:\n"
     "- slate: is a film clapperboard (slate) or another film-production object (a crew member's "
     "equipment held in front of the lens) visible, even partly?\n"
     "- person: is any person visible, even partly?\n"
-    "- face_visible: is there at least one person whose eyes, nose and mouth are all visible inside "
-    "the picture?\n"
-    "- head_cut: is a person's head cut by the edge of the picture, so that only part of it shows "
-    "(only the top of the head, half a face, only the chin)?\n"
-    "- face_split: is a face split by the left or right edge of the picture, so that only one side "
-    "of it (one eye) is inside?\n"
-    "- headless_torso: is a person shown from the chest or shoulders up to the top edge of the "
-    "picture, with the head cut off (a torso or shirt without the head)? A close-up of hands on "
-    "an instrument is not a headless torso.\n"
-    "- shows: what the frame mainly shows: face, hands_on_instrument, instrument, several_people, "
-    "whole_person, clothing_or_body, hair, background or slate.\n"
+    "- face: is at least part of a human face (eyes, nose or mouth) visible?\n"
+    "- eyes_inside: are both eyes of the main face inside the picture? Open or closed eyes, eyes "
+    "under hair, in shadow or hidden by the turn of the head all count as inside. Answer false "
+    "only when an edge of the picture cuts an eye off, or when there is no face.\n"
+    "- mouth_chin_inside: are the mouth and the chin of the main face inside the picture? False "
+    "when there is no face.\n"
+    "- side_edge_cuts_face: does the left or the right edge of the picture cut through the eyes, "
+    "the nose or the mouth of the main face? A cheek, an ear, the jaw or hair touching or crossing "
+    "a side edge does not count; hair, the forehead or the top of the head cut by the TOP edge is "
+    "normal for a close-up and does not count either.\n"
+    "- shows: what the frame mainly shows. face: a close shot whose main subject is one face. "
+    "hands_on_instrument: a close shot of hands playing an instrument. instrument: an instrument "
+    "without hands. several_people: two or more people. whole_person: one person seen from "
+    "further away (head and body). clothing_or_body: only clothing or a body, no face. hair: "
+    "only hair or the back or top of a head, no face. blur: an image so blurred or dark that "
+    "you cannot tell what it shows at all (a shallow-focus shot in which a person, hands or an "
+    "instrument can still be recognised is not blur). background: no person, only the room. slate: a clapperboard.\n"
     "- singing: is a person singing at a microphone with the mouth open?\n"
     "Answer for every frame, in the order given, with its frame number."
 )
@@ -56,12 +68,7 @@ SCHEMA = {
                 "type": "object",
                 "properties": {
                     "frame": {"type": "integer"},
-                    "slate": {"type": "boolean"},
-                    "person": {"type": "boolean"},
-                    "face_visible": {"type": "boolean"},
-                    "head_cut": {"type": "boolean"},
-                    "face_split": {"type": "boolean"},
-                    "headless_torso": {"type": "boolean"},
+                    **{k: {"type": "boolean"} for k in BOOL_KEYS if k != "singing"},
                     "shows": {"type": "string", "enum": list(SHOWS)},
                     "singing": {"type": "boolean"},
                 },
@@ -121,7 +128,13 @@ def normalise(raw: Any, n: int) -> list[dict[str, Any]]:
         it = by_num.get(i)
         if it is None:
             raise BackendError(f"răspunsul nu are cadrul {i} din {n}")
+        missing = [k for k in (*BOOL_KEYS, "shows") if k not in it]
+        if missing:  # AJ: a missing answer is never read as "no"
+            raise BackendError(f"cadrul {i} nu are răspuns la {', '.join(missing)}")
         a = {k: bool(it.get(k)) for k in BOOL_KEYS}
+        whole = a["face"] and a["eyes_inside"] and a["mouth_chin_inside"] and not a["side_edge_cuts_face"]
+        a["face_complete"] = whole           # AJ: the rule reads these two
+        a["face_cut"] = a["face"] and not whole
         shows = it.get("shows")
         a["shows"] = shows if shows in SHOWS else ("whole_person" if a["person"] else "background")
         out.append(a)

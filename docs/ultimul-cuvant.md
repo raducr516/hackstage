@@ -158,3 +158,15 @@ B le arată pe cartonașul clipului: insigna cu verdictul, lista de motive și c
 - Sunetul saturat și liniștea sunt verificate doar pe semnale generate; pe clipurile BYAM nu au apărut.
 - Limita de timp poate fi depășită cu ~0,5 s (măsurat la buget 3 s).
 - Fallback-ul la refuz („default”) e trimis, dar niciun refuz n-a apărut, deci calea lui nu e încercată pe viu.
+
+## AJ: ultimul cuvânt nu strică (12 decembrie, 18:15–19:25)
+
+Gustul oamenilor (18:13) e acum regula judecătorului:
+
+- **Fața întreagă, nu capul întreg** (ca regula planificatorului din A9T). Întrebările închise sunt `slate`, `person`, `face`, `eyes_inside`, `mouth_chin_inside`, `side_edge_cuts_face`, `shows`, `singing` (`QUESTIONS_VERSION` 3). Fața e întreagă când ambii ochi, gura și bărbia sunt în imagine și nicio margine laterală nu trece prin ochi, nas sau gură. Părul sau creștetul tăiat de marginea de sus nu contează. Un ochi, gura sau bărbia în afară, ori marginea laterală prin față: `face_cut`.
+- **Mâinile pe instrument** sunt un detaliu bun până la `hands_max_s` (4,5 s, două măsuri la 110 BPM). Peste atât: `hands_long`, care nu trimite clipul la un om.
+- **Doar haine, doar păr sau o imagine neclară** (`blur`) rămân defecte (`body_only`).
+- **Un cadru se judecă după toate imaginile lui.** Dacă fața e tăiată într-o imagine, dar e întreagă în tot atâtea imagini ale aceluiași cadru, e un prim-plan care se mișcă la margine, nu o față tăiată.
+- **Aceeași imagine, același răspuns.** Răspunsurile se păstrează după SHA-256 al imaginii JPEG trimise (`data/ledger-judge-answers.db`, lângă registru; `GREFIER_JUDGE_ANSWERS`), deci o imagine văzută o dată nu mai e întrebată.
+- **Nu strică.** Clipul refăcut intră doar dacă e mai bun după numărătoarea judecătorului (`engine/judge/compare.py`): cel mult tot atâtea defecte grele, greutate totală mai mică, și niciun prim-plan cu fața întreagă înlocuit de imagini fără față. Altfel intră primul clip, neschimbat, cu verdictul și motivele primei judecăți. Clipul ajunge „de văzut” doar pentru un defect din `review_defects` (față tăiată, doar haine, nimeni, clachetă, sunet stricat). Observațiile orientative singure nu îl trimit acolo.
+- **Ce poate înlocui un cadru respins**, în ordinea asta (`Planner.redo_cost`): planul larg pe cel care cântă (planul larg vecin ținut mai mult), altă cameră reală pe care răspunsul păstrat despre camere o arată cu fața lui întreagă, apoi încadrarea virtuală mai strânsă. Orice altceva costă `redo.other`. Fâșia peste copia estompată vine doar la urmă și niciodată pentru primul cadru. Dacă respins e începutul (sau sfârșitul) și nimic bun nu îl acoperă, clipul începe (sau se termină) acolo unde există o imagine bună, cât timp păstrează cel puțin 60 % din lungime și 8 s.
