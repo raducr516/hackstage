@@ -1,10 +1,27 @@
 // Comenzile către server (contract §5). Erorile au corpul {error: {code, message}}.
 import { serverUrl } from "@/store/state";
 import type { ChatRequest, Clip } from "@/lib/contract";
+import { getActivePhoneKey } from "@/lib/phoneLink";
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const key = getActivePhoneKey();
+  if (!key) return extra ? { ...extra } : {};
+  return { ...(extra ?? {}), "X-Grefier-Key": key };
+}
+
+export function isServerUrl(url: string): boolean {
+  const base = serverUrl.replace(/\/$/, "");
+  return url.startsWith(base + "/") || url === base;
+}
 
 export function mediaUrl(path: string | null | undefined): string | null {
   if (!path) return null;
-  return /^https?:/.test(path) ? path : serverUrl.replace(/\/$/, "") + path;
+  const isAbs = /^https?:/.test(path);
+  const full = isAbs ? path : serverUrl.replace(/\/$/, "") + path;
+  const key = getActivePhoneKey();
+  if (!key || (isAbs && !isServerUrl(full))) return full;
+  const sep = full.includes("?") ? "&" : "?";
+  return `${full}${sep}k=${encodeURIComponent(key)}`;
 }
 
 async function post<T>(path: string, body?: unknown): Promise<T> {
@@ -12,7 +29,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
   try {
     res = await fetch(serverUrl.replace(/\/$/, "") + path, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: authHeaders({ "content-type": "application/json" }),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -44,7 +61,7 @@ export async function createMarker(
   try {
     res = await fetch(serverUrl.replace(/\/$/, "") + "/api/markers", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: authHeaders({ "content-type": "application/json" }),
       body: JSON.stringify(body),
       signal,
     });
@@ -76,7 +93,7 @@ export async function sendChat(
   try {
     res = await fetch(serverUrl.replace(/\/$/, "") + "/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: authHeaders({ "content-type": "application/json" }),
       body: JSON.stringify(body),
       signal,
     });

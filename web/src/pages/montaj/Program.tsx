@@ -12,6 +12,7 @@ import {
 import { duration, num, wallClock } from "@/lib/format";
 import { RIGHTS_LABEL } from "@/lib/contract";
 import type { Clip, ClipStatus, ScoreParts } from "@/lib/contract";
+import { buildPhoneUrl } from "@/lib/phoneLink";
 import { cn } from "@/lib/utils";
 
 const PARTS: { key: keyof ScoreParts; label: string; max: number }[] = [
@@ -437,7 +438,7 @@ export function ProgramPanel() {
                 </button>
               )}
             </div>
-            <Link to={clip ? `/telefon?clip=${clip.id}` : "/telefon"}
+            <Link to={buildPhoneUrl({ clipId: clip?.id })}
               className="flex items-center justify-center gap-1.5 rounded px-3 py-1.5 font-semibold text-ink-soft ring-1 ring-rule transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-accent 2xl:py-2">
               <Smartphone className="size-4" /> Pe telefon
             </Link>

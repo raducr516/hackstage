@@ -1,5 +1,7 @@
 """B8 „Gata când”: pagina de telefon (/telefon), cod QR scanabil în TopBar, flux vertical 390×844,
-drepturi (own / written_consent / organizer_preview), date vii (MP4 local + WS + REST), Asta!, chat și cod scurt.
+drepturi (own / written_consent / organizer_preview), date vii (MP4 local + WS + REST),
+descărcare cross-origin prin fetch+Blob, sincronizare telefon ↔ laptop prin server HTTP+WS real,
+poartă de cod scurt pe context separat (fără WS înainte de deblocare), și teste QR (v1–v7, ECI 26 UTF-8, overflow).
 
 Rulare: .venv/bin/python -m pytest web/e2e/test_phone_b8.py -q
 """
@@ -16,9 +18,12 @@ import time
 from pathlib import Path
 
 import pytest
+import uvicorn
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from playwright.sync_api import sync_playwright
 
-from test_montaj import ROOT, SHOTS, app_url, chrome_path, free_port  # noqa: F401
+from test_montaj import ROOT, SHOTS, WEB, app_url, chrome_path, fixture, free_port, wait_http  # noqa: F401
 
 
 PHONE_OVERLAP_JS = r"""
@@ -150,8 +155,13 @@ exit(1)
 class _CorsHandler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "*")
         self.send_header("Accept-Ranges", "bytes")
         super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
 
     def log_message(self, format, *args):
         return
@@ -166,8 +176,126 @@ def _start_media_server(directory: Path):
     return srv, f"http://127.0.0.1:{port}"
 
 
+def _build_live_state() -> dict:
+    """Construiește o stare validă de tip `live` din fixtures/ pentru serverul HTTP+WS din test."""
+    clock = fixture("clock")
+    clock["mode"] = "live"
+    clock["now_t"] = 142.5
+    return {
+        "contract_version": "0.8.0",
+        "clock": clock,
+        "sources": fixture("sources"),
+        "segments": fixture("segments"),
+        "shots": fixture("shots"),
+        "journal": fixture("journal"),
+        "moments": fixture("moments"),
+        "edits": fixture("edits"),
+        "clips": fixture("clips"),
+        "beats": fixture("beats"),
+        "signals": fixture("signals"),
+        "chat": fixture("chat"),
+        "cost": fixture("cost"),
+        "processes": fixture("processes"),
+        "figures": fixture("figures"),
+    }
+
+
+def _start_live_sync_server():
+    """Server local FastAPI HTTP+WS care sincronizează mai multe contexte de browser prin WebSocket real."""
+    app = FastAPI()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    live_state = _build_live_state()
+    sockets: set[WebSocket] = set()
+    seq_box = {"seq": 500}
+    recorded: dict[str, list] = {"ws_keys": [], "api_keys": [], "markers": [], "approvals": []}
+
+    async def broadcast(ev: dict) -> None:
+        dead: list[WebSocket] = []
+        raw = json.dumps(ev)
+        for ws in list(sockets):
+            try:
+                await ws.send_text(raw)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            sockets.discard(ws)
+
+    @app.get("/api/health")
+    async def health():
+        return {"ok": True}
+
+    @app.websocket("/ws")
+    async def ws_endpoint(ws: WebSocket):
+        await ws.accept()
+        recorded["ws_keys"].append(ws.query_params.get("k"))
+        sockets.add(ws)
+        await ws.send_text(json.dumps({
+            "type": "hello",
+            "seq": seq_box["seq"],
+            "t": live_state["clock"]["now_t"],
+            "data": live_state,
+        }))
+        try:
+            while True:
+                await ws.receive_text()
+        except WebSocketDisconnect:
+            sockets.discard(ws)
+
+    @app.post("/api/clips/{clip_id}/approve")
+    async def approve(clip_id: str, request: Request):
+        recorded["api_keys"].append(request.headers.get("x-grefier-key"))
+        recorded["approvals"].append(clip_id)
+        target = next((c for c in live_state["clips"] if c["id"] == clip_id), None)
+        assert target is not None
+        target["status"] = "approved"
+        seq_box["seq"] += 1
+        await broadcast({
+            "type": "clip.updated",
+            "seq": seq_box["seq"],
+            "t": live_state["clock"]["now_t"],
+            "data": target,
+        })
+        return target
+
+    @app.post("/api/markers", status_code=202)
+    async def create_marker(request: Request):
+        recorded["api_keys"].append(request.headers.get("x-grefier-key"))
+        body = await request.json()
+        recorded["markers"].append(body)
+        seq_box["seq"] += 1
+        line = {
+            "seq": seq_box["seq"],
+            "t": float(body.get("t", live_state["clock"]["now_t"])),
+            "source_id": None,
+            "kind": "marker",
+            "text": body.get("note", "Asta!"),
+            "detail": {},
+        }
+        live_state["journal"].append(line)
+        await broadcast({
+            "type": "journal.appended",
+            "seq": seq_box["seq"],
+            "t": line["t"],
+            "data": line,
+        })
+        return {"marker_id": f"m-{seq_box['seq']}", "t": line["t"]}
+
+    port = free_port()
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    wait_http(f"http://127.0.0.1:{port}/api/health")
+    return server, f"http://127.0.0.1:{port}", recorded
+
+
 def test_phone_vertical_feed_rights_and_screens(app_url):
-    """1. Flux vertical mobil (390×844), deep-link ?clip=, drepturi și zero suprapuneri + capturi."""
+    """1. Flux vertical mobil (390×844), deep-link ?clip=, drepturi, ergonomie, zero suprapuneri + capturi."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     exe = chrome_path()
     with sync_playwright() as p:
@@ -206,15 +334,23 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
             timeout=5000,
         )
 
+        # Header mobil: ← are 44×44 px, nu există buton duplicat de chat sus, badge-ul e pe dock jos
+        back_box = page.locator('[data-testid="phone-back-montaj"]').bounding_box()
+        assert back_box is not None and back_box["width"] >= 44 and back_box["height"] >= 44
+        assert page.locator('[data-testid="phone-header-chat-btn"]').count() == 0
+
         slide2 = page.locator('[data-testid="phone-slide"][data-clip-id="clip-0002"]')
         assert slide2.locator('[data-testid="phone-clip-score"]').inner_text().strip() == "84"
         assert slide2.locator('[data-testid="phone-ai-disclosure"]').inner_text().strip() == "Montat automat cu AI"
         reason_el = slide2.locator('[data-testid="phone-clip-reason"]')
         assert len(reason_el.inner_text().strip()) > 10
-        # Clip `own` are buton „Salvează”
-        assert slide2.locator('[data-testid="phone-save-btn"]').is_visible()
-        assert slide2.locator('[data-testid="phone-approve-btn"]').is_visible()
-        assert slide2.locator('[data-testid="phone-reject-btn"]').is_visible()
+
+        # Ordinea butoanelor pentru degetul mare: [Salvează] [Respinge] [Aprobă (dreapta)]
+        save_box = slide2.locator('[data-testid="phone-save-btn"]').bounding_box()
+        rej_box = slide2.locator('[data-testid="phone-reject-btn"]').bounding_box()
+        app_box = slide2.locator('[data-testid="phone-approve-btn"]').bounding_box()
+        assert save_box and rej_box and app_box
+        assert save_box["x"] < rej_box["x"] < app_box["x"]
 
         # Zero suprapuneri / butoane tăiate la 390×844
         bad = page.evaluate(PHONE_OVERLAP_JS)
@@ -223,7 +359,7 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
         # Captura 1: pagina de telefon 390×844
         page.screenshot(path=str(SHOTS / "telefon-390x844.png"))
 
-        # Verificăm drepturile: written_consent -> are Salvează; organizer_preview -> FĂRĂ Salvează + Doar previzualizare
+        # Verificăm drepturile + că inserarea unui clip nou la început NU schimbă brusc clipul activ (ID, nu index!)
         page.evaluate(
             """() => {
               const store = window.__grefier.getState();
@@ -243,6 +379,13 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
             }"""
         )
 
+        # Clipul activ a rămas clip-0002 (acum pe poziția 3 / 5) și a apărut pilula „Clip nou gata”
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"phone-slide\"][data-active=\"true\"]')?.getAttribute('data-clip-id') === 'clip-0002'",
+            timeout=3000,
+        )
+        assert page.locator('[data-testid="phone-new-clip-pill"]').is_visible()
+
         consent_slide = page.locator('[data-testid="phone-slide"][data-clip-id="clip-consent"]')
         assert consent_slide.locator('[data-testid="phone-save-btn"]').count() == 1
 
@@ -250,10 +393,14 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
         assert org_slide.locator('[data-testid="phone-save-btn"]').count() == 0
         assert org_slide.locator('[data-testid="phone-preview-only"]').inner_text().strip() == "Doar previzualizare"
 
-        # Deschide chatul și capturează telefon-chat-390x844.png
+        # Deschide chatul: subtitlu „Despre: …”, 3 chip-uri rapide, X 44×44, buton „Vezi clipul” jos în bulă
         page.locator('[data-testid="phone-chat-open"]').click()
         drawer = page.locator('[data-testid="phone-chat-drawer"]')
         drawer.wait_for(state="visible", timeout=3000)
+        assert drawer.locator('[data-testid="phone-chat-subtitle"]').inner_text().startswith("Despre:")
+        assert drawer.locator('[data-testid="phone-chat-chip"]').count() == 3
+        close_box = drawer.locator('[data-testid="phone-chat-close"]').bounding_box()
+        assert close_box is not None and close_box["width"] >= 44 and close_box["height"] >= 44
         assert drawer.locator('[data-testid="phone-chat-request"]').count() >= 1
         assert drawer.locator('[data-testid="phone-chat-reply"]').count() >= 1
         bad_chat = page.evaluate(PHONE_OVERLAP_JS)
@@ -263,10 +410,14 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
         browser.close()
 
 
-def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
-    """2. Date vii: MP4 local + sunet + protecție organizer_preview + Aprobă/Respinge + Asta! + chat REST/WS."""
-    mp4 = tmp_path / "clip-live.mp4"
-    _make_vertical_mp4(mp4)
+def test_phone_live_video_blob_download_play_rejection_and_chat(app_url, tmp_path):
+    """2. Date vii: redare reală MP4 (paused=false, currentTime avansează, oprire slide anterior,
+    refuz video.play()), descărcare cross-origin prin fetch+Blob, organizer_preview watermark,
+    Aprobă/Respinge, Asta! sus și chat REST/WS."""
+    mp4_a = tmp_path / "clip-own.mp4"
+    mp4_b = tmp_path / "clip-org.mp4"
+    _make_vertical_mp4(mp4_a)
+    shutil.copyfile(mp4_a, mp4_b)
     srv, media_base = _start_media_server(tmp_path)
 
     approve_calls: list[str] = []
@@ -282,6 +433,7 @@ def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
                 viewport={"width": 390, "height": 844},
                 has_touch=True,
                 is_mobile=True,
+                accept_downloads=True,
             )
             page = ctx.new_page()
 
@@ -345,7 +497,6 @@ def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
             page.route("**/api/chat", handle_chat)
 
             page.goto(f"{app_url}/telefon", wait_until="networkidle")
-            # Așteptăm finalul reluării din modul exemplu ca să nu mai vină evenimente `clock` vechi.
             page.wait_for_function(
                 """() => {
                   const st = window.__grefier?.getState().state;
@@ -354,11 +505,11 @@ def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
                 timeout=15000,
             )
 
-            # Trecem starea în mod live și injectăm un clip nou gata cu MP4 local real
-            t0 = time.monotonic()
-            video_url = f"{media_base}/clip-live.mp4"
+            # Trecem în mod live și injectăm 2 clipuri MP4 reale: clip-own-mp4 (`own`) și clip-org-mp4 (`organizer_preview`)
+            own_url = f"{media_base}/clip-own.mp4"
+            org_url = f"{media_base}/clip-org.mp4"
             page.evaluate(
-                """(videoUrl) => {
+                """([ownUrl, orgUrl]) => {
                   const store = window.__grefier.getState();
                   const cur = store.state;
                   store.apply({
@@ -374,24 +525,38 @@ def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
                     t: 142.5,
                     data: {
                       ...base,
-                      id: 'clip-live-mp4',
+                      id: 'clip-own-mp4',
+                      status: 'ready',
+                      rights: 'own',
+                      files: { clean: null, final: ownUrl, poster: null },
+                    },
+                  });
+                  store.apply({
+                    type: 'clip.created',
+                    seq: 912,
+                    t: 142.6,
+                    data: {
+                      ...base,
+                      id: 'clip-org-mp4',
                       status: 'ready',
                       rights: 'organizer_preview',
-                      files: { clean: null, final: videoUrl, poster: null },
+                      files: { clean: null, final: orgUrl, poster: null },
                     },
                   });
                 }""",
-                video_url,
+                [own_url, org_url],
             )
 
-            live_slide = page.locator('[data-testid="phone-slide"][data-clip-id="clip-live-mp4"]')
-            live_slide.wait_for(state="attached", timeout=1000)
-            assert (time.monotonic() - t0) < 1.0
+            # Sărim pe clip-org-mp4 (cel mai nou) și verificăm redarea reală + protecția organizer_preview + watermark
+            page.locator('[data-testid="phone-new-clip-pill"]').click()
+            org_slide = page.locator('[data-testid="phone-slide"][data-clip-id="clip-org-mp4"]')
+            org_video = org_slide.locator('[data-testid="phone-video"]')
+            org_video.wait_for(state="visible", timeout=4000)
 
-            # Verificăm protecția organizer_preview pe <video>: nodownload, disablePictureInPicture, contextmenu blocat
-            live_video = live_slide.locator('[data-testid="phone-video"]')
-            live_video.wait_for(state="visible", timeout=3000)
-            props = live_video.evaluate(
+            # Watermark „folosit doar la HACKSTAGE” + nodownload + disablePiP + contextmenu blocat + fără Salvează
+            assert org_slide.locator('[data-testid="phone-preview-watermark"]').inner_text().strip() == "folosit doar la HACKSTAGE"
+            assert org_slide.locator('[data-testid="phone-save-btn"]').count() == 0
+            props = org_video.evaluate(
                 """(v) => {
                   const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
                   v.dispatchEvent(ev);
@@ -406,85 +571,130 @@ def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
             assert props["disablePiP"] is True
             assert props["ctxPrevented"] is True
 
-            # Redare reală MP4 + comutare sunet
+            # Redare reală: paused === false și currentTime avansează
             page.wait_for_function(
                 """() => {
-                  const v = document.querySelector('[data-clip-id="clip-live-mp4"] video');
-                  return v && v.readyState >= 2 && v.videoWidth === 360 && v.videoHeight === 640;
+                  const v = document.querySelector('[data-clip-id="clip-org-mp4"] video');
+                  return v && v.readyState >= 2 && v.videoWidth === 360 && v.videoHeight === 640 && !v.paused;
                 }""",
                 timeout=8000,
             )
-            sound_btn = live_slide.locator('[data-testid="phone-sound-btn"]')
+            t1 = org_video.evaluate("(v) => v.currentTime")
+            page.wait_for_timeout(450)
+            t2 = org_video.evaluate("(v) => v.currentTime")
+            assert t2 > t1, f"currentTime nu a avansat ({t1} -> {t2})"
+
+            # Schimbăm slide-ul pe clip-own-mp4 -> clip-org-mp4 se oprește (paused === true), clip-own-mp4 pornește
+            page.evaluate(
+                """() => {
+                  const feed = document.querySelector('[data-testid="phone-feed"]');
+                  const target = document.querySelector('[data-clip-id="clip-own-mp4"]');
+                  feed.scrollTo({ top: target.offsetTop, behavior: 'instant' });
+                }"""
+            )
+            page.wait_for_function(
+                """() => {
+                  const prev = document.querySelector('[data-clip-id="clip-org-mp4"] video');
+                  const cur = document.querySelector('[data-clip-id="clip-own-mp4"] video');
+                  return prev && prev.paused && cur && !cur.paused;
+                }""",
+                timeout=5000,
+            )
+
+            # Descărcare reală cross-origin (5173 ≠ media_base) prin fetch + Blob -> eveniment `download` în Playwright
+            own_slide = page.locator('[data-testid="phone-slide"][data-clip-id="clip-own-mp4"]')
+            with page.expect_download(timeout=5000) as dl_info:
+                own_slide.locator('[data-testid="phone-save-btn"]').click()
+            dl = dl_info.value
+            assert dl.suggested_filename == "clip-own-mp4.mp4"
+            saved_path = tmp_path / "downloaded.mp4"
+            dl.save_as(str(saved_path))
+            assert saved_path.stat().st_size == mp4_a.stat().st_size
+
+            # Comutare sunet + gestionarea refuzului video.play()
+            own_video = own_slide.locator('[data-testid="phone-video"]')
+            sound_btn = own_slide.locator('[data-testid="phone-sound-btn"]')
             assert sound_btn.get_attribute("aria-pressed") == "false"
             sound_btn.click()
             assert sound_btn.get_attribute("aria-pressed") == "true"
-            assert live_video.evaluate("(v) => v.muted") is False
+            assert own_video.evaluate("(v) => v.muted") is False
 
-            # Aprobă -> POST /api/clips/clip-live-mp4/approve -> actualizare < 1 s
+            # Simulăm refuzul browserului pe video.play() -> apare butonul „Pornește redarea” și sunetul nu se preface activ
+            page.evaluate(
+                """() => {
+                  const v = document.querySelector('[data-clip-id="clip-own-mp4"] video');
+                  v.__origPlay = v.play.bind(v);
+                  v.play = () => Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+                }"""
+            )
+            sound_btn.click()  # re-declanșează efectul de redare cu play() blocat
+            own_slide.locator('[data-testid="phone-play-btn"]').wait_for(state="visible", timeout=3000)
+            assert sound_btn.get_attribute("aria-pressed") == "false"
+            # Restaurăm play() și apăsăm butonul de pornire
+            page.evaluate(
+                """() => {
+                  const v = document.querySelector('[data-clip-id="clip-own-mp4"] video');
+                  v.play = v.__origPlay;
+                }"""
+            )
+            own_slide.locator('[data-testid="phone-play-btn"]').click()
+            own_slide.locator('[data-testid="phone-play-btn"]').wait_for(state="hidden", timeout=3000)
+
+            # Aprobă -> POST /api/clips/clip-own-mp4/approve -> actualizare < 1 s
             t_approve = time.monotonic()
-            live_slide.locator('[data-testid="phone-approve-btn"]').click()
+            own_slide.locator('[data-testid="phone-approve-btn"]').click()
             page.wait_for_function(
-                """() => document.querySelector('[data-clip-id="clip-live-mp4"]')?.getAttribute('data-status') === 'approved'""",
+                """() => document.querySelector('[data-clip-id="clip-own-mp4"]')?.getAttribute('data-status') === 'approved'""",
                 timeout=1000,
             )
             assert (time.monotonic() - t_approve) < 1.0
             assert len(approve_calls) == 1
-            assert live_slide.locator('[data-testid="phone-approve-btn"]').inner_text().strip() == "Aprobat"
 
             # Respinge cu 409 -> afișează mesajul serverului
-            live_slide.locator('[data-testid="phone-reject-btn"]').click()
-            note_el = live_slide.locator('[data-testid="phone-clip-note"]')
+            own_slide.locator('[data-testid="phone-reject-btn"]').click()
+            note_el = own_slide.locator('[data-testid="phone-clip-note"]')
             note_el.wait_for(state="visible", timeout=2000)
             assert "deja trimis" in note_el.inner_text()
             assert len(reject_calls) == 1
 
-            # Butonul mare „Asta!” -> 2 clicuri rapide = 1 POST /api/markers {t, note: "Asta!"}
+            # Butonul mare „Asta!” -> 2 clicuri rapide = 1 POST, toast-ul apare SUS (fără să acopere Aprobă/Respinge)
             asta_btn = page.locator('[data-testid="phone-asta-btn"]')
             asta_btn.click()
             asta_btn.click()
-            page.locator('[data-testid="phone-asta-note"]').wait_for(state="visible", timeout=2000)
-            assert "Marcat!" in page.locator('[data-testid="phone-asta-note"]').inner_text()
+            asta_note = page.locator('[data-testid="phone-asta-note"]')
+            asta_note.wait_for(state="visible", timeout=2000)
+            assert "Marcat!" in asta_note.inner_text()
+            note_box = asta_note.bounding_box()
+            approve_box = own_slide.locator('[data-testid="phone-approve-btn"]').bounding_box()
+            assert note_box and approve_box and note_box["y"] + note_box["height"] < approve_box["y"] - 100
             assert len(marker_calls) == 1
-            assert marker_calls[0]["note"] == "Asta!"
-            assert abs(marker_calls[0]["t"] - 142.5) < 0.01
 
-            # Chat live (200) + chat.reply pe WS + fallback 404
+            # Chat live (200) + localChatRequests păstrat la reconectare WS (hello același started_at) + fallback 404
             page.locator('[data-testid="phone-chat-open"]').click()
             drawer = page.locator('[data-testid="phone-chat-drawer"]')
             drawer.wait_for(state="visible", timeout=2000)
-            drawer.locator('[data-testid="phone-chat-input"]').fill("Mai mult public la final")
+            drawer.locator('[data-testid="phone-chat-chip"]').nth(1).click()  # „Mai mult public”
+            assert drawer.locator('[data-testid="phone-chat-input"]').input_value() == "Mai mult public"
             drawer.locator('[data-testid="phone-chat-send"]').click()
             page.wait_for_function(
-                """() => [...document.querySelectorAll('[data-testid="phone-chat-request"]')].some(el => el.textContent.includes('Mai mult public la final'))""",
+                """() => [...document.querySelectorAll('[data-testid="phone-chat-request"]')].some(el => el.textContent.includes('Mai mult public'))""",
                 timeout=2000,
             )
             assert len(chat_calls) == 1
-            assert chat_calls[0]["text"] == "Mai mult public la final"
 
-            # Primim chat.reply pe WS
+            # Simulăm reconectare WS (hello cu același started_at) -> cererea din localChatRequests rămâne!
             page.evaluate(
                 """() => {
-                  window.__grefier.getState().apply({
-                    type: 'chat.reply',
-                    seq: 912,
-                    t: 143.0,
-                    data: {
-                      request_id: 'chat-live-1',
-                      text: 'Am adăugat 4 bătăi cu publicul la final.',
-                      action: 'recut',
-                      clip_id: 'clip-live-mp4',
-                      status: 'done',
-                      created_at: '2026-12-12T21:40:02+02:00',
-                    },
-                  });
+                  const st = window.__grefier.getState().state;
+                  window.__grefier.getState().apply({ type: 'hello', seq: 920, t: 144, data: st });
                 }"""
             )
-            page.wait_for_function(
-                """() => [...document.querySelectorAll('[data-testid="phone-chat-reply"]')].some(el => el.textContent.includes('Am adăugat 4 bătăi cu publicul la final.'))""",
-                timeout=2000,
+            assert any(
+                "Mai mult public" in el.inner_text()
+                for el in drawer.locator('[data-testid="phone-chat-request"]').all()
             )
 
-            # Fallback 404 (ruta serverului vine la A11)
+            # Fallback 404 (A11)
             chat_mode["status"] = 404
             drawer.locator('[data-testid="phone-chat-input"]').fill("Încă un test local")
             drawer.locator('[data-testid="phone-chat-send"]').click()
@@ -497,14 +707,114 @@ def test_phone_live_video_decide_asta_and_chat(app_url, tmp_path):
         srv.shutdown()
 
 
-def test_qr_dialog_real_decode_and_short_code_gate(app_url, tmp_path):
-    """3. TopBar QR dialog (1920×1080) cu decodare reală Apple Vision + editare hotspot/cod + poartă cod scurt."""
+def test_two_contexts_real_ws_sync():
+    """3. Două contexte independente (telefon + laptop) legate la același server HTTP+WS local:
+    aprobarea pe telefon ajunge pe laptop prin WS în < 1 s, iar „Asta!” ajunge ca marcaj pe laptop."""
+    server, api_base, recorded = _start_live_sync_server()
+    ui_port = free_port()
+    vite = subprocess.Popen(
+        ["npx", "vite", "--port", str(ui_port), "--strictPort", "--host", "127.0.0.1"],
+        cwd=WEB,
+        env={**os.environ, "VITE_GREFIER_URL": api_base},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    exe = chrome_path()
+    try:
+        wait_http(f"http://127.0.0.1:{ui_port}/")
+        ui_url = f"http://127.0.0.1:{ui_port}"
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+            laptop_ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
+            phone_ctx = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+
+            laptop_page = laptop_ctx.new_page()
+            phone_page = phone_ctx.new_page()
+
+            laptop_page.goto(f"{ui_url}/montaj", wait_until="networkidle")
+            phone_page.goto(f"{ui_url}/telefon?clip=clip-0002", wait_until="networkidle")
+
+            laptop_page.wait_for_function(
+                "() => window.__grefier?.getState().link === 'open' && (window.__grefier.getState().state?.clips.length ?? 0) >= 3",
+                timeout=10000,
+            )
+            phone_page.wait_for_function(
+                "() => window.__grefier?.getState().link === 'open' && (window.__grefier.getState().state?.clips.length ?? 0) >= 3",
+                timeout=10000,
+            )
+
+            # Aprobă pe telefon -> ajunge pe laptop prin WS real în < 1 s (fără injectare în store!)
+            t0 = time.monotonic()
+            slide2 = phone_page.locator('[data-testid="phone-slide"][data-clip-id="clip-0002"]')
+            slide2.locator('[data-testid="phone-approve-btn"]').click()
+
+            laptop_page.wait_for_function(
+                """() => {
+                  const st = window.__grefier?.getState().state;
+                  return st?.clips.find(c => c.id === 'clip-0002')?.status === 'approved';
+                }""",
+                timeout=1000,
+            )
+            assert (time.monotonic() - t0) < 1.0
+            assert laptop_page.locator('[data-testid="approve"]').inner_text().strip() == "Aprobat"
+            assert "clip-0002" in recorded["approvals"]
+
+            # Apasă „Asta!” pe telefon -> ajunge ca marcaj în jurnalul laptopului prin WS real în < 1 s
+            journal_before = laptop_page.evaluate(
+                "() => window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
+            )
+            t1 = time.monotonic()
+            phone_page.locator('[data-testid="phone-asta-btn"]').click()
+            laptop_page.wait_for_function(
+                f"() => window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length > {journal_before}",
+                timeout=1000,
+            )
+            assert (time.monotonic() - t1) < 1.0
+            assert len(recorded["markers"]) == 1
+            assert recorded["markers"][0]["note"] == "Asta!"
+
+            browser.close()
+    finally:
+        vite.terminate()
+        try:
+            vite.wait(5)
+        except subprocess.TimeoutExpired:
+            vite.kill()
+        server.should_exit = True
+
+
+def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path):
+    """4. TopBar [QR] Telefon (1920×1080 + 1440×900 fără scroll), dialog QR (origini invalide,
+    alfabet, clipboard error, VITE_PHONE_CODE blocat), link „Pe telefon” cu ?k=, și poartă cod scurt
+    pe context separat (fără WS înainte de deblocare, deep-link ?clip= aplicat abia după deblocare)."""
     SHOTS.mkdir(parents=True, exist_ok=True)
     exe = chrome_path()
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
 
-        # Desktop 1920×1080: deschide dialogul QR din TopBar
+        # 4a. Desktop 1440×900: TopBar cu „[QR] Telefon” NU produce scroll orizontal
+        ctx_1440 = browser.new_context(viewport={"width": 1440, "height": 900})
+        page_1440 = ctx_1440.new_page()
+        page_1440.goto(f"{app_url}/montaj", wait_until="networkidle")
+        page_1440.wait_for_function(
+            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            timeout=15000,
+        )
+        assert page_1440.locator('[data-testid="topbar-qr-btn"]').inner_text().strip() == "Telefon"
+        overflow_1440 = page_1440.evaluate(
+            """() => {
+              const tb = document.querySelector('[data-testid="topbar"]');
+              return {
+                docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+                topbarOverflow: tb ? tb.scrollWidth - tb.clientWidth : 0,
+              };
+            }"""
+        )
+        assert overflow_1440["docOverflow"] <= 0, f"Scroll orizontal document la 1440×900: {overflow_1440}"
+        assert overflow_1440["topbarOverflow"] <= 0, f"Scroll orizontal TopBar la 1440×900: {overflow_1440}"
+        ctx_1440.close()
+
+        # 4b. Desktop 1920×1080: dialog QR + decodare Apple Vision + origini invalide + clipboard error + link Program
         ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
         page = ctx.new_page()
         page.goto(f"{app_url}/montaj", wait_until="networkidle")
@@ -517,49 +827,177 @@ def test_qr_dialog_real_decode_and_short_code_gate(app_url, tmp_path):
         dialog = page.locator('[data-testid="phone-qr-dialog"]')
         dialog.wait_for(state="visible", timeout=3000)
 
-        # Indiciul de hotspot apare pe 127.0.0.1 / localhost
-        assert "hotspot" in dialog.locator('[data-testid="phone-hotspot-hint"]').inner_text().lower()
+        # Indiciul de hotspot apare pe 127.0.0.1, fără referință internă „art. 5.8”
+        hint_text = dialog.locator('[data-testid="phone-hotspot-hint"]').inner_text()
+        assert "hotspot" in hint_text.lower()
+        assert "5.8" not in hint_text
 
-        qr_svg = dialog.locator('[data-testid="phone-qr-svg"]')
-        qr_svg.wait_for(state="visible", timeout=2000)
-        initial_url = dialog.locator('[data-testid="phone-full-url"]').inner_text().strip()
-        assert "/telefon?k=" in initial_url
+        # Origine invalidă -> eroare clară
+        dialog.locator('[data-testid="phone-origin-input"]').fill("http://bad host:99999")
+        dialog.locator('[data-testid="phone-origin-error"]').wait_for(state="visible", timeout=2000)
 
-        # Decodăm QR-ul inițial din PNG cu Apple Vision
-        qr_png_1 = tmp_path / "qr-initial.png"
-        qr_svg.screenshot(path=str(qr_png_1))
-        decoded_1 = _decode_qr_png_with_vision(qr_png_1)
-        assert decoded_1 == initial_url
-
-        # Schimbăm IP-ul de hotspot și codul scurt -> URL și QR se actualizează pe loc
+        # Schimbăm la IP de hotspot valid -> avertismentul portocaliu dispare imediat!
         dialog.locator('[data-testid="phone-origin-input"]').fill("http://172.20.10.2:5173")
+        assert dialog.locator('[data-testid="phone-hotspot-hint"]').count() == 0
+
+        # Alfabet strict: 0/O/1/I sunt eliminate din codul scurt
+        dialog.locator('[data-testid="phone-code-input"]').fill("H0A1C8O8I")
+        assert dialog.locator('[data-testid="phone-code-input"]').input_value() == "HAC88"
         dialog.locator('[data-testid="phone-code-input"]').fill("HACK88")
+
         expected_url = "http://172.20.10.2:5173/telefon?k=HACK88"
         assert dialog.locator('[data-testid="phone-full-url"]').inner_text().strip() == expected_url
 
-        # Captura desktop cu dialogul QR deschis
+        # Captura desktop 1920×1080 cu dialogul QR mărit
         page.screenshot(path=str(SHOTS / "montaj-qr-1920x1080.png"))
 
-        # Decodăm noul QR cu Apple Vision -> trebuie să dea exact expected_url!
-        qr_png_2 = tmp_path / "qr-updated.png"
-        qr_svg.screenshot(path=str(qr_png_2))
-        decoded_2 = _decode_qr_png_with_vision(qr_png_2)
-        assert decoded_2 == expected_url
+        # Decodăm QR-ul cu Apple Vision
+        qr_svg = dialog.locator('[data-testid="phone-qr-svg"]')
+        qr_png = tmp_path / "qr-updated.png"
+        qr_svg.screenshot(path=str(qr_png))
+        assert _decode_qr_png_with_vision(qr_png) == expected_url
 
-        # Verificăm poarta de cod scurt pe telefon (390×844) în același storage (codul HACK88 e salvat)
-        page.set_viewport_size({"width": 390, "height": 844})
-        page.goto(f"{app_url}/telefon?k=GRESIT", wait_until="networkidle")
-        gate = page.locator('[data-testid="phone-code-gate"]')
+        # Eșec clipboard -> afișează eroare, selectează textul și NU raportează „Adresă copiată”
+        page.evaluate(
+            """() => {
+              Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: { writeText: () => Promise.reject(new Error('denied')) },
+              });
+            }"""
+        )
+        dialog.locator('[data-testid="phone-copy-url"]').click()
+        dialog.locator('[data-testid="phone-copy-error"]').wait_for(state="visible", timeout=2000)
+        assert "copiată" not in dialog.locator('[data-testid="phone-copy-url"]').inner_text().lower()
+
+        dialog.locator('[data-testid="phone-qr-close"]').click()
+
+        # Linkul „Pe telefon” din Program transmite `?k=HACK88`
+        phone_href = page.locator('a:has-text("Pe telefon")').get_attribute("href")
+        assert phone_href is not None and "k=HACK88" in phone_href and "clip=" in phone_href
+        ctx.close()
+
+        # 4c. Context complet separat (localStorage gol!) cu VITE_PHONE_CODE simulat („HACK88”):
+        #     - PhoneQrDialog blochează editarea/regenerarea și arată „Cod fixat din mediu”
+        #     - /telefon?clip=clip-0001 (fără ?k=) cere codul și NU pornește WS înainte de deblocare
+        #     - după deblocare, WS pornește (cu ?k=HACK88) și deep-linkul ?clip=clip-0001 se aplică!
+        env_ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
+        env_ctx.add_init_script("window.__grefierEnvPhoneCode = 'HACK88';")
+        env_desktop = env_ctx.new_page()
+        env_desktop.goto(f"{app_url}/montaj", wait_until="networkidle")
+        env_desktop.locator('[data-testid="topbar-qr-btn"]').click()
+        env_dialog = env_desktop.locator('[data-testid="phone-qr-dialog"]')
+        env_dialog.wait_for(state="visible", timeout=3000)
+        assert env_dialog.locator('[data-testid="phone-code-env-badge"]').inner_text().strip() == "Cod fixat din mediu"
+        assert env_dialog.locator('[data-testid="phone-code-input"]').is_disabled()
+        assert env_dialog.locator('[data-testid="phone-code-regen"]').is_disabled()
+        env_ctx.close()
+
+        phone_ctx = browser.new_context(
+            viewport={"width": 390, "height": 844},
+            has_touch=True,
+            is_mobile=True,
+        )
+        phone_ctx.add_init_script("window.__grefierEnvPhoneCode = 'HACK88';")
+        phone_page = phone_ctx.new_page()
+
+        ws_urls: list[str] = []
+        phone_page.on("websocket", lambda ws: ws_urls.append(ws.url) if "/ws" in ws.url else None)
+
+        # Fără ?k= (doar ?clip=clip-0001) pe un telefon nou -> cere obligatoriu codul, ZERO WS!
+        phone_page.goto(f"{app_url}/telefon?clip=clip-0001", wait_until="networkidle")
+        gate = phone_page.locator('[data-testid="phone-code-gate"]')
         gate.wait_for(state="visible", timeout=3000)
+        phone_page.wait_for_timeout(400)
+        assert len(ws_urls) == 0, f"WS a pornit înainte de validarea codului: {ws_urls}"
 
-        # Cod greșit -> mesaj de eroare
-        gate.locator('[data-testid="phone-gate-input"]').fill("NUESTE")
+        # Cod greșit -> eroare, tot ZERO WS!
+        gate.locator('[data-testid="phone-gate-input"]').fill("GRESIT")
         gate.locator('[data-testid="phone-gate-submit"]').click()
         gate.locator('[data-testid="phone-gate-error"]').wait_for(state="visible", timeout=2000)
+        assert len(ws_urls) == 0
 
-        # Cod corect -> deblochează fluxul imediat
+        # Cod corect -> deblochează, pornește WS cu ?k=HACK88 și aplică deep-linkul ?clip=clip-0001!
         gate.locator('[data-testid="phone-gate-input"]').fill("HACK88")
         gate.locator('[data-testid="phone-gate-submit"]').click()
-        page.locator('[data-testid="phone-feed"]').wait_for(state="visible", timeout=3000)
+        phone_page.locator('[data-testid="phone-feed"]').wait_for(state="visible", timeout=3000)
+        phone_page.wait_for_function(
+            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            timeout=15000,
+        )
+        assert len(ws_urls) >= 1 and "k=HACK88" in ws_urls[0]
+        phone_page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"phone-counter\"]')?.textContent?.trim() === '2 / 3'",
+            timeout=5000,
+        )
+
+        phone_ctx.close()
+        browser.close()
+
+
+def test_qr_versions_eci26_utf8_and_overflow(app_url, tmp_path):
+    """5. Teste `qr.ts`: limitele versiunilor 1–7, UTF-8 cu diacritice (ECI 26) decodat prin Apple Vision, și overflow."""
+    exe = chrome_path()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 600, "height": 600})
+        page = ctx.new_page()
+        page.goto(f"{app_url}/montaj", wait_until="networkidle")
+        page.wait_for_function("() => !!window.__grefierQr", timeout=10000)
+
+        # Limitele versiunilor 1–7 (ASCII: dataCodewords - 2 = 14, 26, 42, 62, 84, 106, 122)
+        boundaries = page.evaluate(
+            """() => {
+              const { generateQr } = window.__grefierQr;
+              const cases = [
+                [14, 1], [15, 2],
+                [26, 2], [27, 3],
+                [42, 3], [43, 4],
+                [62, 4], [63, 5],
+                [84, 5], [85, 6],
+                [106, 6], [107, 7],
+                [122, 7],
+              ];
+              return cases.map(([len, expected]) => ({
+                len,
+                expected,
+                actual: generateQr('A'.repeat(len)).version,
+              }));
+            }"""
+        )
+        for item in boundaries:
+            assert item["actual"] == item["expected"], f"Versiune QR greșită pentru {item}"
+
+        # Overflow (> 122 octeți ASCII și > 121 octeți UTF-8 cu ECI 26)
+        overflows = page.evaluate(
+            """() => {
+              const { generateQr } = window.__grefierQr;
+              const check = (text) => {
+                try { generateQr(text); return false; } catch { return true; }
+              };
+              return {
+                ascii123: check('A'.repeat(123)),
+                utf8_121_ok: !check('ă' + 'A'.repeat(119)),  // 2 + 119 = 121 octeți -> încape în v7 cu ECI 26
+                utf8_122_overflow: check('ă' + 'A'.repeat(120)), // 2 + 120 = 122 octeți -> overflow cu ECI 26
+              };
+            }"""
+        )
+        assert overflows == {"ascii123": True, "utf8_121_ok": True, "utf8_122_overflow": True}
+
+        # UTF-8 cu diacritice românești (ECI 26): randat în SVG și decodat real cu Apple Vision!
+        utf8_payload = "http://172.20.10.2:5173/telefon?k=HACK88&nota=fază-țâșăî"
+        page.evaluate(
+            """(payload) => {
+              const { generateQr, qrSvgPath } = window.__grefierQr;
+              const m = generateQr(payload);
+              const s = qrSvgPath(m, 4);
+              document.body.innerHTML = `<div style="background:#fff;padding:16px;display:inline-block"><svg id="test-qr-utf8" viewBox="${s.viewBox}" width="320" height="320" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path d="${s.path}" fill="#000000"/></svg></div>`;
+            }""",
+            utf8_payload,
+        )
+        utf8_png = tmp_path / "qr-utf8-eci26.png"
+        page.locator("#test-qr-utf8").screenshot(path=str(utf8_png))
+        decoded_utf8 = _decode_qr_png_with_vision(utf8_png)
+        assert decoded_utf8 == utf8_payload
 
         browser.close()

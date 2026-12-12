@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, Check, Download, Film, Flame, Loader2, Lock, MessageSquare,
-  Send, Sparkles, Volume2, VolumeX, X,
+  ArrowLeft, Check, ChevronDown, ChevronUp, Download, Film, Flame, Loader2, Lock,
+  MessageSquare, Play, Send, Sparkles, Volume2, VolumeX, X,
 } from "lucide-react";
 import { useGrefier } from "@/store/state";
-import { approveClip, createMarker, mediaUrl, rejectClip, sendChat } from "@/lib/api";
+import { approveClip, createMarker, isServerUrl, mediaUrl, rejectClip, sendChat } from "@/lib/api";
+import { connect } from "@/lib/live";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   CLIP_STATUS_LABEL, clipMoment, momentTitle, RIGHTS_SHORT, STATUS_TONE,
 } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { RIGHTS_LABEL, type ChatReply, type ChatRequest, type Clip, type ClipStatus } from "@/lib/contract";
-import { getConfiguredPhoneCode, normalizePhoneCode } from "@/lib/phoneLink";
+import {
+  getActivePhoneKey, getConfiguredPhoneCode, normalizePhoneCode, setActivePhoneKey,
+} from "@/lib/phoneLink";
 import { cn } from "@/lib/utils";
 
 const CHAT_ACTION_LABEL: Record<ChatReply["action"], string> = {
@@ -35,6 +38,8 @@ const CHAT_STATUS_TONE: Record<ChatReply["status"], "accent" | "ok" | "bad"> = {
   failed: "bad",
 };
 
+const CHAT_QUICK_CHIPS = ["Mai scurt", "Mai mult public", "Alt titlu"] as const;
+
 function orderPhoneClips(clips: Clip[]): Clip[] {
   const viewable: Clip[] = [];
   const rendering: Clip[] = [];
@@ -50,11 +55,26 @@ function canSaveClip(clip: Clip): boolean {
   return clip.rights === "own" || clip.rights === "written_consent";
 }
 
+function mergeChatRequests(serverReqs: ChatRequest[], localReqs: ChatRequest[]): ChatRequest[] {
+  if (localReqs.length === 0) return serverReqs;
+  const seen = new Set(serverReqs.map((r) => r.id));
+  const merged = serverReqs.slice();
+  for (const r of localReqs) {
+    if (!seen.has(r.id)) {
+      seen.add(r.id);
+      merged.push(r);
+    }
+  }
+  return merged;
+}
+
 function PhoneCodeGate({
   expected,
+  hadUrlCode,
   onUnlock,
 }: {
   expected: string;
+  hadUrlCode: boolean;
   onUnlock: (code: string) => void;
 }) {
   const [input, setInput] = useState("");
@@ -83,7 +103,9 @@ function PhoneCodeGate({
         </div>
         <h1 className="mt-3 text-xl font-extrabold">Introdu codul scurt</h1>
         <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
-          Codul din adresă nu se potrivește. Scrie codul afișat pe laptop lângă codul QR.
+          {hadUrlCode
+            ? "Codul din adresă nu se potrivește. Scrie codul afișat pe laptop lângă codul QR."
+            : "Scrie codul scurt afișat pe laptop lângă codul QR pentru a deschide fluxul."}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3">
@@ -123,6 +145,7 @@ function PhoneSlide({
   active,
   soundOn,
   onToggleSound,
+  onForceMute,
   onDecide,
   busy,
   decisionNote,
@@ -131,6 +154,7 @@ function PhoneSlide({
   active: boolean;
   soundOn: boolean;
   onToggleSound: () => void;
+  onForceMute: () => void;
   onDecide: (clip: Clip, action: "approve" | "reject") => void;
   busy: boolean;
   decisionNote: string | null;
@@ -139,7 +163,9 @@ function PhoneSlide({
   const moment = clipMoment(state, clip);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [broken, setBroken] = useState(false);
+  const [playBlocked, setPlayBlocked] = useState(false);
   const [reasonExpanded, setReasonExpanded] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [saveNote, setSaveNote] = useState<string | null>(null);
 
   const src = mediaUrl(clip.files.final);
@@ -151,21 +177,70 @@ function PhoneSlide({
 
   useEffect(() => {
     setBroken(false);
+    setPlayBlocked(false);
   }, [clip.id, src]);
 
-  // Controlează redarea și sunetul pe slide-ul activ.
+  // Controlează redarea și sunetul pe slide-ul activ, cu fallback mut și buton de pornire dacă play() e refuzat.
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !showVideo) return;
-    v.muted = !soundOn;
-    if (active) {
-      v.play().catch(() => {
-        // Autoplay cu sunet poate fi blocat înainte de gestul utilizatorului.
-      });
-    } else {
+    let cancelled = false;
+
+    if (!active) {
       v.pause();
+      setPlayBlocked(false);
+      return;
     }
-  }, [active, soundOn, showVideo]);
+
+    v.muted = !soundOn;
+    const attemptPlay = async () => {
+      try {
+        await v.play();
+        if (!cancelled) setPlayBlocked(false);
+      } catch {
+        if (cancelled) return;
+        if (!v.muted) {
+          v.muted = true;
+          onForceMute();
+          try {
+            await v.play();
+            if (!cancelled) setPlayBlocked(false);
+            return;
+          } catch {
+            if (cancelled) return;
+          }
+        }
+        setPlayBlocked(true);
+      }
+    };
+    void attemptPlay();
+    return () => {
+      cancelled = true;
+    };
+  }, [active, soundOn, showVideo, onForceMute]);
+
+  const handleManualPlay = async () => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = !soundOn;
+    try {
+      await v.play();
+      setPlayBlocked(false);
+    } catch {
+      if (!v.muted) {
+        v.muted = true;
+        onForceMute();
+        try {
+          await v.play();
+          setPlayBlocked(false);
+          return;
+        } catch {
+          // rămâne blocat
+        }
+      }
+      setPlayBlocked(true);
+    }
+  };
 
   const title = momentTitle(moment, clip);
   const score = moment?.score_total ?? null;
@@ -175,25 +250,48 @@ function PhoneSlide({
   const isApproved = clip.status === "approved";
   const isRejected = clip.status === "rejected";
 
-  const handleSave = () => {
-    if (!allowSave) return;
+  const handleSave = async () => {
+    if (!allowSave || saving) return;
     if (!src || broken || state?.clock.mode === "example") {
       setSaveNote(
         state?.clock.mode === "example"
           ? "Mod exemplu: fișierul MP4 e disponibil pe serverul live."
           : "Fișierul clipului nu este încă disponibil pe server.",
       );
-      setTimeout(() => setSaveNote(null), 2600);
+      window.setTimeout(() => setSaveNote(null), 2600);
       return;
     }
-    const a = document.createElement("a");
-    a.href = src;
-    a.download = `${clip.id}.mp4`;
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+
+    setSaving(true);
+    setSaveNote(null);
+    let objectUrl: string | null = null;
+    try {
+      const key = getActivePhoneKey();
+      const headers = key && isServerUrl(src) ? { "X-Grefier-Key": key } : undefined;
+      const res = await fetch(src, headers ? { headers } : undefined);
+      if (!res.ok) {
+        throw new Error(`Descărcarea a eșuat (${res.status}).`);
+      }
+      const blob = await res.blob();
+      objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = `${clip.id}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      const toRevoke = objectUrl;
+      objectUrl = null;
+      window.setTimeout(() => URL.revokeObjectURL(toRevoke), 1000);
+    } catch (err) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setSaveNote(err instanceof Error ? err.message : "Nu pot salva clipul.");
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const effectiveSoundOn = soundOn && !playBlocked;
 
   return (
     <section
@@ -201,6 +299,7 @@ function PhoneSlide({
       data-clip-id={clip.id}
       data-rights={clip.rights}
       data-status={clip.status}
+      data-active={active ? "true" : "false"}
       className="relative flex h-[100dvh] w-full shrink-0 snap-start items-center justify-center overflow-hidden bg-bg"
     >
       {/* Fundal video 9:16 pe tot ecranul */}
@@ -212,12 +311,12 @@ function PhoneSlide({
           poster={poster ?? undefined}
           playsInline
           loop
-          muted={!soundOn}
+          muted={!effectiveSoundOn}
           controlsList={isPreviewOnly ? "nodownload noplaybackrate" : undefined}
           disablePictureInPicture={isPreviewOnly}
           onContextMenu={isPreviewOnly ? (e) => e.preventDefault() : undefined}
           onError={() => setBroken(true)}
-          onClick={onToggleSound}
+          onClick={playBlocked ? () => void handleManualPlay() : onToggleSound}
           className="h-full w-full bg-bg object-contain"
         />
       ) : (
@@ -247,30 +346,66 @@ function PhoneSlide({
         </div>
       )}
 
+      {/* Colț discret pe previzualizarea organizatorului */}
+      {showVideo && isPreviewOnly && (
+        <div
+          data-testid="phone-preview-watermark"
+          className="pointer-events-none absolute left-3 top-16 z-20 rounded bg-black/75 px-2.5 py-1 text-[13px] font-semibold text-ink/85 ring-1 ring-white/20"
+        >
+          folosit doar la HACKSTAGE
+        </div>
+      )}
+
       {/* Buton clar de sunet (activat la tap pe telefon) */}
       {showVideo && (
         <button
           type="button"
           data-testid="phone-sound-btn"
-          aria-pressed={soundOn}
-          aria-label={soundOn ? "Oprește sunetul" : "Pornește sunetul"}
-          onClick={onToggleSound}
+          aria-pressed={effectiveSoundOn}
+          aria-label={effectiveSoundOn ? "Oprește sunetul" : "Pornește sunetul"}
+          onClick={playBlocked ? () => void handleManualPlay() : onToggleSound}
           className={cn(
             "absolute right-3 top-16 z-20 flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-bold shadow-lg backdrop-blur-xs transition-colors",
-            soundOn
+            effectiveSoundOn
               ? "bg-ok/20 text-ok ring-1 ring-ok/60"
-              : "bg-black/70 text-ink ring-1 ring-white/25",
+              : "bg-black/75 text-ink ring-1 ring-white/25",
           )}
         >
-          {soundOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-          <span>{soundOn ? "Sunet pornit" : "Fără sunet"}</span>
+          {effectiveSoundOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+          <span>{effectiveSoundOn ? "Sunet pornit" : "Fără sunet"}</span>
         </button>
       )}
 
-      {/* Scrim jos peste video: scor, motiv, drepturi, Aprobă / Respinge / Salvează */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[58%] bg-gradient-to-t from-black/95 via-black/75 to-transparent" />
+      {/* Buton clar de pornire dacă browserul a blocat redarea automată */}
+      {showVideo && active && playBlocked && (
+        <button
+          type="button"
+          data-testid="phone-play-btn"
+          onClick={() => void handleManualPlay()}
+          className="absolute z-20 flex min-h-12 items-center gap-2 rounded-full bg-black/85 px-5 py-3 text-base font-extrabold text-ink shadow-xl ring-2 ring-accent/80 backdrop-blur-xs"
+        >
+          <Play className="size-5 fill-current text-accent" />
+          <span>Pornește redarea</span>
+        </button>
+      )}
 
-      <div className="absolute inset-x-0 bottom-[74px] z-20 flex flex-col gap-2 px-3.5 pb-1">
+      {/* Scrim jos compact peste video */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[46%] bg-gradient-to-t from-black/95 via-black/80 to-transparent" />
+
+      <div className="absolute inset-x-0 bottom-[calc(74px+env(safe-area-inset-bottom))] z-20 flex flex-col gap-1.5 px-3.5 pb-1">
+        {/* Rândul de sus: stare + eticheta AI compactă */}
+        <div className="flex items-center gap-1.5 text-sm">
+          <StatusBadge testId="phone-clip-status" tone={STATUS_TONE[clip.status]}>
+            {CLIP_STATUS_LABEL[clip.status]}
+          </StatusBadge>
+          <span
+            data-testid="phone-ai-disclosure"
+            className="truncate rounded-sm bg-black/75 px-2 py-0.5 text-[13px] font-semibold text-ink ring-1 ring-inset ring-white/20"
+          >
+            Montat automat cu AI
+          </span>
+        </div>
+
         {/* Titlu + Scor */}
         <div className="flex items-end justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -294,17 +429,14 @@ function PhoneSlide({
           )}
         </div>
 
-        {/* Insigne: stare, încredere, drepturi, AI */}
-        <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <StatusBadge testId="phone-clip-status" tone={STATUS_TONE[clip.status]}>
-            {CLIP_STATUS_LABEL[clip.status]}
-          </StatusBadge>
+        {/* Metadate compacte pe un singur rând: încredere + drepturi */}
+        <div className="flex items-center gap-1.5 text-sm">
           {confidence != null && (
             <span
               data-testid="phone-clip-confidence"
               className={cn(
-                "tabular rounded-sm bg-black/55 px-2 py-0.5 text-[13px] font-semibold ring-1 ring-inset ring-white/15",
-                confidence < 0.6 ? "text-warn" : "text-ink-soft",
+                "tabular shrink-0 rounded-sm bg-black/75 px-2 py-0.5 text-[13px] font-semibold ring-1 ring-inset ring-white/20",
+                confidence < 0.6 ? "text-warn" : "text-ink",
               )}
             >
               încredere {num(confidence, 2)}
@@ -322,58 +454,56 @@ function PhoneSlide({
             <span
               data-testid="phone-clip-rights"
               title={RIGHTS_LABEL[clip.rights]}
-              className="rounded-sm bg-black/55 px-2 py-0.5 text-[13px] font-semibold text-ink-soft ring-1 ring-inset ring-white/15"
+              className="truncate rounded-sm bg-black/75 px-2 py-0.5 text-[13px] font-semibold text-ink ring-1 ring-inset ring-white/20"
             >
               {RIGHTS_SHORT[clip.rights]}
             </span>
           )}
-          <span
-            data-testid="phone-ai-disclosure"
-            className="rounded-sm bg-black/55 px-2 py-0.5 text-[13px] font-semibold text-ink-soft ring-1 ring-inset ring-white/15"
-          >
-            Montat automat cu AI
-          </span>
         </div>
 
-        {/* Motivul într-un rând (extensibil la tap) */}
+        {/* Motivul (2 rânduri, extensibil la tap, cu chevron discret) */}
         <button
           type="button"
           data-testid="phone-clip-reason"
+          aria-expanded={reasonExpanded}
           onClick={() => setReasonExpanded((v) => !v)}
-          className="w-full text-left text-sm leading-snug text-ink-soft"
+          className="flex w-full items-start justify-between gap-2 py-1 text-left text-sm leading-snug text-ink-soft"
         >
-          <span className={reasonExpanded ? "block whitespace-normal" : "block truncate"}>
+          <span className={reasonExpanded ? "min-w-0 flex-1 whitespace-normal" : "line-clamp-2 min-w-0 flex-1"}>
             {reason}
           </span>
+          {reasonExpanded ? (
+            <ChevronUp className="mt-0.5 size-4 shrink-0 text-ink-muted" />
+          ) : (
+            <ChevronDown className="mt-0.5 size-4 shrink-0 text-ink-muted" />
+          )}
         </button>
 
         {/* Note / erori */}
         {(decisionNote || saveNote) && (
           <div
             data-testid="phone-clip-note"
-            className="rounded bg-black/80 px-2.5 py-1.5 text-sm font-medium text-warn ring-1 ring-warn/40"
+            className="rounded bg-black/85 px-2.5 py-1.5 text-sm font-medium text-warn ring-1 ring-warn/40"
           >
             {decisionNote ?? saveNote}
           </div>
         )}
 
-        {/* Butoane mari pentru degetul mare (min-h-12) */}
+        {/* Butoane mari pentru degetul mare (dreapta = Aprobă galben plin) */}
         <div className="mt-0.5 flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="phone-approve-btn"
-            disabled={busy || locked || isApproved || isRendering}
-            onClick={() => onDecide(clip, "approve")}
-            className={cn(
-              "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-base font-extrabold transition-all",
-              isApproved
-                ? "bg-ok/20 text-ok ring-1 ring-inset ring-ok/50"
-                : "bg-accent text-accent-ink hover:brightness-105 disabled:opacity-50",
-            )}
-          >
-            <Check className="size-5 shrink-0" />
-            <span>{isApproved ? "Aprobat" : "Aprobă"}</span>
-          </button>
+          {allowSave && (
+            <button
+              type="button"
+              data-testid="phone-save-btn"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              title={`Salvează (${RIGHTS_LABEL[clip.rights]})`}
+              className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-panel/90 px-3 text-sm font-bold text-ink ring-1 ring-inset ring-rule hover:border-accent hover:text-accent disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="size-4 shrink-0 animate-spin" /> : <Download className="size-4 shrink-0" />}
+              <span>{saving ? "Se salvează…" : "Salvează"}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -391,18 +521,21 @@ function PhoneSlide({
             <span>{isRejected ? "Respins" : "Respinge"}</span>
           </button>
 
-          {allowSave && (
-            <button
-              type="button"
-              data-testid="phone-save-btn"
-              onClick={handleSave}
-              title={`Salvează (${RIGHTS_LABEL[clip.rights]})`}
-              className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-panel/90 px-3.5 text-sm font-bold text-ink ring-1 ring-inset ring-rule hover:border-accent hover:text-accent"
-            >
-              <Download className="size-4 shrink-0" />
-              <span>Salvează</span>
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="phone-approve-btn"
+            disabled={busy || locked || isApproved || isRendering}
+            onClick={() => onDecide(clip, "approve")}
+            className={cn(
+              "flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-base font-extrabold transition-all",
+              isApproved
+                ? "bg-ok/20 text-ok ring-1 ring-inset ring-ok/50"
+                : "bg-accent text-accent-ink hover:brightness-105 disabled:opacity-50",
+            )}
+          >
+            <Check className="size-5 shrink-0" />
+            <span>{isApproved ? "Aprobat" : "Aprobă"}</span>
+          </button>
         </div>
       </div>
     </section>
@@ -421,13 +554,32 @@ function PhoneChatDrawer({
   onJumpToClip: (clipId: string) => void;
 }) {
   const state = useGrefier((s) => s.state);
+  const localChatRequests = useGrefier((s) => s.localChatRequests);
   const addChatRequest = useGrefier((s) => s.addChatRequest);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
 
-  const requests = useMemo(() => state?.chat.requests ?? [], [state?.chat.requests]);
+  const startedAt = state?.clock.started_at ?? "";
+
+  useEffect(() => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setSending(false);
+    setNote(null);
+  }, [startedAt]);
+
+  useEffect(() => () => {
+    chatAbortRef.current?.abort();
+  }, []);
+
+  const requests = useMemo(
+    () => mergeChatRequests(state?.chat.requests ?? [], localChatRequests),
+    [state?.chat.requests, localChatRequests],
+  );
   const replies = useMemo(() => state?.chat.replies ?? [], [state?.chat.replies]);
 
   const repliesByReq = useMemo(() => {
@@ -453,10 +605,15 @@ function PhoneChatDrawer({
 
   if (!open) return null;
 
+  const activeMoment = activeClip ? clipMoment(state, activeClip) : null;
+  const activeTitle = activeClip ? momentTitle(activeMoment, activeClip) : null;
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text || sending || !state) return;
+
+    const eveningAtSend = state.clock.started_at;
     setSending(true);
     setNote(null);
 
@@ -481,8 +638,11 @@ function PhoneChatDrawer({
       return;
     }
 
+    const ctrl = new AbortController();
+    chatAbortRef.current = ctrl;
     try {
-      const res = await sendChat(payload);
+      const res = await sendChat(payload, ctrl.signal);
+      if (useGrefier.getState().state?.clock.started_at !== eveningAtSend) return;
       if ("fallback" in res) {
         const localReq: ChatRequest = {
           id: `chat-local-${Date.now()}`,
@@ -499,11 +659,18 @@ function PhoneChatDrawer({
         setDraft("");
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (useGrefier.getState().state?.clock.started_at !== eveningAtSend) return;
       setNote(err instanceof Error ? err.message : "Nu pot trimite mesajul.");
     } finally {
-      setSending(false);
+      if (chatAbortRef.current === ctrl) {
+        chatAbortRef.current = null;
+        setSending(false);
+      }
     }
   };
+
+  const hasDraft = draft.trim().length > 0;
 
   return (
     <div
@@ -520,17 +687,27 @@ function PhoneChatDrawer({
         data-testid="phone-chat-drawer"
         className="flex h-[74dvh] w-full max-w-[430px] flex-col rounded-t-2xl border-t border-rule bg-panel text-ink shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-rule px-4 py-3">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="size-5 text-accent" />
-            <h2 className="text-base font-extrabold">Chat cu Grefier</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-rule px-4 py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="size-5 shrink-0 text-accent" />
+              <h2 className="text-base font-extrabold">Chat cu Grefier</h2>
+            </div>
+            {activeClip && activeTitle && (
+              <p
+                data-testid="phone-chat-subtitle"
+                className="tabular mt-0.5 truncate text-[13px] text-ink-soft"
+              >
+                Despre: {activeTitle} · {duration(activeClip.duration_s)}
+              </p>
+            )}
           </div>
           <button
             type="button"
             data-testid="phone-chat-close"
             onClick={onClose}
             aria-label="Închide chatul"
-            className="rounded-lg p-1.5 text-ink-soft hover:bg-panel-2 hover:text-ink"
+            className="flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-panel-2 hover:text-ink"
           >
             <X className="size-5" />
           </button>
@@ -568,7 +745,10 @@ function PhoneChatDrawer({
                       <StatusBadge tone={CHAT_STATUS_TONE[rep.status]}>
                         {CHAT_ACTION_LABEL[rep.action]} · {CHAT_STATUS_LABEL[rep.status]}
                       </StatusBadge>
-                      {rep.clip_id && (
+                    </div>
+                    <p className="leading-snug text-ink-soft">{rep.text}</p>
+                    {rep.clip_id && (
+                      <div className="mt-2 flex">
                         <button
                           type="button"
                           data-testid="phone-chat-clip-link"
@@ -576,13 +756,12 @@ function PhoneChatDrawer({
                             onJumpToClip(rep.clip_id!);
                             onClose();
                           }}
-                          className="rounded bg-panel-2 px-2 py-0.5 text-[13px] font-semibold text-accent hover:bg-accent/20"
+                          className="flex min-h-9 items-center rounded-lg border border-accent/40 bg-panel-2 px-3 text-sm font-semibold text-accent hover:bg-accent/20"
                         >
                           Vezi clipul
                         </button>
-                      )}
-                    </div>
-                    <p className="leading-snug text-ink-soft">{rep.text}</p>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -599,7 +778,10 @@ function PhoneChatDrawer({
                 <StatusBadge tone={CHAT_STATUS_TONE[rep.status]}>
                   {CHAT_ACTION_LABEL[rep.action]} · {CHAT_STATUS_LABEL[rep.status]}
                 </StatusBadge>
-                {rep.clip_id && (
+              </div>
+              <p className="leading-snug text-ink-soft">{rep.text}</p>
+              {rep.clip_id && (
+                <div className="mt-2 flex">
                   <button
                     type="button"
                     data-testid="phone-chat-clip-link"
@@ -607,13 +789,12 @@ function PhoneChatDrawer({
                       onJumpToClip(rep.clip_id!);
                       onClose();
                     }}
-                    className="rounded bg-panel-2 px-2 py-0.5 text-[13px] font-semibold text-accent hover:bg-accent/20"
+                    className="flex min-h-9 items-center rounded-lg border border-accent/40 bg-panel-2 px-3 text-sm font-semibold text-accent hover:bg-accent/20"
                   >
                     Vezi clipul
                   </button>
-                )}
-              </div>
-              <p className="leading-snug text-ink-soft">{rep.text}</p>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -624,8 +805,30 @@ function PhoneChatDrawer({
           </div>
         )}
 
-        <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-rule bg-panel p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {/* Chip-uri rapide mereu disponibile */}
+        <div
+          data-testid="phone-chat-chips"
+          className="flex items-center gap-2 overflow-x-auto border-t border-rule bg-panel px-3 pt-2.5 pb-1"
+        >
+          {CHAT_QUICK_CHIPS.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              data-testid="phone-chat-chip"
+              onClick={() => {
+                setDraft(chip);
+                inputRef.current?.focus();
+              }}
+              className="shrink-0 rounded-full border border-rule bg-panel-2 px-3 py-1.5 text-[13px] font-semibold text-ink-soft hover:border-accent/60 hover:text-ink"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSend} className="flex items-center gap-2 bg-panel px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <input
+            ref={inputRef}
             data-testid="phone-chat-input"
             type="text"
             value={draft}
@@ -636,9 +839,14 @@ function PhoneChatDrawer({
           <button
             type="submit"
             data-testid="phone-chat-send"
-            disabled={sending || !draft.trim()}
+            disabled={sending || !hasDraft}
             aria-label="Trimite"
-            className="flex min-h-12 min-w-12 items-center justify-center rounded-lg border border-accent/60 bg-accent/20 px-3.5 text-accent hover:bg-accent/30 disabled:opacity-40"
+            className={cn(
+              "flex min-h-12 min-w-12 items-center justify-center rounded-lg px-3.5 transition-colors",
+              hasDraft && !sending
+                ? "bg-accent text-accent-ink hover:brightness-105"
+                : "border border-rule bg-panel-2 text-ink-muted opacity-50",
+            )}
           >
             <Send className="size-5" />
           </button>
@@ -651,26 +859,37 @@ function PhoneChatDrawer({
 /** Pagina de telefon (B8): coada ca flux vertical pe tot ecranul, Aprobă/Respinge, „Asta!” și chat. */
 export function Phone() {
   const state = useGrefier((s) => s.state);
+  const localChatRequests = useGrefier((s) => s.localChatRequests);
   const link = useGrefier((s) => s.link);
   const apply = useGrefier((s) => s.apply);
   const addLocalMarker = useGrefier((s) => s.addLocalMarker);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Validare cod scurt ?k= (când există cod configurat și parametrul din URL nu se potrivește).
+  // Poartă cod scurt ?k=: când există cod configurat (din VITE_PHONE_CODE sau salvat),
+  // cere codul obligatoriu și NU pornește WebSocket-ul înainte de validare.
   const configuredCode = getConfiguredPhoneCode();
   const urlCode = searchParams.get("k");
-  const [unlocked, setUnlocked] = useState(false);
+  const normalizedUrlCode = urlCode ? normalizePhoneCode(urlCode) : "";
+  const [unlockedCode, setUnlockedCode] = useState<string | null>(null);
   const needsCodeGate =
-    !unlocked &&
+    !unlockedCode &&
     !!configuredCode &&
-    urlCode !== null &&
-    normalizePhoneCode(urlCode) !== configuredCode;
+    (!normalizedUrlCode || normalizedUrlCode !== configuredCode);
+
+  const validatedKey = unlockedCode ?? (normalizedUrlCode || configuredCode);
+
+  // Conectăm WebSocket-ul DOAR după trecerea porții de cod scurt.
+  useEffect(() => {
+    if (needsCodeGate) return;
+    setActivePhoneKey(validatedKey ?? null);
+    return connect(validatedKey ?? null);
+  }, [needsCodeGate, validatedKey]);
 
   const clips = useMemo(() => orderPhoneClips(state?.clips ?? []), [state?.clips]);
   const deepLinkClipId = searchParams.get("clip");
 
   const feedRef = useRef<HTMLDivElement | null>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
 
@@ -691,6 +910,21 @@ export function Phone() {
 
   const startedAt = state?.clock.started_at ?? "";
 
+  const activeClip = useMemo(() => {
+    if (clips.length === 0) return null;
+    if (activeClipId) {
+      const found = clips.find((c) => c.id === activeClipId);
+      if (found) return found;
+    }
+    return clips[0];
+  }, [clips, activeClipId]);
+
+  const activeIndex = activeClip ? clips.findIndex((c) => c.id === activeClip.id) : 0;
+
+  // Resetare la schimbarea serii (started_at).
+  const appliedDeepLinkRef = useRef<string | null>(null);
+  const prevClipIdsRef = useRef<string[]>([]);
+
   useEffect(() => {
     astaAbortRef.current?.abort();
     astaAbortRef.current = null;
@@ -698,11 +932,68 @@ export function Phone() {
     setAstaNote(null);
     seenReadyRef.current = null;
     setNewReadyClipId(null);
+    setActiveClipId(null);
+    appliedDeepLinkRef.current = null;
+    prevClipIdsRef.current = [];
   }, [startedAt]);
 
   useEffect(() => () => {
     astaAbortRef.current?.abort();
   }, []);
+
+  // Dacă un clip nou este inserat la începutul listei, păstrăm poziția de scroll pe clipul activ (după ID).
+  useLayoutEffect(() => {
+    const ids = clips.map((c) => c.id);
+    const prevIds = prevClipIdsRef.current;
+    prevClipIdsRef.current = ids;
+
+    if (!activeClipId || prevIds.length === 0) return;
+    const prevIdx = prevIds.indexOf(activeClipId);
+    const nextIdx = ids.indexOf(activeClipId);
+    if (prevIdx >= 0 && nextIdx >= 0 && nextIdx !== prevIdx) {
+      const el = feedRef.current;
+      if (el) {
+        const slide = el.querySelector<HTMLElement>(`[data-clip-id="${CSS.escape(activeClipId)}"]`);
+        if (slide) {
+          el.scrollTo({ top: slide.offsetTop, behavior: "instant" as ScrollBehavior });
+        }
+      }
+    }
+  }, [clips, activeClipId]);
+
+  // Sincronizează clipul activ prin IntersectionObserver (după clip.id, nu după index).
+  const clipIdsKey = useMemo(() => clips.map((c) => c.id).join("|"), [clips]);
+  useEffect(() => {
+    if (needsCodeGate) return;
+    const root = feedRef.current;
+    if (!root || clips.length === 0) return;
+
+    if (typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        let bestId: string | null = null;
+        let bestRatio = 0.5;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
+            const id = (entry.target as HTMLElement).dataset.clipId ?? null;
+            if (id) {
+              bestId = id;
+              bestRatio = entry.intersectionRatio;
+            }
+          }
+        }
+        if (bestId) {
+          setActiveClipId(bestId);
+          setNewReadyClipId((cur) => (cur === bestId ? null : cur));
+        }
+      },
+      { root, threshold: [0.55, 0.75] },
+    );
+
+    const nodes = root.querySelectorAll<HTMLElement>("[data-clip-id]");
+    nodes.forEach((n) => obs.observe(n));
+    return () => obs.disconnect();
+  }, [needsCodeGate, clipIdsKey, clips.length]);
 
   const scrollToClip = useCallback(
     (clipId: string, behavior: ScrollBehavior = "smooth") => {
@@ -717,21 +1008,21 @@ export function Phone() {
           el.scrollTo({ top: idx * el.clientHeight, behavior });
         }
       }
-      setActiveIndex(idx);
+      setActiveClipId(clipId);
       setNewReadyClipId(null);
     },
     [clips],
   );
 
-  // Deep-link ?clip=<id>: sare direct la clipul cerut o singură dată când apare în listă.
-  const appliedDeepLinkRef = useRef<string | null>(null);
+  // Deep-link ?clip=<id>: se aplică NUMAI după deblocarea porții de cod și montarea fluxului.
   useEffect(() => {
-    if (!deepLinkClipId || clips.length === 0) return;
+    if (needsCodeGate) return;
+    if (!deepLinkClipId || clips.length === 0 || !feedRef.current) return;
     if (appliedDeepLinkRef.current === deepLinkClipId) return;
     if (!clips.some((c) => c.id === deepLinkClipId)) return;
     appliedDeepLinkRef.current = deepLinkClipId;
     scrollToClip(deepLinkClipId, "instant" as ScrollBehavior);
-  }, [deepLinkClipId, clips, scrollToClip]);
+  }, [needsCodeGate, deepLinkClipId, clips, scrollToClip]);
 
   // Detectează clipuri noi ready/review sosite după încărcarea inițială.
   useEffect(() => {
@@ -744,23 +1035,30 @@ export function Phone() {
     const fresh = readyIds.find((id) => !seenReadyRef.current!.has(id));
     for (const id of readyIds) seenReadyRef.current.add(id);
     if (fresh) {
-      const activeClip = clips[activeIndex];
-      if (activeClip && activeClip.id !== fresh) {
+      const curActiveId = activeClip?.id ?? clips[0]?.id ?? null;
+      if (curActiveId && curActiveId !== fresh) {
         setNewReadyClipId(fresh);
       }
     }
-  }, [clips, activeIndex]);
+  }, [clips, activeClip?.id]);
 
   const handleScroll = useCallback(() => {
     const el = feedRef.current;
-    if (!el || el.clientHeight <= 0) return;
+    if (!el || el.clientHeight <= 0 || clips.length === 0) return;
     const idx = Math.round(el.scrollTop / el.clientHeight);
     const clamped = Math.max(0, Math.min(clips.length - 1, idx));
-    setActiveIndex(clamped);
-    if (newReadyClipId && clips[clamped]?.id === newReadyClipId) {
-      setNewReadyClipId(null);
+    const targetId = clips[clamped]?.id ?? null;
+    if (targetId) {
+      setActiveClipId(targetId);
+      if (newReadyClipId && targetId === newReadyClipId) {
+        setNewReadyClipId(null);
+      }
     }
   }, [clips, newReadyClipId]);
+
+  const handleForceMute = useCallback(() => {
+    setSoundOn(false);
+  }, []);
 
   const handleDecide = useCallback(
     async (clip: Clip, action: "approve" | "reject") => {
@@ -785,14 +1083,13 @@ export function Phone() {
         return next;
       });
 
-      const statusBefore = clip.status;
       try {
         const updated = await (action === "approve" ? approveClip(clip.id) : rejectClip(clip.id));
         const curState = useGrefier.getState().state;
         if (curState?.clock.started_at !== state.clock.started_at) return;
         const curClip = curState.clips.find((c) => c.id === clip.id);
-        // WebSocket-ul e autoritar: aplicăm răspunsul HTTP doar dacă WS nu a schimbat deja starea.
-        if (curClip && curClip.status === statusBefore) {
+        // WebSocket-ul e autoritar: aplicăm răspunsul HTTP doar dacă obiectul clipului nu a fost înlocuit de WS.
+        if (curClip === clip) {
           apply({ type: "clip.updated", seq: -1, t: curState.clock.now_t, data: updated });
         }
       } catch (err) {
@@ -849,8 +1146,10 @@ export function Phone() {
         tone: "warn",
       });
     } finally {
-      if (astaAbortRef.current === ctrl) astaAbortRef.current = null;
-      astaInFlightRef.current = false;
+      if (astaAbortRef.current === ctrl) {
+        astaAbortRef.current = null;
+        astaInFlightRef.current = false;
+      }
     }
   }, [state, addLocalMarker]);
 
@@ -864,8 +1163,10 @@ export function Phone() {
     return (
       <PhoneCodeGate
         expected={configuredCode}
+        hadUrlCode={urlCode !== null}
         onUnlock={(code) => {
-          setUnlocked(true);
+          setActivePhoneKey(code);
+          setUnlockedCode(code);
           const next = new URLSearchParams(searchParams);
           next.set("k", code);
           setSearchParams(next, { replace: true });
@@ -874,8 +1175,8 @@ export function Phone() {
     );
   }
 
-  const activeClip = clips[activeIndex] ?? clips[0] ?? null;
-  const chatCount = (state?.chat.requests.length ?? 0) + (state?.chat.replies.length ?? 0);
+  const mergedRequests = mergeChatRequests(state?.chat.requests ?? [], localChatRequests);
+  const chatCount = mergedRequests.length + (state?.chat.replies.length ?? 0);
   const linkLabel =
     link !== "open"
       ? "serverul nu răspunde"
@@ -892,7 +1193,7 @@ export function Phone() {
       {/* Overlay compact sus */}
       <header
         data-testid="phone-topbar"
-        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-3 pb-5 pt-2.5"
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-3 pb-4 pt-2"
       >
         <div className="pointer-events-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -901,37 +1202,21 @@ export function Phone() {
               data-testid="phone-back-montaj"
               title="Înapoi la Montaj"
               aria-label="Înapoi la Montaj"
-              className="flex size-9 items-center justify-center rounded-full bg-black/60 text-ink-soft ring-1 ring-white/15 hover:text-ink"
+              className="flex size-11 items-center justify-center rounded-full bg-black/70 text-ink-soft ring-1 ring-white/20 hover:text-ink"
             >
-              <ArrowLeft className="size-4" />
+              <ArrowLeft className="size-5" />
             </Link>
             <StatusBadge testId="phone-link-badge" tone={linkTone}>
               {linkLabel}
             </StatusBadge>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span
-              data-testid="phone-counter"
-              className="tabular rounded-full bg-black/60 px-2.5 py-1 text-sm font-bold text-ink ring-1 ring-white/15"
-            >
-              {clips.length > 0 ? `${Math.min(activeIndex + 1, clips.length)} / ${clips.length}` : "0 / 0"}
-            </span>
-            <button
-              type="button"
-              data-testid="phone-header-chat-btn"
-              onClick={() => setChatOpen(true)}
-              aria-label="Deschide chatul"
-              className="relative flex size-9 items-center justify-center rounded-full bg-black/60 text-ink ring-1 ring-white/15 hover:text-accent"
-            >
-              <MessageSquare className="size-4" />
-              {chatCount > 0 && (
-                <span className="tabular absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-panel-2 text-[11px] font-bold text-accent ring-1 ring-accent/60">
-                  {chatCount}
-                </span>
-              )}
-            </button>
-          </div>
+          <span
+            data-testid="phone-counter"
+            className="tabular rounded-full bg-black/70 px-3 py-1.5 text-sm font-bold text-ink ring-1 ring-white/20"
+          >
+            {clips.length > 0 ? `${Math.min(activeIndex + 1, clips.length)} / ${clips.length}` : "0 / 0"}
+          </span>
         </div>
 
         {/* Pilulă „Clip nou gata” când intră un clip nou pe alt slide */}
@@ -969,15 +1254,16 @@ export function Phone() {
             </p>
           </div>
         ) : (
-          clips.map((clip, i) => {
+          clips.map((clip) => {
             const key = `${startedAt}::${clip.id}`;
             return (
               <PhoneSlide
                 key={clip.id}
                 clip={clip}
-                active={i === activeIndex}
+                active={activeClip?.id === clip.id}
                 soundOn={soundOn}
                 onToggleSound={() => setSoundOn((v) => !v)}
+                onForceMute={handleForceMute}
                 onDecide={handleDecide}
                 busy={!!busyKeys[key]}
                 decisionNote={decisionNotes[key] ?? null}
@@ -987,19 +1273,17 @@ export function Phone() {
         )}
       </div>
 
-      {/* Confirmare flotantă pentru „Asta!” */}
+      {/* Confirmare flotantă pentru „Asta!” — sus, ca să nu acopere niciodată Aprobă / Respinge */}
       {astaNote && (
         <div
           data-testid="phone-asta-note"
-          className={cn(
-            "pointer-events-none absolute inset-x-3.5 bottom-[74px] z-30 flex justify-center",
-          )}
+          className="pointer-events-none absolute inset-x-3.5 top-[116px] z-30 flex justify-center"
         >
           <span
             className={cn(
-              "rounded-full px-3.5 py-1.5 text-sm font-bold shadow-lg ring-1",
+              "rounded-full px-3.5 py-1.5 text-sm font-extrabold shadow-lg ring-1",
               astaNote.tone === "ok"
-                ? "bg-[#f97316] text-white ring-[#fdba74]/70"
+                ? "bg-[#f97316] text-accent-ink ring-[#fdba74]/70"
                 : "bg-panel text-warn ring-warn/60",
             )}
           >
@@ -1008,7 +1292,7 @@ export function Phone() {
         </div>
       )}
 
-      {/* Bara de jos permanentă: butonul mare „Asta!” + câmp compact de chat */}
+      {/* Bara de jos permanentă: „Asta!” în stânga + chat cu badge în dreapta */}
       <div
         data-testid="phone-dock"
         className="absolute inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-rule/80 bg-bg/95 px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-xs"
@@ -1017,7 +1301,7 @@ export function Phone() {
           type="button"
           data-testid="phone-asta-btn"
           onClick={handleAsta}
-          className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#f97316] px-4 text-base font-extrabold text-white shadow-md ring-1 ring-inset ring-[#fdba74]/50 active:scale-[0.98]"
+          className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#f97316] px-4 text-base font-extrabold text-accent-ink shadow-md ring-1 ring-inset ring-[#fdba74]/50 active:scale-[0.98]"
         >
           <Flame className="size-5 shrink-0" />
           <span>Asta!</span>
@@ -1030,7 +1314,17 @@ export function Phone() {
           className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-rule bg-panel px-3.5 text-left text-sm text-ink-soft hover:border-accent/50 hover:text-ink"
         >
           <span className="truncate">Spune-i lui Grefier ce vrei…</span>
-          <MessageSquare className="size-4 shrink-0 text-ink-muted" />
+          <span className="relative flex shrink-0 items-center">
+            <MessageSquare className="size-4 text-ink-muted" />
+            {chatCount > 0 && (
+              <span
+                data-testid="phone-chat-badge"
+                className="tabular -mr-1 ml-1.5 flex min-w-5 items-center justify-center rounded-full bg-panel-2 px-1.5 py-0.5 text-[12px] font-bold text-accent ring-1 ring-accent/60"
+              >
+                {chatCount}
+              </span>
+            )}
+          </span>
         </button>
       </div>
 

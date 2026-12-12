@@ -7,6 +7,7 @@ import { Montaj } from "@/pages/montaj/Montaj";
 import { connect } from "@/lib/live";
 
 function Workspace() {
+  useEffect(() => connect(), []);
   return (
     <div className="flex h-full flex-col">
       <TopBar />
@@ -17,7 +18,6 @@ function Workspace() {
 }
 
 export default function App() {
-  useEffect(() => connect(), []);
   return (
     <Routes>
       <Route element={<Workspace />}>
