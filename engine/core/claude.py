@@ -54,7 +54,7 @@ PRICES = {MODEL: {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_wri
 CAP_TOTAL_USD, CAP_HOUR_USD = 90.0, 90.0  # D3, ridicat la 18:11: tot creditul (90 $), fără limită pe oră
 NO_CALLS_ENV = "GREFIER_NO_CALLS"
 OPT_IN_ENV = "GREFIER_CALLS_OPT_IN"
-USES = ("editor", "vision", "judge")
+USES = ("editor", "vision", "judge", "chat")  # A11: the chat's understanding
 IMAGE_TOKENS = 1600       # the most one image can cost in input tokens (reservation)
 TEXT_TOKENS = 4000        # system text and labels (reservation)
 

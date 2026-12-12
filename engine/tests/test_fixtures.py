@@ -115,6 +115,8 @@ def _apply(state: dict, event: dict) -> None:
         state[_WHOLE[typ]] = data
     elif typ == "chat.reply":
         state["chat"]["replies"].append(data)
+    elif typ == "chat.request":
+        state["chat"]["requests"].append(data)
     elif typ in _BY_KEY:
         name, key = _BY_KEY[typ]
         items = state[name]

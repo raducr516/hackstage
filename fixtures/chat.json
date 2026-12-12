@@ -11,11 +11,19 @@
   "replies": [
     {
       "request_id": "chat-0001",
-      "text": "Îl tai la 20 de secunde, păstrez drop-ul la mijloc.",
+      "text": "Am primit cererea; lucrez la ea.",
+      "action": "none",
+      "clip_id": null,
+      "status": "working",
+      "created_at": "2026-12-12T21:32:30+02:00"
+    },
+    {
+      "request_id": "chat-0001",
+      "text": "Gata: clip-0003 (19,7 s, 3 cadre), din clip-0001: scurtat de la 26,1 s la 19,7 s. Montajul: cam1 cadrul larg 6,6 s → cam2 prim-planul 6,6 s → cam1 cadrul larg 6,5 s. Făcut în 9,8 s. Cerut de un om, deci intră în coadă fără ultimul cuvânt (doar verificarea tehnică). clip-0001 a rămas cum era.",
       "action": "recut",
       "clip_id": "clip-0003",
-      "status": "working",
-      "created_at": "2026-12-12T21:32:32+02:00"
+      "status": "done",
+      "created_at": "2026-12-12T21:32:40+02:00"
     }
   ]
 }

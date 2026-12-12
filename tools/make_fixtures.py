@@ -301,7 +301,8 @@ def clips(duration: float) -> list[c.Clip]:
                                  final="/media/clips/clip-0002/final.mp4",
                                  poster="/media/clips/clip-0002/poster.jpg"),
                timings_s={"text": 5.2, "judge": 11.3, "redo": 3.1, "total": 22.4, "latency": 71.6},
-               judge=judge_after_redo(), created_at=at(131), **base),
+               judge=judge_after_redo(), created_at=at(131),
+               review_reason="scorul fazei, 64,0, e sub pragul de 70", **base),
         c.Clip(id="clip-0003", style_id="label", status="rendering",
                files=c.ClipFiles(), timings_s={}, created_at=at(170), **base),
     ]
@@ -342,10 +343,16 @@ def chat() -> c.Chat:
     return c.Chat(
         requests=[c.ChatRequest(id="chat-0001", text="Fă-l mai scurt, pe la 20 de secunde",
                                 clip_id="clip-0001", created_at=at(150))],
-        replies=[c.ChatReply(request_id="chat-0001",
-                             text="Îl tai la 20 de secunde, păstrez drop-ul la mijloc.",
-                             action="recut", clip_id="clip-0003", status="working",
-                             created_at=at(152))],
+        # A11 (0.16.0): the server's first reply is `working`, the last `done` or `failed`
+        replies=[c.ChatReply(request_id="chat-0001", text="Am primit cererea; lucrez la ea.",
+                             action="none", clip_id=None, status="working", created_at=at(150)),
+                 c.ChatReply(request_id="chat-0001",
+                             text="Gata: clip-0003 (19,7 s, 3 cadre), din clip-0001: scurtat de la 26,1 s "
+                                  "la 19,7 s. Montajul: cam1 cadrul larg 6,6 s → cam2 prim-planul 6,6 s → "
+                                  "cam1 cadrul larg 6,5 s. Făcut în 9,8 s. Cerut de un om, deci intră în "
+                                  "coadă fără ultimul cuvânt (doar verificarea tehnică). clip-0001 a rămas "
+                                  "cum era.",
+                             action="recut", clip_id="clip-0003", status="done", created_at=at(160))],
     )
 
 
@@ -464,7 +471,8 @@ def events(src, sh, jl, mo, ed, cl, bt, sg, ch, co, pr, fi) -> list[c.Event]:
     out.append((118.0, "clip.updated", cl[0]))
     out.append((131.0, "clip.created", cl[1]))
     out.append((150.0, "moment.created", mo[1]))
-    out.append((152.0, "chat.reply", ch.replies[0]))
+    out.append((150.0, "chat.reply", ch.replies[0]))
+    out.append((160.0, "chat.reply", ch.replies[1]))
     out.append((170.0, "clip.created", cl[2]))
     out.append((179.0, "process.updated", pr[3]))
     out.append((179.5, "cost.updated", co))

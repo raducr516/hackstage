@@ -135,6 +135,17 @@ CREATE TABLE IF NOT EXISTS events (     -- A12: events the WebSocket sends as th
     type TEXT NOT NULL,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_requests (  -- A11: ChatRequest as JSON, with the worker's state
+    id TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    pid INTEGER
+);
+CREATE TABLE IF NOT EXISTS chat_replies (   -- A11: ChatReply as JSON, in the order written
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id TEXT NOT NULL,
+    data TEXT NOT NULL
+);
 """
 
 

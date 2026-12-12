@@ -172,6 +172,14 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
                                or db.get_meta(conn, "last_resort") == moment.get("id")))
 
 
+def standing_wish(conn: sqlite3.Connection) -> dict:
+    """A11: the evening's standing instruction from the chat (meta `chat_standing`):
+    the angle and performer weights every later edit of the evening is planned with."""
+    got = db.get_meta(conn, "chat_standing") or {}
+    return {k: v for k, v in got.items() if k in ("more_angles", "less_angles", "more_sources",
+                                                 "less_sources", "focus", "borrowed") and v}
+
+
 def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
     row = conn.execute("SELECT data FROM moments WHERE id=?", (moment_id,)).fetchone()
     if row is None:
@@ -208,10 +216,27 @@ def crop_w(x: c.Cut) -> float | None:
     return max(k.w for k in x.crop) if x.crop else None
 
 
-def same_as(x: c.Cut, sid: str, a: float, b: float, w0: float | None = None) -> bool:
+def forbid_entry(x: c.Cut) -> tuple:
+    """AW: what the judge's objection to a cut bans in the redo: the source's own
+    picture over the cut, or (AW no. 4, A11) a borrowed insert's picture interval."""
+    if x.borrowed and x.picture_start_t is not None:
+        p0 = float(x.picture_start_t)
+        return (x.source_id, p0, p0 + (x.end_t - x.start_t), None, "picture")
+    return (x.source_id, x.start_t, x.end_t, crop_w(x) if x.widened else None)
+
+
+def same_as(x: c.Cut, sid: str, a: float, b: float, w0: float | None = None,
+            kind: str | None = None) -> bool:
     """AW: a cut that shows the source's own picture over most of [a, b] (or over
     more than a second of it) in the same framing as the cut the judge objected
-    to (`w0`, its widest crop; None: the standard framing): the cut "as it was"."""
+    to (`w0`, its widest crop; None: the standard framing): the cut "as it was".
+    AW no. 4 (A11): for a borrowed insert (`kind` "picture"), a borrowed cut whose
+    picture overlaps the objected picture interval by more than 0.3 s."""
+    if kind == "picture":
+        if not x.borrowed or x.source_id != sid or x.picture_start_t is None:
+            return False
+        p0 = float(x.picture_start_t)
+        return min(p0 + x.end_t - x.start_t, b) - max(p0, a) > 0.3
     if x.borrowed or x.source_id != sid:
         return False
     ov = min(x.end_t, b) - max(x.start_t, a)
@@ -245,7 +270,8 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
     only picture there) is shown in the wider framing: never as it was."""
     if not forbidden:
         return edit
-    force = {i for i, x in enumerate(edit.cuts) if any(same_as(x, *f) for f in forbidden)}
+    force = {i for i, x in enumerate(edit.cuts)
+             if not x.borrowed and any(same_as(x, *f) for f in forbidden)}
     # AJ: the wider framing over a blurred copy never opens a clip: an objected
     # opening cut that nothing could replace stays as it was (the first render then
     # enters, "do no harm", unless the rest of the new plan is better)
@@ -262,7 +288,7 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
 def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
               forbidden: list[tuple[str, float, float]] | None = None,
               stored_only: bool = False, profile_id: str | None = None,
-              edit_id: str | None = None) -> c.Edit:
+              edit_id: str | None = None, wish: dict | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
@@ -284,6 +310,11 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
         with db.snapshot(ev.conn):
             inp = gather(ev, moment_row(ev.conn, moment_id), eid, profile_id)
     inp.forbidden = forbidden
+    wish = {**(standing_wish(ev.conn) if wish is None else {}), **(wish or {})}
+    if wish:  # A11: what a person asked for in the chat (or the evening's standing instruction)
+        if wish.get("borrowed") is not None:
+            inp.rules = {**inp.rules, "borrowed_shots": bool(wish["borrowed"])}
+        inp.wish = wish
     if not people_enabled():
         return keep_out(_plan_or_unbanned(inp), inp, forbidden)
     t0 = time.monotonic()
@@ -564,7 +595,9 @@ def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None, also=No
             took[edit.id] = reframe_s
             db.set_meta(conn, "reframe_s", took)
         seq = conn.execute("SELECT COALESCE(MAX(created_seq), 0) + 1 FROM edits").fetchone()[0]
-        conn.execute("INSERT OR REPLACE INTO edits(id, moment_id, created_seq, data) VALUES (?,?,?,?)",
+        # A7 no. 2 (A11): a plain INSERT; two writers with the same id fail loudly
+        # instead of the second silently replacing the first edit
+        conn.execute("INSERT INTO edits(id, moment_id, created_seq, data) VALUES (?,?,?,?)",
                      (edit.id, edit.moment_id, seq, edit.model_dump_json()))
         row = conn.execute("SELECT data FROM moments WHERE id=?", (edit.moment_id,)).fetchone()
         if row is not None:

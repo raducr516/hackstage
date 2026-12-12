@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.15.0"
+CONTRACT_VERSION = "0.16.0"
 
 
 class Model(BaseModel):
@@ -525,6 +525,10 @@ class Clip(Model):
     text_state: str = "idle"
     text_error: str | None = None
     text_layout: TextLayout | None = None
+    # 0.16.0 (A11, note C4): why the clip is "de văzut" (`review`), whole, in Romanian
+    # (the moment's score or confidence under the profile's threshold, or the last word);
+    # null for a clip that is not `review`
+    review_reason: str | None = None
 
 
 # ---------------------------------------------------------------- data for the interface
@@ -743,6 +747,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "beats.updated": Beats,
     "signals.appended": Signals,
     "chat.reply": ChatReply,
+    "chat.request": ChatRequest,  # 0.16.0 (A11): a request as the server wrote it
     "cost.updated": Cost,
     "process.updated": ProcessStatus,
     "figures.updated": Figures,
@@ -768,6 +773,7 @@ EventType = Literal[
     "upload.same_picture", "upload.refused",
     "clip.judged",  # 0.13.0 (AW)
     "source.removed", "upload.removed",  # 0.15.0 (A12)
+    "chat.request",  # 0.16.0 (A11)
 ]
 
 

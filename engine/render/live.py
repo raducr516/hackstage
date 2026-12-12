@@ -218,10 +218,8 @@ class Renderer:
                 self._say(line + "." + (f" {' '.join(j.reasons)}" if j.reasons else ""))
                 return j, None, {"judge": took}
             # de refăcut: one new plan in which the named cuts are not used as they were
-            from engine.edit.data import crop_w, unchanged
-            forbidden = [(ed.cuts[i].source_id, ed.cuts[i].start_t, ed.cuts[i].end_t,
-                          crop_w(ed.cuts[i]) if ed.cuts[i].widened else None)
-                         for i in j.replace_cuts if 0 <= i < len(ed.cuts)]
+            from engine.edit.data import forbid_entry, unchanged
+            forbidden = [forbid_entry(ed.cuts[i]) for i in j.replace_cuts if 0 <= i < len(ed.cuts)]
             if not forbidden or ed.id.endswith(REDO_SUFFIX):
                 # only the sound, or (review AW no. 1) already a replacement: no further plan
                 self._event(ed, clip_id, j)
@@ -496,7 +494,8 @@ class Renderer:
             self.ev.journal(
                 f"Clipul fazei {ed.moment_id} e în coadă ({status}): {clip.id}, {clip.duration_s:g} s, "
                 f"{len(ed.cuts)} cadre, randat în {clip.timings_s['total']:g} s".replace(".", ",")
-                + (f", la {lat:g} s după sfârșitul fazei.".replace(".", ",") if lat is not None else "."),
+                + (f", la {lat:g} s după sfârșitul fazei".replace(".", ",") if lat is not None else "")
+                + (f"; de văzut fiindcă {clip.review_reason}." if clip.review_reason else "."),
                 render_s=clip.timings_s["total"], latency_s=lat if lat is not None else -1)
         return clip
 

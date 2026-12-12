@@ -370,6 +370,22 @@ def grade(moment: dict, profile: c.Profile) -> c.ClipStatus:
     return c.ClipStatus.ready if ok else c.ClipStatus.review
 
 
+def review_reason(moment: dict, profile: c.Profile, judged=None, by_judge: bool = False) -> str | None:
+    """Note C4 (A11): why a clip enters "de văzut", whole: the moment's score or
+    confidence under the profile's threshold, or the last word's reasons."""
+    if by_judge and judged is not None:
+        why = " ".join(getattr(judged, "reasons", []) or [])
+        return f"ultimul cuvânt: {why}" if why else "ultimul cuvânt a cerut o privire"
+    r = profile.rules
+    parts = []
+    score, conf = float(moment.get("score_total", 0)), float(moment.get("confidence", 0))
+    if score < r.ready_min_score:
+        parts.append(f"scorul fazei, {score:.1f}, e sub pragul de {r.ready_min_score:g}".replace(".", ",", 1))
+    if conf < r.ready_min_confidence:
+        parts.append(f"încrederea fazei, {conf:.2f}, e sub {r.ready_min_confidence:g}".replace(".", ","))
+    return "; ".join(parts) or None
+
+
 def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict,
                 sources: list[c.Source], profile: c.Profile, now_t=None,
                 clip_id: str | None = None, check=None, texts: c.ClipTexts | None = None) -> c.Clip:
@@ -539,6 +555,8 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
                               final=f"/media/clips/{clip_id}/final.mp4",
                               poster=f"/media/clips/{clip_id}/poster.jpg"),
             status=status or grade(moment, profile), rights=rights, judge=judged,
+            review_reason=(review_reason(moment, profile, judged, by_judge=status is not None)
+                           if (status or grade(moment, profile)) == c.ClipStatus.review else None),
             texts=layer["texts"], text_layout=layer["info"], text_rev=1, subtitles=layer["subs"],
             duration_s=round(duration, 3), fps=round(float(rate), 6), timings_s=timings,
             created_at=_now_iso())

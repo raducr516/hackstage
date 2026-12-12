@@ -484,7 +484,7 @@ class Evening:
         up_store.ensure_tables(self.conn)
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots", "uploads",
-                          "events",
+                          "events", "chat_requests", "chat_replies",
                           "signal_chunks", "beats", "beat_windows", "moments", "markers",
                           "editor_calls", "edits", "people"):
                 self.conn.execute(f"DELETE FROM {table}")
