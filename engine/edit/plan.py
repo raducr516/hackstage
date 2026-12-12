@@ -820,6 +820,14 @@ class Planner:
             s1 -= 1
         if not all(free[s0:s1]):
             return pts, on_bar, view  # a gap inside: the widening decides there
+        if s0 > 0:  # the new start is not in a quiet second either (A9T: never before the music)
+            quiet = float((self.calm or {}).get("quiet_db", 12.0))
+            levels = [v for v in (self.second_level(t) for t in
+                                  [pts[0] + k for k in range(int(pts[-1] - pts[0]))]) if v is not None]
+            if len(levels) >= 4:
+                med = sorted(levels)[len(levels) // 2]
+                while s0 < s1 - 1 and (self.second_level(pts[s0]) or -999.0) < med - quiet:
+                    s0 += 1
         keep = pts[s1] - pts[s0]
         if keep < max(float(rc["min_s"]), float(rc["min_keep"]) * (pts[-1] - pts[0])):
             return pts, on_bar, view

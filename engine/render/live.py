@@ -289,7 +289,8 @@ class Renderer:
                 self._event(first_ed, clip_id, kept)
                 self._say(f"Ultimul cuvânt pentru planul nou al fazei {ed.moment_id}: "
                           f"{WORDS[VERDICTS.get(v.get('verdict'), 'unchecked')]}, {took:g} s".replace(".", ",")
-                          + f"; nu e mai bun decât primul ({why}). Intră primul clip, neschimbat"
+                          + (": " + " ".join(v.get("reasons") or []) if v.get("reasons") else "")
+                          + f" Nu e mai bun decât primul ({why}). Intră primul clip, neschimbat"
                           + (", „de văzut”." if status else "."))
                 raise KeepFirst(first_ed, kept, status)
             j = to_judge(v, 2, replaced=replaced, first_verdict="redo", first_reasons=first.reasons)
