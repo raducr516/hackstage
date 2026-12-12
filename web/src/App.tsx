@@ -7,6 +7,7 @@ import { Phone } from "@/pages/Phone";
 import { Detectare } from "@/pages/detectare/Detectare";
 import { Subtitrari } from "@/pages/Subtitrari";
 import { Cifre } from "@/pages/Cifre";
+import { Perete } from "@/pages/perete/Perete";
 import { Montaj } from "@/pages/montaj/Montaj";
 import { connect } from "@/lib/live";
 
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/livrare" element={<Livrare />} />
         <Route path="/setari" element={<Setari />} />
         <Route path="/cifre" element={<Cifre />} />
+        <Route path="/perete" element={<Perete />} />
       </Route>
       <Route path="/telefon" element={<Phone />} />
       <Route path="*" element={<Navigate to="/montaj" replace />} />

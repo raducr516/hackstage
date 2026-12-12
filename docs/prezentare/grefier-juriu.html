@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grefier — Prezentare juriu HACKSTAGE 2026</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+/* ===========================================
+   FIXED 16:9 STAGE: MANDATORY BASE STYLES
+   =========================================== */
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--stage-bg, #050506);
+}
+
+.deck-viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--stage-bg, #050506);
+}
+
+.deck-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  transform-origin: 0 0;
+  background: var(--slide-bg, #0b0b0c);
+}
+
+.slide {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  display: block;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--slide-bg, #0b0b0c);
+  transition: opacity 240ms ease-out;
+}
+
+.slide.active,
+.slide.visible {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 1;
+}
+
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.deck-controls {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 1000;
+}
+
+@media print {
+  @page {
+    size: 1920px 1080px;
+    margin: 0;
+  }
+  html,
+  body {
+    width: 1920px;
+    height: auto;
+    overflow: visible;
+    background: #0b0b0c;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .deck-viewport {
+    position: static;
+    overflow: visible;
+    background: #0b0b0c;
+  }
+  .deck-stage {
+    position: static;
+    width: auto;
+    height: auto;
+    transform: none !important;
+    background: none;
+  }
+  .slide {
+    position: relative;
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    width: 1920px;
+    height: 1080px;
+    break-after: page;
+    page-break-after: always;
+  }
+  .slide:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .deck-controls {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.2s !important;
+  }
+}
+
+/* === GREFIER VISUAL IDENTITY === */
+:root {
+  --stage-bg: #050506;
+  --slide-bg: #0b0b0c;
+  --panel: #1a1a1c;
+  --panel-2: #242428;
+  --rule: #35353b;
+  --ink: #f0efec;
+  --ink-soft: #c9c7c2;
+  --ink-muted: #9b9993;
+  --accent: #f2d24b;
+  --accent-ink: #1a1600;
+  --ok: #7fc97f;
+  --warn: #f2a33a;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--font-display);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* === SHARED SLIDE FRAME === */
+.slide-inner {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  padding: 72px 96px 64px;
+  display: flex;
+  flex-direction: column;
+}
+
+.slide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 44px;
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.brand-name {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+}
+
+.brand-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--rule);
+}
+
+.brand-section {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.slide-counter {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  letter-spacing: 0.04em;
+}
+
+.slide-footer {
+  margin-top: auto;
+  padding-top: 22px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 18px;
+  color: var(--ink-muted);
+}
+
+.headline {
+  margin: 0;
+  font-size: 68px;
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.headline-xl {
+  font-size: 86px;
+  line-height: 1.02;
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.lead {
+  margin: 24px 0 0;
+  font-size: 28px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  max-width: 1200px;
+}
+
+/* === SLIDE 1: PROBLEMA === */
+.s1-body {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 72px;
+  align-items: center;
+  flex: 1;
+}
+
+.s1-points {
+  margin: 44px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.s1-points li {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  font-size: 27px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.s1-dot {
+  width: 12px;
+  height: 12px;
+  margin-top: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.s1-panel {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.timeline-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.timeline-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.timeline-track {
+  height: 18px;
+  background: #0e0e10;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.timeline-fill-slow {
+  width: 92%;
+  height: 100%;
+  background: #46464f;
+}
+
+.timeline-fill-fast {
+  width: 9%;
+  height: 100%;
+  background: var(--accent);
+}
+
+.timeline-sub {
+  font-size: 19px;
+  color: var(--ink-muted);
+}
+
+/* === SLIDE 2: SOLUTIA === */
+.s2-visual {
+  margin-top: 34px;
+  display: grid;
+  grid-template-columns: 1fr 290px;
+  gap: 32px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+
+.screen-frame {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.screen-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  display: block;
+}
+
+.screen-caption {
+  padding: 12px 18px;
+  background: var(--panel);
+  border-top: 1px solid var(--rule);
+  font-size: 18px;
+  color: var(--ink-muted);
+  display: flex;
+  justify-content: space-between;
+}
+
+/* === SLIDE 3: CUM FUNCTIONEAZA === */
+.pipeline {
+  margin-top: 38px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 18px;
+}
+
+.pipe-step {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 26px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pipe-step.is-accent {
+  border-color: var(--accent);
+}
+
+.pipe-num {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.pipe-title {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.pipe-desc {
+  font-size: 19px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.s3-capture {
+  margin-top: 28px;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+}
+
+.s3-capture img {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* === SLIDE 4: DOVADA === */
+.s4-grid {
+  margin-top: 32px;
+  display: grid;
+  grid-template-columns: 1.18fr 0.82fr;
+  gap: 36px;
+  flex: 1;
+  min-height: 0;
+}
+
+.s4-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.metric-box {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 26px 30px;
+}
+
+.metric-box-title {
+  font-size: 19px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 18px;
+}
+
+.metric-box-title.muted {
+  color: var(--warn);
+}
+
+.metric-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 24px;
+}
+
+.metric-val {
+  font-size: 36px;
+  font-weight: 900;
+  line-height: 1.05;
+  color: var(--ink);
+}
+
+.metric-val.pending {
+  color: var(--warn);
+}
+
+.metric-lbl {
+  margin-top: 4px;
+  font-size: 18px;
+  color: var(--ink-soft);
+  line-height: 1.25;
+}
+
+/* === SLIDE 5: APLICABILITATE === */
+.s5-grid {
+  margin-top: 44px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  flex: 1;
+}
+
+.pillar {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 36px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.pillar-title {
+  font-size: 30px;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 0 0 14px;
+}
+
+.pillar-text {
+  margin: 0;
+  font-size: 23px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.pillar-tag {
+  margin-top: 20px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* === CONTROLS CHROME === */
+.deck-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(26, 26, 28, 0.92);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 8px 16px;
+  backdrop-filter: blur(8px);
+}
+
+.deck-controls button {
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.deck-controls button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.deck-controls span {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  min-width: 56px;
+  text-align: center;
+}
+  </style>
+</head>
+<body>
+  <div class="deck-viewport">
+    <div class="deck-stage" id="stage">
+
+      <!-- SLIDE 1: PROBLEMA -->
+      <section class="slide active" data-slide="1">
+        <div class="slide-inner">
+          <header class="slide-header">
+            <div class="brand-mark">
+              <span class="brand-name">Grefier</span>
+              <span class="brand-sep"></span>
+              <span class="brand-section">Problema</span>
+            </div>
+            <span class="slide-counter tabular">01 / 05</span>
+          </header>
+
+          <div class="s1-body">
+            <div>
+              <h1 class="headline headline-xl">
+                Momentele bune se întâmplă <span class="accent">acum</span>.<br />
+                Clipurile ajung a doua zi.
+              </h1>
+              <ul class="s1-points">
+                <li><span class="s1-dot"></span><span>La un festival curg simultan zeci de ore de filmare multicameră.</span></li>
+                <li><span class="s1-dot"></span><span>Echipele de social media nu pot urmări, sincroniza și tăia toate unghiurile în timp real.</span></li>
+                <li><span class="s1-dot"></span><span>Când iese clipul vertical, energia concertului a trecut deja.</span></li>
+              </ul>
+            </div>
+
+            <div class="s1-panel">
+              <div class="timeline-row">
+                <div class="timeline-label">
+                  <span>Flux manual clasic</span>
+                  <span class="tabular" style="color: var(--ink-muted);">6 – 24 ore</span>
+                </div>
+                <div class="timeline-track"><div class="timeline-fill-slow"></div></div>
+                <div class="timeline-sub">Copiere carduri · sincronizare manuală · triaj · montaj · aprobare</div>
+              </div>
+
+              <div class="timeline-row">
+                <div class="timeline-label">
+                  <span class="accent">Cu Grefier, live din concert</span>
+                  <span class="tabular accent">23 – 38 secunde</span>
+                </div>
+                <div class="timeline-track"><div class="timeline-fill-fast"></div></div>
+                <div class="timeline-sub">Sincronizare automată · detectare moment · montaj 9:16 pe bătăi · aprobare pe telefon</div>
+              </div>
+            </div>
+          </div>
+
+          <footer class="slide-footer">
+            <span>HACKSTAGE 2026 · Evenimente live și festivaluri</span>
+            <span>Impact · audiență captată cât încă se cântă</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- SLIDE 2: SOLUTIA -->
+      <section class="slide" data-slide="2">
+        <div class="slide-inner">
+          <header class="slide-header">
+            <div class="brand-mark">
+              <span class="brand-name">Grefier</span>
+              <span class="brand-sep"></span>
+              <span class="brand-section">Soluția</span>
+            </div>
+            <span class="slide-counter tabular">02 / 05</span>
+          </header>
+
+          <h1 class="headline">
+            Regizor automat de concert, <span class="accent">direct pe laptop</span>.
+          </h1>
+          <p class="lead">
+            Transformă transmisii sau camere multiple în clipuri verticale 1080×1920, cu scor, motivație pe fiecare cadru și aprobare pe telefon.
+          </p>
+
+          <div class="s2-visual">
+            <div class="screen-frame">
+              <img src="assets/montaj-1920x1080.png" alt="Interfața Grefier Montaj" />
+              <div class="screen-caption">
+                <span>Spațiul Montaj — surse sincronizate, Program 9:16, tabel „De ce așa” și cronologie</span>
+                <span>Captură reală din aplicație (mod exemplu)</span>
+              </div>
+            </div>
+            <div class="screen-frame">
+              <img src="assets/telefon-390x844.png" alt="Telefonul producătorului" style="object-fit: contain; background: #0b0b0c;" />
+              <div class="screen-caption">
+                <span>Telefon producător</span>
+              </div>
+            </div>
+          </div>
+
+          <footer class="slide-footer">
+            <span>Universal: de la o singură cameră până la multicameră și mix de pupitru</span>
+            <span>Aprobare pe laptop sau pe telefon prin cod QR local</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- SLIDE 3: CUM FUNCTIONEAZA -->
+      <section class="slide" data-slide="3">
+        <div class="slide-inner">
+          <header class="slide-header">
+            <div class="brand-mark">
+              <span class="brand-name">Grefier</span>
+              <span class="brand-sep"></span>
+              <span class="brand-section">Cum funcționează</span>
+            </div>
+            <span class="slide-counter tabular">03 / 05</span>
+          </header>
+
+          <h1 class="headline">
+            De la sursă video la <span class="accent">clip aprobat</span>, în 6 pași locali.
+          </h1>
+
+          <div class="pipeline">
+            <div class="pipe-step">
+              <span class="pipe-num tabular">01</span>
+              <span class="pipe-title">Surse video</span>
+              <span class="pipe-desc">Transmisie montată, camere separate sau mix de pupitru.</span>
+            </div>
+            <div class="pipe-step">
+              <span class="pipe-num tabular">02</span>
+              <span class="pipe-title">Sincronizare</span>
+              <span class="pipe-desc">Aliniere automată pe sunet, eroare sub 1,4 ms.</span>
+            </div>
+            <div class="pipe-step is-accent">
+              <span class="pipe-num tabular">03</span>
+              <span class="pipe-title">Detectare</span>
+              <span class="pipe-desc">Energie muzicală, sală, unghiuri și scor pe 5 criterii.</span>
+            </div>
+            <div class="pipe-step is-accent">
+              <span class="pipe-num tabular">04</span>
+              <span class="pipe-title">Montaj pe bătăi</span>
+              <span class="pipe-desc">Tăieturi pe măsuri, urmărire subiect și cameră virtuală.</span>
+            </div>
+            <div class="pipe-step">
+              <span class="pipe-num tabular">05</span>
+              <span class="pipe-title">Text & marcaj</span>
+              <span class="pipe-desc">Randare 9:16 verificată, subtitrări și marcaj AI.</span>
+            </div>
+            <div class="pipe-step">
+              <span class="pipe-num tabular">06</span>
+              <span class="pipe-title">Livrare</span>
+              <span class="pipe-desc">Aprobare pe telefon, Perete de clipuri și Kitul serii.</span>
+            </div>
+          </div>
+
+          <div class="s3-capture">
+            <img src="assets/detectare-10min-1920x1080.png" alt="Spațiul Detectare — semnale și jurnal" />
+            <div class="screen-caption">
+              <span>Spațiul Detectare — semnale audio/video, curba de potențial și jurnalul explicabil al serii</span>
+              <span>Procesare 100 % locală pe Apple Silicon</span>
+            </div>
+          </div>
+
+          <footer class="slide-footer">
+            <span>Imaginea și sunetul nu pleacă din laptop</span>
+            <span>Fiecare tăietură este deterministă și explicată în „De ce așa”</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- SLIDE 4: DOVADA -->
+      <section class="slide" data-slide="4">
+        <div class="slide-inner">
+          <header class="slide-header">
+            <div class="brand-mark">
+              <span class="brand-name">Grefier</span>
+              <span class="brand-sep"></span>
+              <span class="brand-section">Dovada</span>
+            </div>
+            <span class="slide-counter tabular">04 / 05</span>
+          </header>
+
+          <h1 class="headline">
+            <span class="accent">Peretele de clipuri</span> și cifrele măsurate real.
+          </h1>
+
+          <div class="s4-grid">
+            <div class="screen-frame">
+              <img src="assets/perete-54clipuri-1920x1080.png" alt="Peretele de clipuri — 54 clipuri sintetice" />
+              <div class="screen-caption">
+                <span>/perete — grilă 9:16 cu filtrare, sortare și mod proiector</span>
+                <span>Captură cu 54 clipuri sintetice (test de volum)</span>
+              </div>
+            </div>
+
+            <div class="s4-metrics">
+              <div class="metric-box">
+                <div class="metric-box-title">Măsurat real în motor (A1 – A9T)</div>
+                <div class="metric-list tabular">
+                  <div>
+                    <div class="metric-val">≤ 1,4 ms</div>
+                    <div class="metric-lbl">eroare sincronizare pe sunet real</div>
+                  </div>
+                  <div>
+                    <div class="metric-val">2,6 – 4,9 s</div>
+                    <div class="metric-lbl">randare clip 9:16 (1080×1920)</div>
+                  </div>
+                  <div>
+                    <div class="metric-val accent">22,8 – 37,8 s</div>
+                    <div class="metric-lbl">latență real-time (×1, 3 camere)</div>
+                  </div>
+                  <div>
+                    <div class="metric-val">0 $ / 0,40 $</div>
+                    <div class="metric-lbl">mod local / 9 cereri Vision API</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="metric-box">
+                <div class="metric-box-title muted">De completat după proba lungă (A13)</div>
+                <div class="metric-list tabular">
+                  <div>
+                    <div class="metric-val pending">[__] / oră</div>
+                    <div class="metric-lbl">clipuri generate pe probă 60 min</div>
+                  </div>
+                  <div>
+                    <div class="metric-val pending">[__] s (p90)</div>
+                    <div class="metric-lbl">latența percentila 90</div>
+                  </div>
+                  <div>
+                    <div class="metric-val pending">[__ / 3]</div>
+                    <div class="metric-lbl">suprapunere cu momentele reluate</div>
+                  </div>
+                  <div>
+                    <div class="metric-val pending">[__] s</div>
+                    <div class="metric-lbl">captură pierdută în 60 min</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <footer class="slide-footer">
+            <span>Nu prezentăm date sintetice drept performanțe reale — câmpurile A13 sunt marcate clar</span>
+            <span>243 teste motor + 137 teste interfață verificate</span>
+          </footer>
+        </div>
+      </section>
+
+      <!-- SLIDE 5: APLICABILITATEA -->
+      <section class="slide" data-slide="5">
+        <div class="slide-inner">
+          <header class="slide-header">
+            <div class="brand-mark">
+              <span class="brand-name">Grefier</span>
+              <span class="brand-sep"></span>
+              <span class="brand-section">Aplicabilitate</span>
+            </div>
+            <span class="slide-counter tabular">05 / 05</span>
+          </header>
+
+          <h1 class="headline">
+            Gata de conectat la festivaluri și pentru <span class="accent">Global Records</span>.
+          </h1>
+
+          <div class="s5-grid">
+            <div class="pillar">
+              <div>
+                <h2 class="pillar-title">Integrare fără frecare în regia existentă</h2>
+                <p class="pillar-text">
+                  Primește un feed din regia de transmisie, camere separate sau o singură cameră fixă. Nu oprește și nu schimbă fluxul echipei tehnice.
+                </p>
+              </div>
+              <div class="pillar-tag">Un cablu + un laptop în backstage</div>
+            </div>
+
+            <div class="pillar">
+              <div>
+                <h2 class="pillar-title">Control editorial uman, nu „cutie neagră”</h2>
+                <p class="pillar-text">
+                  Managerul sau producătorul aprobă de pe telefon în 2 secunde, corectează subtitrările pe loc și vede motivul fiecărei tăieturi în „De ce așa”.
+                </p>
+              </div>
+              <div class="pillar-tag">Profiluri dedicate: Label (oficial) și UGC (festival)</div>
+            </div>
+
+            <div class="pillar">
+              <div>
+                <h2 class="pillar-title">Drepturi pe fiecare sursă și transparență AI</h2>
+                <p class="pillar-text">
+                  Etichete stricte (<em>al nostru</em>, <em>cu acord scris</em>, <em>doar previzualizare</em>). Materialele fără drept de publicare au exportul blocat automat.
+                </p>
+              </div>
+              <div class="pillar-tag">Marcaj „montat automat cu AI” + procesare 100 % locală</div>
+            </div>
+
+            <div class="pillar">
+              <div>
+                <h2 class="pillar-title">Valoare directă pentru artiștii Global Records</h2>
+                <p class="pillar-text">
+                  Fiecare concert produce automat un Kit al serii cu clipuri aprobate și texte de postare, gata de publicat cât publicul este încă în sală.
+                </p>
+              </div>
+              <div class="pillar-tag">Mai multe clipuri, mai repede, cu aceeași echipă</div>
+            </div>
+          </div>
+
+          <footer class="slide-footer">
+            <span>Grefier · HACKSTAGE 2026</span>
+            <span class="accent" style="font-weight: 700;">Urmează demonstrația live (4 minute)</span>
+          </footer>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <div class="deck-controls" aria-label="Navigare prezentare">
+    <button type="button" id="btn-prev">← Anterior</button>
+    <span id="counter" class="tabular">1 / 5</span>
+    <button type="button" id="btn-next">Următor →</button>
+  </div>
+
+  <script>
+    (function () {
+      const stage = document.getElementById("stage");
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const counter = document.getElementById("counter");
+      let current = 0;
+
+      function fitStage() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const scale = Math.min(vw / 1920, vh / 1080);
+        const tx = Math.round((vw - 1920 * scale) / 2);
+        const ty = Math.round((vh - 1080 * scale) / 2);
+        stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+      }
+
+      function show(idx) {
+        current = Math.max(0, Math.min(slides.length - 1, idx));
+        slides.forEach((s, i) => s.classList.toggle("active", i === current));
+        counter.textContent = `${current + 1} / ${slides.length}`;
+      }
+
+      document.getElementById("btn-prev").addEventListener("click", () => show(current - 1));
+      document.getElementById("btn-next").addEventListener("click", () => show(current + 1));
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+          e.preventDefault();
+          show(current + 1);
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          show(current - 1);
+        } else if (e.key === "Home") {
+          show(0);
+        } else if (e.key === "End") {
+          show(slides.length - 1);
+        }
+      });
+
+      window.addEventListener("resize", fitStage);
+      window.showSlide = show;
+      fitStage();
+      show(0);
+    })();
+  </script>
+</body>
+</html>

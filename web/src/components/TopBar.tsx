@@ -13,6 +13,7 @@ const TABS = [
   { to: "/detectare", label: "Detectare" },
   { to: "/subtitrari", label: "Subtitrări" },
   { to: "/livrare", label: "Livrare" },
+  { to: "/perete", label: "Perete" },
   { to: "/setari", label: "Setări" },
   { to: "/cifre", label: "Cifre" },
 ];
