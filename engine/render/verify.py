@@ -44,8 +44,43 @@ def first_second_black(path: Path, fps: int = 30) -> bool:
     return bool(dark.all())
 
 
+GAP_DB = -80.0      # a 20 ms window this quiet is a hole, not music (a hall is never this quiet)
+GAP_MIN_S = 0.1     # card A8: the sound has no gaps; a hole this long fails the clip
+EDGE_S = 0.1        # the 80 ms fades at both ends are not holes
+
+
+def sound_gaps(path: Path, rate: int = 16000) -> list[tuple[float, float]]:
+    """Stretches of (near) digital silence of at least GAP_MIN_S inside the clip:
+    what `apad` puts where the archive had no sound."""
+    raw = subprocess.run(
+        [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(path),
+         "-vn", "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"],
+        capture_output=True, timeout=60, check=True).stdout
+    x = np.frombuffer(raw, dtype=np.float32)
+    win = rate // 50
+    n = len(x) // win
+    if n == 0:
+        return [(0.0, 0.0)]
+    rms = np.sqrt((x[: n * win].reshape(n, win).astype(float) ** 2).mean(axis=1) + 1e-20)
+    quiet = 20 * np.log10(rms) < GAP_DB
+    gaps, i = [], 0
+    while i < n:
+        if quiet[i]:
+            j = i
+            while j < n and quiet[j]:
+                j += 1
+            a, b = i * win / rate, j * win / rate
+            a2, b2 = max(a, EDGE_S), min(b, n * win / rate - EDGE_S)
+            if b2 - a2 >= GAP_MIN_S - 1e-9:
+                gaps.append((round(a, 3), round(b, 3)))
+            i = j
+        else:
+            i += 1
+    return gaps
+
+
 def check_clip(path: Path, duration_s: float, width: int, height: int, fps: int,
-               check_first_second: bool = True) -> list[str]:
+               check_first_second: bool = True, check_sound_gaps: bool = False) -> list[str]:
     if not path.is_file() or path.stat().st_size == 0:
         return ["fișierul lipsește"]
     try:
@@ -75,4 +110,9 @@ def check_clip(path: Path, duration_s: float, width: int, height: int, fps: int,
             problems.append(f"sunetul are {a_dur:.3f} s, nu {duration_s:.3f} s")
     if check_first_second and video and first_second_black(path, fps):
         problems.append("prima secundă e neagră")
+    if check_sound_gaps and audio:
+        gaps = sound_gaps(path)
+        if gaps:
+            a0, b0 = gaps[0]
+            problems.append(f"sunetul are {len(gaps)} goluri (primul {a0:.2f}–{b0:.2f} s)")
     return problems

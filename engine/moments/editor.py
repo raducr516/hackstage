@@ -201,6 +201,16 @@ class Limits:
     min_len_s: float
     max_len_s: float
     clips: list[tuple[float, float]]
+    # continuous coverage (review A6, no. 2): picture of any source, sound of the reference
+    picture: list[tuple[float, float]] | None = None
+    sound: list[tuple[float, float]] | None = None
+
+
+def covered(spans: list[tuple[float, float]] | None, a: float, b: float) -> bool:
+    """[a, b] lies inside one continuous span (None: not checked)."""
+    if spans is None:
+        return True
+    return any(x <= a + 1e-6 and b <= y + 1e-6 for x, y in spans)
 
 
 def validate(item: dict, lim: Limits) -> tuple[c.ScoreParts | None, str | None]:
@@ -215,6 +225,10 @@ def validate(item: dict, lim: Limits) -> tuple[c.ScoreParts | None, str | None]:
         return None, f"timp din viitor ({b:.1f} s, acum {lim.now_t:.1f} s)".replace(".", ",")
     if lim.archive is None or a < lim.archive[0] - 1e-6 or b > lim.archive[1] + 1e-6:
         return None, "intervalul nu e pe disc"
+    if not covered(lim.picture, a, b):
+        return None, "imaginea are un gol în interval (arhiva nu e continuă)"
+    if not covered(lim.sound, a, b):
+        return None, "sunetul serii are un gol în interval (arhiva nu e continuă)"
     if not lim.min_len_s - 1e-6 <= b - a <= lim.max_len_s + 1e-6:
         return None, f"durata {b - a:.1f} s e în afara profilului".replace(".", ",")
     for ca, cb in lim.clips:
@@ -269,7 +283,34 @@ def save_recording(preset_name: str, n: int, request: dict, answer: dict, made_b
 # ---------------------------------------------------------------- the live call
 
 
+NO_CALLS_ENV = "GREFIER_NO_CALLS"
+
+
+def offline_env(env: dict | None = None) -> dict:
+    """The environment of a run that must never call the API (review A6, no. 1):
+    the tests, ./smoke and the measuring tools. Recorded answers, no key, no D8,
+    and a switch that `live_allowed` obeys before anything else; every process
+    started from this environment inherits it."""
+    out = dict(os.environ if env is None else env)
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFIER_D8"):
+        out.pop(k, None)
+    out[NO_CALLS_ENV] = "1"
+    out["GREFIER_EDITOR"] = "recorded"
+    return out
+
+
+def force_offline() -> None:
+    """`offline_env` applied to this process (and so to its children)."""
+    new = offline_env()
+    for k in list(os.environ):
+        if k not in new:
+            del os.environ[k]
+    os.environ.update(new)
+
+
 def live_allowed() -> tuple[bool, str]:
+    if os.environ.get(NO_CALLS_ENV):
+        return False, "rularea aceasta (teste, testul scurt, măsurare) merge doar pe răspunsuri înregistrate"
     if os.environ.get("GREFIER_D8", "").lower() != "da":
         return False, "decizia D8 nu e „da”: niciun apel plătit"
     if not os.environ.get("ANTHROPIC_API_KEY"):

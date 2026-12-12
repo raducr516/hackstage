@@ -200,6 +200,7 @@ def test_the_stop_reason_is_checked_before_the_content():
 
 
 def test_no_call_leaves_without_decision_d8(monkeypatch):
+    monkeypatch.delenv(editor.NO_CALLS_ENV, raising=False)  # D8 alone must stop it too
     monkeypatch.delenv("GREFIER_D8", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-a-real-key")
     with pytest.raises(editor.EditorError, match="D8"):
@@ -212,7 +213,7 @@ def test_no_call_leaves_without_decision_d8(monkeypatch):
 # ---------------------------------------------------------------- the brain on a database
 
 
-def _evening(tmp_path, end=180.0, crowd=hall, now=200.0):
+def _evening(tmp_path, end=180.0, crowd=hall, now=200.0, shot=True):
     from engine.capture.evening import Evening, make_source
     ev = Evening(tmp_path / "ev")
     src = make_source({"id": "proba", "uri": "p.mp4", "offset_s": 0.0})
@@ -228,6 +229,10 @@ def _evening(tmp_path, end=180.0, crowd=hall, now=200.0):
             ev.conn.execute("INSERT INTO segments(source_id, track, idx, source_start, source_end, "
                             "start_t, end_t, file) VALUES ('proba','archive',?,?,?,?,?,'x')",
                             (i, 2.0 * i, 2.0 * i + 2, 2.0 * i, 2.0 * i + 2))
+        if shot:  # one wide shot over everything, so the moment's edit (A7) can be made
+            ev.conn.execute("INSERT INTO shots(id, source_id, source_start, source_end, start_t, end_t, "
+                            "angle, confidence, open, updated_seq) VALUES ('proba-0000','proba',0,?,0,?,"
+                            "'wide',0.9,0,1)", (end, end))
         db.set_meta(ev.conn, "preset", {"name": "test A6"})
         db.set_meta(ev.conn, "started_epoch", time.time() - now)
         db.set_meta(ev.conn, "stopped_epoch", time.time())
@@ -253,7 +258,7 @@ def test_without_network_the_moment_comes_out_local(tmp_path, monkeypatch):
         b.step()
         time.sleep(0.05)
     (m,) = [x for x in _moments(ev) if x.status != "dropped"]
-    assert (m.origin, m.status) == ("local", "ready") and len(calls) == 1
+    assert m.origin == "local" and m.status in ("ready", "edited") and len(calls) == 1
     text = [j.text for j in journal_store.lines(ev.conn) if j.kind == "system"]
     assert any("fără rețea" in x and "decizia locală" in x for x in text), text
 
@@ -314,8 +319,7 @@ def test_recordings_are_found_again_by_preset_and_call_number(tmp_path):
 
 # ---------------------------------------------------------------- needs a real call (D8)
 
-needs_d8 = pytest.mark.skipif(not editor.live_allowed()[0],
-                              reason="cere un apel real: D8 nu e „da” (STATE-A.md)")
+needs_d8 = pytest.mark.real_call  # skipped unless `--real-calls` (conftest.py)
 
 
 @needs_d8

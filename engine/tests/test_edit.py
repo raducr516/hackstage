@@ -237,7 +237,7 @@ def _evening_with_coverage(tmp_path, monkeypatch):
     succession and beats at 120 BPM in the database."""
     from engine.core import db
     from engine.tests.test_moments import _evening
-    ev = _evening(tmp_path)
+    ev = _evening(tmp_path, shot=False)
     pattern = [("wide", 6.1), ("closeup", 4.3), ("crowd", 5.2), ("closeup", 7.4)]
     t, i, rows = 0.0, 0, []
     while t < 180:

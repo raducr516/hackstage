@@ -20,15 +20,20 @@ from engine.journal import store as journal_store
 JOIN_S = 0.02  # archive segments this close are one continuous span
 
 
-def archive_spans(conn: sqlite3.Connection, source_id: str) -> list[tuple[float, float]]:
-    spans: list[list[float]] = []
-    for r in conn.execute("SELECT start_t, end_t FROM segments WHERE source_id=? AND "
-                          "track='archive' ORDER BY start_t", (source_id,)):
-        if spans and r["start_t"] <= spans[-1][1] + JOIN_S:
-            spans[-1][1] = max(spans[-1][1], r["end_t"])
+def merge_spans(spans) -> list[tuple[float, float]]:
+    """Intervals joined where they touch (within JOIN_S), in time order."""
+    out: list[list[float]] = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1] + JOIN_S:
+            out[-1][1] = max(out[-1][1], b)
         else:
-            spans.append([r["start_t"], r["end_t"]])
-    return [(a, b) for a, b in spans]
+            out.append([a, b])
+    return [(a, b) for a, b in out]
+
+
+def archive_spans(conn: sqlite3.Connection, source_id: str) -> list[tuple[float, float]]:
+    return merge_spans((r["start_t"], r["end_t"]) for r in conn.execute(
+        "SELECT start_t, end_t FROM segments WHERE source_id=? AND track='archive'", (source_id,)))
 
 
 def read_rhythm(conn: sqlite3.Connection, source_id: str, a: float, b: float) -> Rhythm:
