@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.5.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.6.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.5.0";
+export const CONTRACT_VERSION = "0.6.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
@@ -33,7 +33,7 @@ export interface Source {
 
 export interface Segment { source_id: string; index: number; start_t: number; end_t: number; file: string; track: "archive" | "proxy" | "audio" }
 export interface Shot { id: string; source_id: string; start_t: number; end_t: number; angle: Angle; confidence: number; thumbnail?: string | null; open?: boolean }
-export interface JournalLine { seq: number; t: number; kind: JournalKind; source_id?: string | null; angle?: Angle | null; text: string; values: Record<string, number>; confidence: number }
+export interface JournalLine { seq: number; t: number; kind: JournalKind; source_id?: string | null; angle?: Angle | null; text: string; values: Record<string, number>; confidence: number; source_t?: number | null }
 export interface ScoreParts { hook: number; strength: number; clarity: number; reaction: number; quality: number }
 
 export interface Moment {

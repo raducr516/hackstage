@@ -1,6 +1,7 @@
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { SourcesPanel } from "./Sources";
 import { ProgramPanel } from "./Program";
+import { MomentsPanel } from "./MomentsPanel";
 import { WhyPanel } from "./WhyTable";
 import { ClipListPanel } from "./ClipList";
 import { TimelinePanel } from "./timeline/Timeline";
@@ -13,7 +14,7 @@ function Handle({ dir }: { dir: "x" | "y" }) {
   );
 }
 
-/** Spațiul Montaj (B1): surse | program | de ce așa și clipuri, cronologia jos. */
+/** Spațiul Montaj (B1–B5): surse | program | faze, de ce așa și clipuri, cronologia jos. */
 export function Montaj() {
   return (
     <main data-testid="space-Montaj" className="min-h-0 flex-1">
@@ -22,13 +23,15 @@ export function Montaj() {
           <Group orientation="horizontal" id="montaj-h" className="h-full">
             <Panel id="sources" defaultSize="23%" minSize={280}><SourcesPanel /></Panel>
             <Handle dir="x" />
-            <Panel id="program" defaultSize="40%" minSize={560}><ProgramPanel /></Panel>
+            <Panel id="program" defaultSize="38%" minSize={560}><ProgramPanel /></Panel>
             <Handle dir="x" />
-            <Panel id="right" defaultSize="37%" minSize={360}>
+            <Panel id="right" defaultSize="39%" minSize={420}>
               <Group orientation="vertical" id="montaj-right" className="h-full">
-                <Panel id="why" defaultSize="66%" minSize={140}><WhyPanel /></Panel>
+                <Panel id="moments" defaultSize="42%" minSize={180}><MomentsPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="clips" defaultSize="34%" minSize={120}><ClipListPanel /></Panel>
+                <Panel id="why" defaultSize="33%" minSize={120}><WhyPanel /></Panel>
+                <Handle dir="y" />
+                <Panel id="clips" defaultSize="25%" minSize={120}><ClipListPanel /></Panel>
               </Group>
             </Panel>
           </Group>

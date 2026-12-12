@@ -21,6 +21,7 @@ interface Store {
   selectClip: (id: string | null) => void;
   selectMoment: (id: string | null) => void;
   seekProgram: (clipId: string, offsetS: number, cutIndex?: number | null) => void;
+  addLocalMarker: (t: number, text?: string) => void;
   setLink: (link: Link, error?: string | null) => void;
   apply: (ev: GrefierEvent) => void;
 }
@@ -67,8 +68,8 @@ function mergeSignals(cur: Signals, inc: Signals): Signals {
   return { series };
 }
 
-/** Contract 0.4.0: un decalaj nou mută segmentele deja ținute ale sursei cu diferența;
- *  serverul nu le retrimite. */
+/** Contract 0.4.0–0.6.0: un decalaj nou mută segmentele, semnalele, liniile de jurnal cu source_t
+ *  și bătăile sursei cu diferența; ordinea din jurnal rămâne după seq. */
 function applySource(state: State, src: Source): State {
   const old = state.sources.find((x) => x.id === src.id);
   const sources = upsert(state.sources, src, (x) => x.id);
@@ -78,7 +79,20 @@ function applySource(state: State, src: Source): State {
     ? { ...g, start_t: g.start_t + delta, end_t: g.end_t + delta } : g);
   // 0.5.0: seriile de semnale ale sursei se mută la fel (secvențele vin retrimise ca shot.updated)
   const series = state.signals.series.map((x) => x.source_id === src.id ? { ...x, t0: x.t0 + delta } : x);
-  return { ...state, sources, segments, signals: { series } };
+  // 0.6.0: liniile de jurnal ale sursei care au source_t se mută pe loc (păstrând ordinea după seq)
+  const journal = state.journal.map((j) => (j.source_id === src.id && j.source_t != null)
+    ? { ...j, t: j.t + delta } : j);
+  // 0.6.0: bătăile sursei se mută cu diferența până la următorul beats.updated
+  const beats = state.beats.map((b) => b.source_id === src.id
+    ? {
+      ...b,
+      window: { start_t: b.window.start_t + delta, end_t: b.window.end_t + delta },
+      beats: b.beats.map((t) => t + delta),
+      downbeats: b.downbeats.map((t) => t + delta),
+      no_rhythm: b.no_rhythm.map((nr) => ({ start_t: nr.start_t + delta, end_t: nr.end_t + delta })),
+    }
+    : b);
+  return { ...state, sources, segments, signals: { series }, journal, beats };
 }
 
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
@@ -139,6 +153,22 @@ export const useGrefier = create<Store>((set) => ({
       selectedMomentId: clip?.moment_id ?? null,
       programSeek: { clipId, offsetS: Math.max(0, offsetS), cutIndex, nonce: (s.programSeek?.nonce ?? 0) + 1 },
     };
+  }),
+  addLocalMarker: (t, text = "Asta!") => set((s) => {
+    if (!s.state) return s;
+    const maxSeq = s.state.journal.reduce((acc, j) => Math.max(acc, j.seq), 100000);
+    const line: JournalLine = {
+      seq: maxSeq + 1,
+      t,
+      kind: "marker",
+      source_id: null,
+      angle: null,
+      text,
+      values: {},
+      confidence: 1,
+      source_t: null,
+    };
+    return { state: { ...s.state, journal: [...s.state.journal, line] } };
   }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {

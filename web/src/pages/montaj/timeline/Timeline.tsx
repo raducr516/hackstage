@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
-import { mediaUrl } from "@/lib/api";
+import { createMarker, mediaUrl } from "@/lib/api";
 import { ANGLE_LABEL, momentTitle } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,48 @@ export function TimelinePanel() {
   const programSeek = useGrefier((s) => s.programSeek);
   const selectMoment = useGrefier((s) => s.selectMoment);
   const seekProgram = useGrefier((s) => s.seekProgram);
+  const addLocalMarker = useGrefier((s) => s.addLocalMarker);
+  const [astaNote, setAstaNote] = useState<string | null>(null);
+  const [astaBusy, setAstaBusy] = useState(false);
+
+  const markAsta = useCallback(async () => {
+    const cur = useGrefier.getState().state;
+    if (!cur || astaBusy) return;
+    const t = cur.clock.now_t;
+    if (cur.clock.mode === "example") {
+      addLocalMarker(t, "Asta!");
+      setAstaNote("Mod exemplu: marcaj doar pe ecran");
+      return;
+    }
+    setAstaBusy(true);
+    try {
+      const res = await createMarker({ t, text: "Asta!" });
+      if ("fallback" in res) {
+        addLocalMarker(t, "Asta!");
+        setAstaNote("Marcaj local (ruta serverului vine la A6)");
+      } else {
+        setAstaNote("Marcaj trimis");
+      }
+    } catch (e) {
+      setAstaNote((e as Error).message);
+    } finally {
+      setAstaBusy(false);
+    }
+  }, [addLocalMarker, astaBusy]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+      if (e.key === "m" || e.key === "M") void markAsta();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [markAsta]);
+
+  useEffect(() => { setAstaNote(null); }, [startedAt]);
 
   const clip = useMemo(() => {
     if (!clips) return null;
@@ -466,7 +508,13 @@ export function TimelinePanel() {
       }
       aside={
         <div className="flex items-center gap-2">
-          {hoverText && <span data-testid="timeline-hover" className="tabular max-w-[320px] truncate text-ink-soft">{hoverText}</span>}
+          {hoverText && <span data-testid="timeline-hover" className="tabular max-w-[260px] truncate text-ink-soft">{hoverText}</span>}
+          {astaNote && <span data-testid="asta-note" title={astaNote} className="max-w-[260px] truncate text-[13px] text-warn">{astaNote}</span>}
+          <button type="button" data-testid="mark-asta" disabled={!hasState || astaBusy} onClick={() => void markAsta()}
+            title="Marchează momentul curent pe cronologie (tasta M)"
+            className="flex shrink-0 items-center gap-1.5 rounded bg-[#f97316]/15 px-2.5 py-1 text-sm font-bold text-[#fb923c] ring-1 ring-inset ring-[#f97316]/60 transition-colors hover:bg-[#f97316]/25 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40">
+            <Flag className="size-3.5" /> Asta! <kbd className="rounded-sm bg-black/25 px-1 text-[13px]">M</kbd>
+          </button>
           <div role="tablist" aria-label="Mod cronologie" className="flex overflow-hidden rounded bg-bg ring-1 ring-rule">
             <button type="button" role="tab" aria-selected={effectiveMode === "evening"} data-testid="timeline-mode-evening"
               onClick={() => setMode("evening")}

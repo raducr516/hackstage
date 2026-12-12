@@ -2,6 +2,7 @@
 // întoarce ce a desenat (dreptunghiurile), pentru clic, hover și teste.
 import { duration, wallClock } from "@/lib/format";
 import { barAt, momentTitle } from "@/lib/derive";
+import type { MomentStatus } from "@/lib/contract";
 import {
   ANGLE_COLOR, downbeats, RULER_H, tickStep, xOf, type Block, type Row, type Scene, type View,
 } from "./model";
@@ -16,6 +17,7 @@ export interface Hit {
   y0: number;
   y1: number;
   block?: Block;
+  status?: MomentStatus;
 }
 
 export interface Paint {
@@ -177,19 +179,45 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     if (b < 0 || a > width) continue;
     const sel = m.id === p.selectedMomentId;
     const hov = p.hoverId === m.id;
-    ctx.fillStyle = sel ? "rgba(242,210,75,0.16)" : hov ? "rgba(255,255,255,0.13)" : "rgba(255,255,255,0.08)";
-    ctx.fillRect(a, row.y + 1, b - a, row.h - 2);
-    ctx.strokeStyle = sel ? C.accent : "rgba(255,255,255,0.32)";
-    ctx.lineWidth = sel ? 2 : 1;
-    ctx.strokeRect(a + 0.5, row.y + 1.5, b - a - 1, row.h - 3);
+    const isPending = m.status === "pending" || m.status === "detected";
+    const isMuted = m.status === "expired" || m.status === "dropped";
+
+    if (isPending) {
+      // fază în așteptare / detectată: discretă, contur punctat fin, fără să concureze cu ready/edited
+      ctx.fillStyle = sel ? "rgba(242,210,75,0.10)" : hov ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.03)";
+      ctx.fillRect(a, row.y + 1, b - a, row.h - 2);
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = sel ? C.accent : "rgba(240,239,236,0.34)";
+      ctx.lineWidth = sel ? 2 : 1;
+      ctx.strokeRect(a + 0.5, row.y + 1.5, Math.max(1, b - a - 1), row.h - 3);
+      ctx.restore();
+    } else if (isMuted) {
+      // expirată / lăsată: estompată
+      ctx.fillStyle = sel ? "rgba(242,210,75,0.08)" : "rgba(255,255,255,0.02)";
+      ctx.fillRect(a, row.y + 1, b - a, row.h - 2);
+      ctx.strokeStyle = sel ? C.accent : "rgba(176,174,168,0.20)";
+      ctx.lineWidth = sel ? 1.5 : 1;
+      ctx.strokeRect(a + 0.5, row.y + 1.5, Math.max(1, b - a - 1), row.h - 3);
+    } else {
+      // gata / montată: bloc vizibil cu accent cald
+      ctx.fillStyle = sel ? "rgba(242,210,75,0.22)" : hov ? "rgba(242,210,75,0.16)" : "rgba(242,210,75,0.11)";
+      ctx.fillRect(a, row.y + 1, b - a, row.h - 2);
+      ctx.strokeStyle = sel ? C.accent : "rgba(242,210,75,0.55)";
+      ctx.lineWidth = sel ? 2 : 1.5;
+      ctx.strokeRect(a + 0.5, row.y + 1.5, Math.max(1, b - a - 1), row.h - 3);
+    }
+
     // vârful fazei
     const xp = xOf(v, m.peak_t);
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = sel ? C.accent : "rgba(240,239,236,0.55)";
+    ctx.setLineDash(isPending ? [2, 4] : [3, 3]);
+    ctx.strokeStyle = sel
+      ? C.accent
+      : isPending ? "rgba(176,174,168,0.38)" : isMuted ? "rgba(176,174,168,0.22)" : "rgba(242,210,75,0.75)";
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(Math.round(xp) + 0.5, row.y + 2); ctx.lineTo(Math.round(xp) + 0.5, row.y + row.h - 2); ctx.stroke();
     ctx.setLineDash([]);
-    hits.push({ kind: "phase", id: m.id, t0: m.start_t, t1: m.end_t, x0: a, x1: b, y0: row.y, y1: row.y + row.h });
+    hits.push({ kind: "phase", id: m.id, status: m.status, t0: m.start_t, t1: m.end_t, x0: a, x1: b, y0: row.y, y1: row.y + row.h });
   }
 
   // curba de potențial viral (0..1), peste faze (întreruptă pe goluri NaN)
@@ -257,12 +285,18 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
   // titlurile fazelor, deasupra curbei și a marcajelor, pe un fond ca să rămână lizibile
   for (const m of s.moments) {
     const a = Math.max(0, xOf(v, m.start_t)), b = Math.min(width, xOf(v, m.end_t));
-    const text = fit(ctx, `${momentTitle(m)} · ${Math.round(m.score_total)}`, b - a - 12);
+    const isPending = m.status === "pending" || m.status === "detected";
+    const isMuted = m.status === "expired" || m.status === "dropped";
+    const baseText = `${momentTitle(m)} · ${Math.round(m.score_total)}`;
+    const fullText = isPending ? `${baseText} · în așteptare` : baseText;
+    const text = (isPending && ctx.measureText(fullText).width <= b - a - 12)
+      ? fullText
+      : fit(ctx, baseText, b - a - 12);
     if (!text) continue;
     const w = ctx.measureText(text).width;
-    ctx.fillStyle = "rgba(26,26,28,0.88)";
+    ctx.fillStyle = isPending ? "rgba(26,26,28,0.76)" : isMuted ? "rgba(26,26,28,0.68)" : "rgba(26,26,28,0.88)";
     ctx.fillRect(a + 3, row.y + 3, w + 8, 19);
-    ctx.fillStyle = m.id === p.selectedMomentId ? C.accent : C.ink;
+    ctx.fillStyle = m.id === p.selectedMomentId ? C.accent : isPending ? C.soft : isMuted ? C.muted : C.ink;
     ctx.fillText(text, a + 7, row.y + 13);
   }
 }
@@ -346,8 +380,12 @@ function sound(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
   ctx.fillStyle = C.rule;
   ctx.fillRect(0, Math.round(mid), width, 1);
   if (!lo || !lo.values.length) return;
-  // anvelopa tăriei (LUFS → 0..1, de la −40 la −5), oglindită în jurul mijlocului
-  const amp = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, (x + 40) / 35)) : 0);
+  // anvelopa tăriei: LUFS (−40..−5) sau dBFS (−60..0 pentru level_1s / level din live 0.6.0)
+  const isDbfs = lo.unit === "dBFS" || lo.name === "level_1s" || lo.name === "level";
+  const amp = (x: number) => {
+    if (!Number.isFinite(x)) return 0;
+    return isDbfs ? Math.max(0, Math.min(1, (x + 60) / 60)) : Math.max(0, Math.min(1, (x + 40) / 35));
+  };
   const half = row.h / 2 - 3;
   const i0 = Math.max(0, Math.floor((v.t0 - lo.t0) / lo.dt) - 1);
   const i1 = Math.min(lo.values.length - 1, Math.ceil((v.t0 + width / v.pps - lo.t0) / lo.dt) + 1);

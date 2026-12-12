@@ -92,6 +92,20 @@ function eveningSeries(signals: Signals, name: string): SignalSeries | null {
   return signals.series.find((s) => s.name === name && !s.source_id) ?? null;
 }
 
+/** Pista de sunet: loudness (LUFS, fixtures), altfel level_1s sau level (dBFS, live 0.6.0) pe referință. */
+function pickSoundSeries(signals: Signals, sources: Source[]): SignalSeries | null {
+  const loudness = eveningSeries(signals, "loudness") ?? signals.series.find((s) => s.name === "loudness");
+  if (loudness) return loudness;
+  const ref = sources.find((s) => s.sync_reference)?.id;
+  for (const name of ["level_1s", "level"]) {
+    const onRef = ref ? signals.series.find((s) => s.name === name && s.source_id === ref) : undefined;
+    if (onRef) return onRef;
+    const any = signals.series.find((s) => s.name === name);
+    if (any) return any;
+  }
+  return null;
+}
+
 /** Bătăile de folosit: ale sursei de sunet a montajului, altfel ale referinței, altfel primele cu tempo. */
 function pickBeats(beats: Beats[], sources: Source[], preferSource?: string | null): Beats | null {
   const ref = sources.find((s) => s.sync_reference)?.id;
@@ -110,7 +124,7 @@ export function buildScene(inp: SceneInputs, mode: Mode, clip: Clip | null, edit
     moments: inp.moments,
     markers: inp.journal.filter((j) => j.kind === "marker"),
     potential: eveningSeries(inp.signals, "potential"),
-    loudness: eveningSeries(inp.signals, "loudness"),
+    loudness: pickSoundSeries(inp.signals, inp.sources),
     startedAt: inp.startedAt,
   };
   const shots: Block[] = inp.shots.map((s) => ({
