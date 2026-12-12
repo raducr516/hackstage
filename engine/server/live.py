@@ -58,7 +58,14 @@ class LiveView:
         render = (c.ProcessStatus(name="render", state="running", pid=job["pid"],
                                   message=f"{job['clip_id']} în lucru") if job
                   else c.ProcessStatus(name="render", state="idle", message="niciun clip în lucru"))
-        return [c.ProcessStatus(name="capture", state=state, message=msg), render,
+        sources = self.ev.sources()
+        locked = sum(1 for s in sources if s.sync_state == "locked" and not s.sync_reference)
+        others = sum(1 for s in sources if not s.sync_reference)
+        sync_pid = self.ev.sync_pid()
+        analysis = c.ProcessStatus(
+            name="analysis", state="running" if sync_pid else "idle", pid=sync_pid,
+            message=f"sincronizare pe sunet: {locked} din {others} surse prinse")
+        return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, render,
                 c.ProcessStatus(name="server", state="running", message="mod live")]
 
     def render_job(self) -> dict | None:
@@ -182,9 +189,12 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         clip_id = store.next_clip_id(view.ev.conn)
         env = {**os.environ, "GREFIER_DATA": str(view.root)}
         log = open(view.root / "render.log", "ab")
+        # the worker cuts with the offset this request was checked against, even if
+        # the sync changes it before the worker starts (review A2, no. 3)
         proc = subprocess.Popen(
             [sys.executable, "-m", "engine.render", "clip", "--source", src.id,
-             "--start", f"{start:.3f}", "--end", f"{end:.3f}", "--id", clip_id],
+             "--start", f"{start:.3f}", "--end", f"{end:.3f}", "--id", clip_id,
+             "--offset", repr(float(src.offset_s))],
             cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             start_new_session=True)
         log.close()
@@ -247,7 +257,12 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
 
     @app.websocket("/ws")
     async def ws(socket: WebSocket):
-        """`hello` with the whole state, then new segments, sources and journal lines."""
+        """`hello` with the whole state, then what changed. The hello payload and
+        the cursors come from one SQLite snapshot, and so does every poll (reviews
+        A1 no. 4, A2 no. 4); nothing is awaited while a snapshot is open. Sources go
+        before segments: a `source.updated` with a new offset_s moves the times of
+        the segments the client already holds, and segments sent after it carry the
+        new times. A new evening (another `started_at`) sends `hello` again."""
         await socket.accept()
         seq = 0
 
@@ -257,39 +272,62 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                                            data=data).model_dump(mode="json"))
             seq += 1
 
+        def baseline():
+            with db.snapshot(view.ev.conn):
+                st = view.state()
+                cur = {
+                    "evening": db.get_meta(view.ev.conn, "started_at"),
+                    "seg": view.ev.conn.execute(
+                        "SELECT COALESCE(MAX(rowid), 0) FROM segments").fetchone()[0],
+                    "src": {s.id: s.model_dump_json() for s in st.sources},
+                    "journal": max([j.seq for j in st.journal] or [0]),
+                    "clips": store.clip_versions(view.ev.conn),
+                    "procs": {p.name: p.model_dump_json() for p in st.processes},
+                }
+            return st, cur
+
+        def poll(cur: dict) -> tuple[list[tuple[str, object]], bool]:
+            out: list[tuple[str, object]] = []
+            with db.snapshot(view.ev.conn):
+                if db.get_meta(view.ev.conn, "started_at") != cur["evening"]:
+                    return out, True
+                for s in view.ev.sources():
+                    if cur["src"].get(s.id) != s.model_dump_json():
+                        cur["src"][s.id] = s.model_dump_json()
+                        out.append(("source.updated", s.model_dump(mode="json")))
+                for r in view.ev.segments(after_rowid=cur["seg"]):
+                    cur["seg"] = r["rowid"]
+                    out.append(("segment.added", segment_model(r).model_dump(mode="json")))
+                for j in view.journal():
+                    if j.seq > cur["journal"]:
+                        cur["journal"] = j.seq
+                        out.append(("journal.appended", j.model_dump(mode="json")))
+                versions = store.clip_versions(view.ev.conn)
+                if versions != cur["clips"]:
+                    for clip in view.clips():
+                        seen = cur["clips"].get(clip.id)
+                        if seen != versions.get(clip.id):
+                            kind = "clip.created" if seen is None else "clip.updated"
+                            out.append((kind, clip.model_dump(mode="json")))
+                    cur["clips"] = versions
+                for p in view.processes():
+                    if cur["procs"].get(p.name) != p.model_dump_json():
+                        cur["procs"][p.name] = p.model_dump_json()
+                        out.append(("process.updated", p.model_dump(mode="json")))
+                out.append(("clock", view.clock().model_dump(mode="json")))
+            return out, False
+
         try:
-            st = view.state()
+            st, cur = baseline()
             await send("hello", st.model_dump(mode="json"))
-            last_seg = max([r["rowid"] for r in view.ev.segments()] or [0])
-            last_src = {s.id: s.model_dump_json() for s in st.sources}
-            last_journal = max([j.seq for j in st.journal] or [0])
-            last_clips = store.clip_versions(view.ev.conn)
-            last_procs = {p.name: p.model_dump_json() for p in st.processes}
             while True:
                 await asyncio.sleep(0.5)
-                for r in view.ev.segments(after_rowid=last_seg):
-                    last_seg = r["rowid"]
-                    await send("segment.added", segment_model(r).model_dump(mode="json"))
-                for s in view.ev.sources():
-                    if last_src.get(s.id) != s.model_dump_json():
-                        last_src[s.id] = s.model_dump_json()
-                        await send("source.updated", s.model_dump(mode="json"))
-                for j in view.journal():
-                    if j.seq > last_journal:
-                        last_journal = j.seq
-                        await send("journal.appended", j.model_dump(mode="json"))
-                versions = store.clip_versions(view.ev.conn)
-                if versions != last_clips:
-                    for clip in view.clips():
-                        seen = last_clips.get(clip.id)
-                        if seen != versions[clip.id]:
-                            kind = "clip.created" if seen is None else "clip.updated"
-                            await send(kind, clip.model_dump(mode="json"))
-                    last_clips = versions
-                for p in view.processes():
-                    if last_procs.get(p.name) != p.model_dump_json():
-                        last_procs[p.name] = p.model_dump_json()
-                        await send("process.updated", p.model_dump(mode="json"))
-                await send("clock", view.clock().model_dump(mode="json"))
+                events, new_evening = poll(cur)
+                if new_evening:
+                    st, cur = baseline()
+                    await send("hello", st.model_dump(mode="json"))
+                    continue
+                for kind, data in events:
+                    await send(kind, data)
         except (WebSocketDisconnect, RuntimeError):
             return

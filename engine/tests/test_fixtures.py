@@ -168,5 +168,5 @@ def test_sync_confidence_accepts_peak_ratio_above_one():
 
 def test_locked_sources_in_fixtures_have_ratio_at_least_four():
     for s in load_state().sources:
-        if s.sync_state == "locked":
+        if s.sync_state == "locked" and not s.sync_reference:  # the reference is the clock
             assert s.sync_confidence >= 4, s.id

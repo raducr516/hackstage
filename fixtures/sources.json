@@ -8,8 +8,9 @@
     "rights": "own",
     "start_position_s": 0.0,
     "offset_s": 0.0,
-    "sync_confidence": 9.5,
+    "sync_confidence": 0.0,
     "sync_state": "locked",
+    "sync_reference": true,
     "avoid_regions": [],
     "capture_state": "running",
     "width": 1920,
@@ -30,6 +31,7 @@
     "offset_s": 1.37,
     "sync_confidence": 6.8,
     "sync_state": "locked",
+    "sync_reference": false,
     "avoid_regions": [],
     "capture_state": "running",
     "width": 1920,
@@ -50,6 +52,7 @@
     "offset_s": -0.48,
     "sync_confidence": 1.9,
     "sync_state": "searching",
+    "sync_reference": false,
     "avoid_regions": [
       {
         "kind": "promo_band",

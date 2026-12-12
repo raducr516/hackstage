@@ -1,0 +1,11 @@
+{
+  "name": "Testul scurt C1: proba de 3 minute la x4 și extrasul de 30 s cu două surse decalate",
+  "speed": 4,
+  "probe": {
+    "uri": "proba-3min-provizorie.mp4",
+    "rights": "written_consent",
+    "stand_in": {"from": "cinestudy/BYAM cam 1_1.mp4", "start_s": 30, "length_s": 180}
+  },
+  "extract": {"dir": "extras-c1", "start_s": 60, "length_s": 30, "shift_s": 1.37},
+  "clip": {"start_t": 20, "end_t": 40}
+}

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA = """
@@ -20,7 +21,13 @@ CREATE TABLE IF NOT EXISTS sources (
     data TEXT NOT NULL,          -- Source as JSON (contract)
     media TEXT NOT NULL,         -- 'av' or 'audio'
     pid INTEGER,                 -- the source's ffmpeg
-    updated_seq INTEGER NOT NULL DEFAULT 0
+    updated_seq INTEGER NOT NULL DEFAULT 0,
+    -- sync fields live in their own columns: only the sync process writes them
+    -- (Evening.set_sync), so the capture rewriting `data` never undoes a lock
+    offset_s REAL,
+    sync_confidence REAL,
+    sync_state TEXT,
+    sync_reference INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS segments (
     rowid INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,6 +54,10 @@ CREATE TABLE IF NOT EXISTS journal (
 """
 
 
+SYNC_COLUMNS = {"offset_s": "REAL", "sync_confidence": "REAL", "sync_state": "TEXT",
+                "sync_reference": "INTEGER NOT NULL DEFAULT 0"}
+
+
 def connect(db_path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path), timeout=10, isolation_level=None,
                            check_same_thread=False)
@@ -54,7 +65,34 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(SCHEMA)
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(sources)")}
+    for name, kind in SYNC_COLUMNS.items():  # an evening database from before A3
+        if name not in have:
+            conn.execute(f"ALTER TABLE sources ADD COLUMN {name} {kind}")
     return conn
+
+
+@contextmanager
+def snapshot(conn: sqlite3.Connection):
+    """One read transaction: every query inside sees the same committed state
+    (WAL keeps it while writers go on). Keep it short and never await inside."""
+    conn.execute("BEGIN")
+    try:
+        yield conn
+    finally:
+        conn.execute("COMMIT")
+
+
+@contextmanager
+def write(conn: sqlite3.Connection):
+    """One write transaction, taken at once (BEGIN IMMEDIATE)."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
 
 
 def get_meta(conn: sqlite3.Connection, key: str, default=None):

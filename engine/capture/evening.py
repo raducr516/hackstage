@@ -25,8 +25,17 @@ from engine.core import db
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA = ROOT / "data" / "evening"
-MEDIA_ROOT = Path(os.environ.get("GREFIER_MEDIA", str(Path.home() / "hackstage-date")))
+FOOTAGE_ROOT = Path.home() / "hackstage-date"  # never deleted from, whatever GREFIER_MEDIA says
+MEDIA_ROOT = Path(os.environ.get("GREFIER_MEDIA", str(FOOTAGE_ROOT)))
 MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
+
+# A data directory the application recognises as its own: it carries this
+# marker (written when the application creates the directory), or it holds
+# nothing but the names below. A new evening touches only OWNED_BY_EVENING.
+MARKER = ".grefier-data"
+KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
+               "previous", "render.log", "sync.log"}
+OWNED_BY_EVENING = ("sources",)  # capture media, made again from the footage
 
 
 def data_dir() -> Path:
@@ -62,6 +71,19 @@ def resolve_uri(uri: str) -> str:
     return str(p)
 
 
+def reference_id(preset: dict) -> str:
+    """The source whose sound is the show clock: the one marked `sync_reference`,
+    else the first sound-only source (the desk mix), else the first source."""
+    sources = preset["sources"]
+    marked = [s["id"] for s in sources if s.get("sync_reference")]
+    if marked:
+        return marked[0]
+    for s in sources:
+        if Path(str(s.get("uri", ""))).suffix.lower() in (".wav", ".m4a", ".aac", ".mp3", ".flac"):
+            return s["id"]
+    return sources[0]["id"]
+
+
 def make_source(spec: dict) -> c.Source:
     start = float(spec.get("start_position_s", 0))
     # default: the moment at start_position_s happens at show time 0
@@ -80,17 +102,65 @@ def make_source(spec: dict) -> c.Source:
 # ---------------------------------------------------------------- state helpers
 
 
+def _protected(path: Path) -> str | None:
+    """Why `path` may never be wiped as an evening's data directory, or None."""
+    p = path.resolve()
+    home = Path.home().resolve()
+    for footage in {FOOTAGE_ROOT.resolve(), MEDIA_ROOT.resolve()}:
+        if p == footage or footage in p.parents or p in footage.parents:
+            return f"dosarul {p} ține de filmări ({footage})"
+    if p in (Path("/"), home, ROOT.resolve()) or p in home.parents:
+        return f"dosarul {p} e prea larg"
+    return None
+
+
+def check_data_dir(path: Path) -> None:
+    """Refuse (RuntimeError, Romanian) a directory that is not the application's own."""
+    why = _protected(path)
+    if why:
+        raise RuntimeError(f"{why}; GREFIER_DATA trebuie să fie un dosar de date Grefier")
+    if not path.exists() or (path / MARKER).exists():
+        return
+    foreign = sorted(x.name for x in path.iterdir() if x.name not in KNOWN_NAMES)
+    if foreign:
+        raise RuntimeError(f"dosarul {path} nu e un dosar de date Grefier (conține "
+                           f"{', '.join(foreign[:3])}); alegeți alt GREFIER_DATA")
+
+
 class Evening:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
+        fresh = not self.root.exists() or not any(self.root.iterdir())
         self.root.mkdir(parents=True, exist_ok=True)
+        if fresh and _protected(self.root) is None:
+            (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
         self.conn = db.connect(self.root / "grefier.db")
 
     # -- reading
 
     def sources(self) -> list[c.Source]:
-        rows = self.conn.execute("SELECT data FROM sources ORDER BY position").fetchall()
-        return [c.Source.model_validate_json(r["data"]) for r in rows]
+        rows = self.conn.execute(
+            "SELECT data, offset_s, sync_confidence, sync_state, sync_reference "
+            "FROM sources ORDER BY position").fetchall()
+        return [self._source(r) for r in rows]
+
+    @staticmethod
+    def _source(r) -> c.Source:
+        src = c.Source.model_validate_json(r["data"])
+        if r["offset_s"] is not None:
+            src.offset_s = r["offset_s"]
+        if r["sync_confidence"] is not None:
+            src.sync_confidence = r["sync_confidence"]
+        if r["sync_state"] is not None:
+            src.sync_state = r["sync_state"]
+        src.sync_reference = bool(r["sync_reference"])
+        return src
+
+    def source(self, source_id: str) -> c.Source | None:
+        r = self.conn.execute(
+            "SELECT data, offset_s, sync_confidence, sync_state, sync_reference "
+            "FROM sources WHERE id=?", (source_id,)).fetchone()
+        return self._source(r) if r else None
 
     def source_row(self, source_id: str):
         return self.conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
@@ -108,6 +178,8 @@ class Evening:
     # -- writing
 
     def save_source(self, src: c.Source, media: str | None = None, pid: int | None = None):
+        """Capture fields only; the sync fields are written once, at insert, and
+        afterwards only by set_sync."""
         seq = self.conn.execute("SELECT COALESCE(MAX(updated_seq), 0) + 1 FROM sources").fetchone()[0]
         exists = self.source_row(src.id)
         if exists:
@@ -117,8 +189,31 @@ class Evening:
         else:
             pos = self.conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0]
             self.conn.execute(
-                "INSERT INTO sources(id, position, data, media, pid, updated_seq) "
-                "VALUES (?,?,?,?,?,?)", (src.id, pos, src.model_dump_json(), media or "av", pid, seq))
+                "INSERT INTO sources(id, position, data, media, pid, updated_seq, offset_s, "
+                "sync_confidence, sync_state, sync_reference) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (src.id, pos, src.model_dump_json(), media or "av", pid, seq, src.offset_s,
+                 src.sync_confidence, getattr(src.sync_state, "value", src.sync_state),
+                 int(src.sync_reference)))
+
+    def set_sync(self, source_id: str, offset_s: float | None = None,
+                 confidence: float | None = None, state: str | None = None) -> None:
+        """The sync result of one source. A new offset moves the show times of
+        every segment already indexed in the same transaction, so the index never
+        holds two offsets (review A1, no. 3). The indexer reads the offset inside
+        its INSERT, so a segment added at the same moment gets the new one too.
+        Segment files and source times do not change: clips are cut by source time."""
+        with db.write(self.conn):
+            seq = self.conn.execute(
+                "SELECT COALESCE(MAX(updated_seq), 0) + 1 FROM sources").fetchone()[0]
+            if offset_s is not None:
+                self.conn.execute(
+                    "UPDATE segments SET start_t = source_start + ?, end_t = source_end + ? "
+                    "WHERE source_id=?", (offset_s, offset_s, source_id))
+            self.conn.execute(
+                "UPDATE sources SET offset_s=COALESCE(?, offset_s), "
+                "sync_confidence=COALESCE(?, sync_confidence), sync_state=COALESCE(?, sync_state), "
+                "updated_seq=? WHERE id=?",
+                (offset_s, confidence, state, seq, source_id))
 
     def journal(self, text: str, source_id: str | None = None, **values: float):
         line = {"t": self.now_t(), "kind": "system", "source_id": source_id, "text": text,
@@ -134,11 +229,7 @@ class Evening:
         free_gb = shutil.disk_usage(self.root).free / 1e9
         if free_gb < MIN_FREE_GB:
             raise RuntimeError(f"pe disc mai sunt {free_gb:.1f} GB; trebuie cel puțin {MIN_FREE_GB:g} GB")
-        # a new evening starts clean
-        self.conn.close()
-        shutil.rmtree(self.root, ignore_errors=True)
-        self.root.mkdir(parents=True)
-        self.conn = db.connect(self.root / "grefier.db")
+        self.reset()
 
         speed = float(speed or preset.get("speed", 1))
         db.set_meta(self.conn, "preset", preset)
@@ -147,8 +238,11 @@ class Evening:
         db.set_meta(self.conn, "started_at", now_iso())
         db.set_meta(self.conn, "started_epoch", time.time())
 
+        ref = reference_id(preset)
         for spec in preset["sources"]:
             src = make_source(spec)
+            if src.id == ref:  # the show clock is this source's sound
+                src.sync_reference, src.sync_state = True, "locked"
             src.capture_state = "starting"
             uri = resolve_uri(spec["uri"]) if src.input_kind == "file" else spec["uri"]
             media = "av"
@@ -164,7 +258,83 @@ class Evening:
             pid = self._spawn(src, uri, speed, media)
             src.capture_state = "running"
             self.save_source(src, media, pid)
+        self._spawn_sync()
         return self.sources()
+
+    # ------------------------------------------------------------ the sync process
+
+    def _spawn_sync(self) -> None:
+        """Card A3: the sync runs beside the capture, in its own process, and ends by
+        itself after the capture. GREFIER_SYNC=0 leaves it out."""
+        from engine.sync.live import enabled, spawn_args
+        if not enabled() or not self.running_pids():
+            return
+        log = open(self.root / "sync.log", "ab")
+        proc = subprocess.Popen(spawn_args(), cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=log, start_new_session=True,
+                                env={**os.environ, "GREFIER_DATA": str(self.root)})
+        log.close()
+        db.set_meta(self.conn, "sync_pid", proc.pid)
+
+    def sync_pid(self) -> int | None:
+        pid = db.get_meta(self.conn, "sync_pid")
+        if not pid:
+            return None
+        try:
+            os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            pass
+        try:
+            os.kill(pid, 0)
+            return pid
+        except (ProcessLookupError, PermissionError):
+            return None
+
+    def _stop_sync(self, timeout_s: float = 3.0) -> None:
+        pid = self.sync_pid()
+        if pid is None:
+            return
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        deadline = time.time() + timeout_s
+        while self.sync_pid() and time.time() < deadline:
+            time.sleep(0.05)
+        if self.sync_pid():
+            os.killpg(pid, signal.SIGKILL)
+
+    def reset(self) -> None:
+        """Make room for a new evening (review A1, no. 1). Only inside a directory
+        the application recognises as its own; refuses otherwise. Deletes the
+        capture media (`sources/`, made again from the footage), empties the
+        tables in place (a server already connected keeps its database), and
+        moves the previous evening's clips with their queue rows to
+        `previous/<start>/` instead of deleting them. Clip numbers keep counting."""
+        check_data_dir(self.root)
+        self._stop_sync()  # it would write the old evening's results into the new one
+        old_start = db.get_meta(self.conn, "started_at")
+        clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
+        clip_dir = self.root / "clips"
+        if clips or (clip_dir.is_dir() and any(clip_dir.iterdir())):
+            stamp = (old_start or now_iso()).replace(":", "-")
+            keep = self.root / "previous" / stamp
+            keep.mkdir(parents=True, exist_ok=True)
+            (keep / "clips.json").write_text(
+                "[" + ",\n".join(r["data"] for r in clips) + "]\n", encoding="utf-8")
+            if clip_dir.is_dir() and not clip_dir.is_symlink():
+                os.replace(clip_dir, keep / "clips")
+        for name in OWNED_BY_EVENING:
+            path = self.root / name
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+        next_clip = db.get_meta(self.conn, "next_clip")
+        with db.write(self.conn):
+            for table in ("sources", "segments", "clips", "journal", "evening"):
+                self.conn.execute(f"DELETE FROM {table}")
+            if next_clip is not None:
+                db.set_meta(self.conn, "next_clip", next_clip)
+        (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
 
     def _spawn(self, src: c.Source, uri: str, speed: float, media: str) -> int:
         out = self.root / "sources" / src.id

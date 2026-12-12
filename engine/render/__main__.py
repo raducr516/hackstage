@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--end", type=float)
     cl.add_argument("--length", type=float, default=20.0)
     cl.add_argument("--id")
+    cl.add_argument("--offset", type=float,
+                    help="the source's offset_s the request was checked against")
     args = ap.parse_args(argv)
     try:
         ffmpeg = check_render_tools()
@@ -53,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     ev = Evening()
     try:
         src = pick_source(ev, args.source)
+        if args.offset is not None:  # one offset from the check to the cut
+            src = src.model_copy(update={"offset_s": args.offset})
         if args.start is None or args.end is None:
             start, end = default_interval(ev.conn, src, args.length)
             if args.end is not None:

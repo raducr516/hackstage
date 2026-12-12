@@ -60,8 +60,8 @@ def sources() -> list[c.Source]:
         c.Source(
             id="src-wide", name="Cameră largă", input_kind="file",
             uri="~/hackstage-date/proba-3min/wide.mp4", angle="wide", rights="own",
-            start_position_s=0, offset_s=0.0, sync_confidence=9.5, sync_state="locked",
-            capture_state="running", width=1920, height=1080, fps=30,
+            start_position_s=0, offset_s=0.0, sync_confidence=0.0, sync_state="locked",
+            sync_reference=True, capture_state="running", width=1920, height=1080, fps=30,
             proxy_url="/media/sources/src-wide/proxy.m3u8",
         ),
         c.Source(

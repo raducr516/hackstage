@@ -1,6 +1,6 @@
 # Contractul Grefier
 
-Versiunea `0.3.0` (blocul A2; `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.4.0` (blocul A3; `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -10,6 +10,8 @@ Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele p
 - **Convenția de semn:** `timpul serii = timpul sursei + offset_s`. O sursă căreia îi lipsesc primele 1,37 secunde are `offset_s = +1.37`.
 - **Ceasul de perete** (`*_at`): text ISO-8601 cu fus orar, de exemplu `2026-12-12T21:31:44+02:00`.
 - **Poziția de pornire și decalajul implicit:** o sursă redată ca live începe la `start_position_s` în fișier. Dacă presetul nu dă `offset_s`, captura pune `offset_s = -start_position_s`, adică acel punct din fișier cade la secunda 0 a serii. Blocul de sincronizare (A3) îl corectează.
+- **Ceasul serii e sunetul sursei de referință** (`Source.sync_reference`, nou în 0.4.0): sursa marcată `sync_reference` în preset, altfel prima sursă doar de sunet (mixul de la pupitru), altfel prima sursă. Ea e `locked` de la pornire, cu `sync_confidence = 0` (nu se compară cu nimic); decalajul ei rămâne cel din preset.
+- **Când se schimbă decalajul unei surse** (0.4.0): `start_t`/`end_t` ale tuturor segmentelor ei deja indexate se mută cu aceeași diferență, în aceeași tranzacție; fișierele și timpul sursei nu se schimbă. Clipurile se taie după timpul sursei, cu decalajul din momentul cererii.
 - `clock.speed` e 1 sau 4. Duratele din plan se măsoară pe ceasul serii; doar limitele de rețea sunt în timp real.
 - Interfața afișează orele ca `21:39:52` și zecimalele cu virgulă. JSON-ul folosește punct.
 
@@ -39,7 +41,9 @@ Câmpurile marcate „?” pot fi `null` sau lipsi.
 
 **Region** (dreptunghi în coordonate normalizate 0..1, origine sus-stânga): `kind, x, y, w, h, label`.
 
-**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (raportul vârfului de corelație: vârful principal împărțit la următorul; ≥ 0, fără limită de sus; de la 4 în sus sursa poate fi prinsă, pragul exact îl fixează A3; schimbat în 0.3.0, înainte era 0..1), `sync_state, avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message, proxy_url?` (adresa listei HLS a copiei mici, de forma `/media/sources/<id>/proxy.m3u8`; o pui direct în `<video src>`; nou în 0.2.0).
+**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (raportul vârfului de corelație: vârful principal împărțit la cel mai înalt vârf aflat la peste 0,5 s de el; ≥ 0, plafonat la 99; 0 = nu se poate spune încă; schimbat în 0.3.0, înainte era 0..1), `sync_state, sync_reference` (0.4.0: sunetul acestei surse e ceasul serii; implicit `false`), `avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message, proxy_url?` (adresa listei HLS a copiei mici, de forma `/media/sources/<id>/proxy.m3u8`; o pui direct în `<video src>`; nou în 0.2.0).
+
+Sincronizarea (A3, 0.4.0): la fiecare 10 s pe ceasul serii, ultimele 30 s din sunetul fiecărei surse se caută în sunetul referinței. Sursa trece în `locked` când două calcule la rând dau același decalaj (±20 ms) cu încredere ≥ 4; abia atunci se scrie `offset_s`. Trece în `lost` când încrederea scade sub 2 de trei ori la rând; decalajul rămâne cel de dinainte. Cât e `searching`, decalajul rămâne cel din preset (nu se inventează). Fiecare prindere, pierdere și deriva de la sfârșit (decalajul din ultimul minut minus cel din primul) intră în jurnal ca linii `system`, cu `values` (`offset_s`, `confidence`, `drift_ms`).
 
 **Segment** (bucată decodabilă singură): `source_id, index, start_t, end_t, file, track` (nou în 0.2.0, implicit `archive`). `file` e URL relativ la server (`/media/sources/<id>/<track>/<nnnnnn>.ts`). Trei piste pe sursă:
 - `archive`: copie fără recodare, MPEG-TS, ~2 s, tăiată doar pe cadre-cheie, deci 2-5 s; din ea se taie clipurile (și sunetul lor); o sursă de 60 de cadre rămâne de 60;
@@ -99,7 +103,9 @@ Serverul copiei A ascultă pe `http://127.0.0.1:8701` (portul e în `STATE-A.md`
 | `POST /api/clips/<id>/approve`, `POST /api/clips/<id>/reject` | aprobare, respingere (0.3.0); răspunde cu `Clip` și trimite `clip.updated`. `404 not_found`, `409 invalid_state` (clip `sent`) |
 | `GET /media/clips/<id>/final.mp4`, `.../poster.jpg` | clipul (1080 × 1920, 30 c/s, H.264 + AAC, pornire rapidă; merge direct în `<video src>`, cu cereri pe bucăți) și posterul |
 
-**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; din 0.3.0 vin și `clips` (coada), procesul `render` și cifrele `clips_ready`, `clips_review`, `clips_approved`, `median_render_s`; celelalte părți sunt liste goale până la blocurile lor. La pornire, serverul în mod live verifică ffmpeg-full (filtrul `subtitles`, encoderul `h264_videotoolbox`) și se oprește cu un mesaj dacă lipsesc. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`).
+**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; din 0.4.0 `processes` are și `analysis` (procesul de sincronizare: „sincronizare pe sunet: 2 din 3 surse prinse”), iar sursele poartă decalajul, încrederea și starea calculate din sunet; din 0.3.0 vin și `clips` (coada), procesul `render` și cifrele `clips_ready`, `clips_review`, `clips_approved`, `median_render_s`; celelalte părți sunt liste goale până la blocurile lor. La pornire, serverul în mod live verifică ffmpeg-full (filtrul `subtitles`, encoderul `h264_videotoolbox`) și se oprește cu un mesaj dacă lipsesc. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`); ea pornește și procesul de sincronizare.
+
+**O seară nouă** (0.4.0) pornește doar într-un dosar de date Grefier (marcat cu `.grefier-data` sau care conține doar fișierele aplicației) și niciodată în dosarul filmărilor (`~/hackstage-date/`). Șterge doar copiile capturii (`sources/`), golește tabelele pe loc (serverul pornit rămâne legat de aceeași bază) și mută clipurile serii trecute, cu rândurile lor din coadă (`clips.json`), în `previous/<începutul serii>/`. Numerele clipurilor continuă (după `clip-0007` vine `clip-0008`).
 
 Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaugă în blocurile care le implementează și intră atunci în acest tabel. Clipul la comandă, aprobarea și respingerea există din 0.3.0, doar în modul live; în modul exemplu nu există (`405` pe `POST /api/clips`, `404` pe aprobare și respingere).
 
@@ -107,7 +113,7 @@ Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaug�
 
 `ws://127.0.0.1:8701/ws`. Fiecare mesaj e un **Event**: `{type, seq, t, data}`. `seq` crește de la 0 pe fiecare conexiune; `t` e ceasul serii la emitere.
 
-Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Apoi vin schimbările:
+Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Starea din `hello` și punctul de unde pleacă schimbările vin din aceeași citire a bazei, deci nimic nu se pierde între ele (0.4.0). Când pornește o seară nouă, serverul trimite din nou `hello` pe aceeași conexiune; interfața își reface starea din el. Apoi vin schimbările:
 
 | `type` | `data` |
 |---|---|
@@ -127,7 +133,7 @@ Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Apoi vin schimbările
 | `figures.updated` | Figures |
 | `error` | ErrorBody |
 
-În modul live, după `hello` vin `segment.added`, `source.updated`, `journal.appended`, `clip.created`, `clip.updated`, `process.updated`, pe măsură ce apar în bază (serverul se uită la 0,5 s; un clip creat și aprobat în aceeași jumătate de secundă vine o dată, ca `clip.created` cu starea de acum), și `clock` la fiecare 0,5 s. Un clip la comandă mai scrie o linie `system` în jurnal: gata (cu timpul de randare) sau de ce nu a ieșit.
+În modul live, după `hello` vin `source.updated`, `segment.added`, `journal.appended`, `clip.created`, `clip.updated`, `process.updated`, pe măsură ce apar în bază, în această ordine la fiecare citire. **Un `source.updated` cu alt `offset_s` decât cel ținut de interfață mută `start_t`/`end_t` ale tuturor segmentelor acelei surse cu diferența dintre cele două valori; serverul nu retrimite segmentele.** Segmentele care vin după el au deja timpii noi (0.4.0). Serverul se uită la 0,5 s (un clip creat și aprobat în aceeași jumătate de secundă vine o dată, ca `clip.created` cu starea de acum) și trimite `clock` la fiecare 0,5 s. Un clip la comandă mai scrie o linie `system` în jurnal: gata (cu timpul de randare) sau de ce nu a ieșit.
 
 În modul exemplu `hello` poartă starea serii la secunda 0 (fără ce aduc evenimentele), apoi serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. Aplicate peste `hello`, evenimentele dau exact starea din `GET /api/state`, o singură dată (test în `engine/tests/test_fixtures.py`). La reconectare, interfața primește din nou `hello` și își reface starea din el.
 
