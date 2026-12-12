@@ -141,7 +141,7 @@ export function MomentsPanel() {
           Nicio fază detectată încă. Când apare o fază nouă, se deschide singură aici cu scorul și motivul ei.
         </p>
       ) : (
-        <div className="grid h-full min-h-0 grid-cols-[minmax(200px,35%)_minmax(0,1fr)] divide-x divide-rule">
+        <div className="grid h-full min-h-0 grid-cols-[minmax(165px,36%)_minmax(0,1fr)] divide-x divide-rule 2xl:grid-cols-[minmax(200px,35%)_minmax(0,1fr)]">
           <div data-testid="moments-list" className="min-h-0 overflow-y-auto divide-y divide-rule/80">
             {moments.map((m) => {
               const title = momentTitle(m);

@@ -104,14 +104,16 @@ export function WhyPanel() {
                     <span className="font-semibold text-ink">{ANGLE_LABEL[c.angle] ?? c.angle}</span>
                     <span className="ml-2 text-sm text-ink-soft">{sourceName(c.source_id)}</span>
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.beats, c.beats % 1 ? 1 : 0)}</td>
+                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">
+                    {edit.tempo_bpm != null ? num(c.beats, c.beats % 1 ? 1 : 0) : "–"}
+                  </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.end_t - c.start_t, 2)}</td>
                   <td className="px-3 py-1.5 text-ink">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>{c.reason}</span>
                       {c.borrowed && state && (
                         <StatusBadge testId="borrowed" tone="warn">
-                          împrumutat · {wallClock(state.clock.started_at, c.start_t)}
+                          împrumutat · {wallClock(state.clock.started_at, c.picture_start_t ?? c.start_t)}
                         </StatusBadge>
                       )}
                     </div>

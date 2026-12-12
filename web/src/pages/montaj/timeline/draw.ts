@@ -1,6 +1,6 @@
 // Desenul cronologiei pe canvas. Pur față de DOM: primește contextul, scena, vederea, și
 // întoarce ce a desenat (dreptunghiurile), pentru clic, hover și teste.
-import { duration, wallClock } from "@/lib/format";
+import { duration, num, wallClock } from "@/lib/format";
 import { barAt, momentTitle } from "@/lib/derive";
 import type { MomentStatus } from "@/lib/contract";
 import {
@@ -362,7 +362,10 @@ function blocks(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, rows: Row[], 
       }
       if (b.kind === "cut" && h >= 16) {
         ctx.font = FONT_BOLD;
-        const label = b.beats ? `${b.beats} b` : "";
+        const hasTempo = s.edit ? s.edit.tempo_bpm != null : false;
+        const label = hasTempo
+          ? (b.beats ? `${num(b.beats, b.beats % 1 ? 1 : 0)} b` : "")
+          : (s.edit ? `${num(b.t1 - b.t0, 1)} s` : "");
         const text = label ? fit(ctx, label, w - 10) : "";
         if (text) { ctx.fillStyle = "#0b0b0c"; ctx.fillText(text, bx + 5, y0 + h / 2 + 0.5); }
       }

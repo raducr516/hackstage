@@ -22,9 +22,33 @@ export default function App() {
     <Routes>
       <Route element={<Workspace />}>
         <Route path="/montaj" element={<Montaj />} />
-        <Route path="/detectare" element={<EmptySpace title="Detectare" block="B10" />} />
-        <Route path="/subtitrari" element={<EmptySpace title="Subtitrări" block="B9" />} />
-        <Route path="/livrare" element={<EmptySpace title="Livrare" block="B11" />} />
+        <Route
+          path="/detectare"
+          element={
+            <EmptySpace
+              title="Detectare"
+              description="Semnalele ultimelor minute, curba de potențial și jurnalul serii cu explicația fiecărui vârf."
+            />
+          }
+        />
+        <Route
+          path="/subtitrari"
+          element={
+            <EmptySpace
+              title="Subtitrări"
+              description="Textele clipului cu timpii lor, editare pe loc și comparație între stiluri pe format 9:16."
+            />
+          }
+        />
+        <Route
+          path="/livrare"
+          element={
+            <EmptySpace
+              title="Livrare"
+              description="Coada de clipuri pe stări, etichetele de drepturi, pachetul serii și legătura pentru telefon."
+            />
+          }
+        />
       </Route>
       <Route path="/telefon" element={<Phone />} />
       <Route path="*" element={<Navigate to="/montaj" replace />} />

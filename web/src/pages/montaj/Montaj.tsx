@@ -21,9 +21,9 @@ export function Montaj() {
       <Group orientation="vertical" id="montaj-v" className="h-full">
         <Panel id="top" defaultSize="72%" minSize="40%">
           <Group orientation="horizontal" id="montaj-h" className="h-full">
-            <Panel id="sources" defaultSize="23%" minSize={280}><SourcesPanel /></Panel>
+            <Panel id="sources" defaultSize="23%" minSize={260}><SourcesPanel /></Panel>
             <Handle dir="x" />
-            <Panel id="program" defaultSize="38%" minSize={560}><ProgramPanel /></Panel>
+            <Panel id="program" defaultSize="38%" minSize={520}><ProgramPanel /></Panel>
             <Handle dir="x" />
             <Panel id="right" defaultSize="39%" minSize={420}>
               <Group orientation="vertical" id="montaj-right" className="h-full">

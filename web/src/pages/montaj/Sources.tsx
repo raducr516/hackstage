@@ -163,9 +163,10 @@ function CutButton() {
       {note && <span data-testid="cut-note" title={note} className="truncate text-warn">{note}</span>}
       <button type="button" data-testid="cut-last" onClick={() => void cut()} disabled={!!pending}
         title="Clip la comandă din ultimele 20 de secunde ale primei surse cu imagine"
-        className="flex shrink-0 items-center gap-1.5 rounded bg-panel-2 px-2.5 py-1 text-sm font-bold text-ink ring-1 ring-rule hover:text-accent hover:ring-accent/60 disabled:opacity-50">
-        <Scissors className="size-4" />
-        Taie ultimele 20 s
+        className="flex shrink-0 items-center gap-1.5 rounded bg-panel-2 px-2 py-1 text-sm font-bold text-ink ring-1 ring-rule hover:text-accent hover:ring-accent/60 disabled:opacity-50 2xl:px-2.5">
+        <Scissors className="size-4 shrink-0" />
+        <span className="2xl:hidden">Taie 20 s</span>
+        <span className="hidden 2xl:inline">Taie ultimele 20 s</span>
       </button>
     </span>
   );
@@ -182,12 +183,18 @@ export function SourcesPanel() {
 
   return (
     <PanelFrame testId="panel-sources" title="Surse sincronizate"
-      aside={<><span className="tabular shrink-0">{locked} din {sources.length} prinse</span><CutButton /></>}>
+      aside={
+        <>
+          <span className="tabular shrink-0 2xl:hidden" title={`${locked} din ${sources.length} prinse`}>{locked}/{sources.length}</span>
+          <span className="tabular hidden shrink-0 2xl:inline">{locked} din {sources.length} prinse</span>
+          <CutButton />
+        </>
+      }>
       {sources.length === 0 ? (
         <p className="p-4 text-ink-muted">Nicio sursă. Pornește o seară dintr-un preset.</p>
       ) : (
         <div className="h-full [container-type:size]">
-          <div className={cn("grid h-full gap-x-3 gap-y-5 overflow-auto p-3", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>
+          <div className={cn("grid h-full gap-x-3 gap-y-4 overflow-x-hidden overflow-y-auto p-3 2xl:gap-y-5", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>
             {sources.map((s) => <Monitor key={`${startedAt}:${s.id}`} src={s} span={spans.get(s.id) ?? null} startedAt={startedAt} example={example} single={single} />)}
           </div>
         </div>
