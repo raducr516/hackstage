@@ -964,7 +964,8 @@ class Planner:
         if hidden or idle:
             why = []
             if hidden:
-                why.append(f"{', '.join(f'„{n}”' for n in hidden)} nu poate ține capul întreg aici")
+                verb = "nu pot" if len(hidden) > 1 else "nu poate"
+                why.append(f"{', '.join(f'„{n}”' for n in hidden)} {verb} ține capul întreg aici")
             if idle:
                 why.append(f"{', '.join(f'„{n}”' for n in idle)} nu arată pe cine cântă")
             if len(hidden) + len(idle) == len(others):
