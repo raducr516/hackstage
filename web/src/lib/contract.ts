@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.9.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.10.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.9.0";
+export const CONTRACT_VERSION = "0.10.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
@@ -29,6 +29,8 @@ export interface Source {
   avoid_regions: Region[]; capture_state: CaptureState;
   width?: number | null; height?: number | null; fps?: number | null;
   has_audio: boolean; message: string; proxy_url?: string | null;
+  /** 0.10.0: cameră separată, un singur cadru continuu, fără regie */
+  continuous?: boolean;
 }
 
 export interface Segment { source_id: string; index: number; start_t: number; end_t: number; file: string; track: "archive" | "proxy" | "audio" }
@@ -40,6 +42,10 @@ export interface Moment {
   id: string; kind: string; start_t: number; peak_t: number; end_t: number; status: MomentStatus;
   subject: string; score: ScoreParts; score_total: number; confidence: number; reason: string;
   top_text: string; post_text: string; safety_flags: string[]; origin: MomentOrigin; created_at: string;
+  /** 0.10.0: maximul fiecărei părți pentru faza asta (fără public, reacția are 0 și punctele ei trec la celelalte) */
+  score_max?: ScoreParts | null;
+  /** 0.10.0: seara are public măsurabil */
+  hall_measured?: boolean | null;
 }
 
 export interface ProfileRules {

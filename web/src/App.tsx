@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { LinkBanner, TopBar } from "@/components/TopBar";
 import { EmptySpace } from "@/pages/Empty";
 import { Phone } from "@/pages/Phone";
+import { Detectare } from "@/pages/detectare/Detectare";
 import { Subtitrari } from "@/pages/Subtitrari";
 import { Montaj } from "@/pages/montaj/Montaj";
 import { connect } from "@/lib/live";
@@ -23,15 +24,7 @@ export default function App() {
     <Routes>
       <Route element={<Workspace />}>
         <Route path="/montaj" element={<Montaj />} />
-        <Route
-          path="/detectare"
-          element={
-            <EmptySpace
-              title="Detectare"
-              description="Semnalele ultimelor minute, curba de potențial și jurnalul serii cu explicația fiecărui vârf."
-            />
-          }
-        />
+        <Route path="/detectare" element={<Detectare />} />
         <Route path="/subtitrari" element={<Subtitrari />} />
         <Route
           path="/livrare"

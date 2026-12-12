@@ -11,6 +11,34 @@ export type SelectionSource = "auto" | "manual";
 
 export interface LocalMarker { id: string; t: number; text: string }
 
+/** Un punct din istoria scorului unei faze, așa cum a venit pe /ws (t = ceasul serii al evenimentului). */
+export interface ScorePoint { t: number; score: number; confidence: number; status: Moment["status"] }
+
+/** Adaugă scorul fazelor din eveniment doar când se schimbă ceva (scor, încredere, stare). */
+export function nextMomentScores(
+  cur: Record<string, ScorePoint[]>,
+  ev: GrefierEvent,
+  state: State | null,
+): Record<string, ScorePoint[]> {
+  let moments: Moment[] = [];
+  let t = ev.t;
+  if (ev.type === "hello" && state) { moments = state.moments; t = state.clock.now_t; }
+  else if (ev.type === "moment.created" || ev.type === "moment.updated") moments = [ev.data as Moment];
+  if (!moments.length) return cur;
+  let out = cur;
+  for (const m of moments) {
+    const list = out[m.id] ?? [];
+    const last = list[list.length - 1];
+    const score = m.score_total ?? 0;
+    const confidence = m.confidence ?? 0;
+    if (last && last.score === score && last.confidence === confidence && last.status === m.status) continue;
+    const at = Number.isFinite(t) ? Math.max(t, last?.t ?? t) : (last?.t ?? 0);
+    if (out === cur) out = { ...cur };
+    out[m.id] = [...list, { t: at, score, confidence, status: m.status }];
+  }
+  return out;
+}
+
 let nextLocalMarkerId = 1;
 
 interface Store {
@@ -29,6 +57,8 @@ interface Store {
   lockSelection: (locked: boolean) => void;
   /** ID-urile clipurilor deja văzute în seara curentă */
   seenClipIds: string[];
+  /** B10: istoria scorului fiecărei faze din seara curentă, strânsă din evenimente */
+  momentScores: Record<string, ScorePoint[]>;
   /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
   localMarkers: LocalMarker[];
   /** cereri de chat locale / fallback; separate de state.chat și resetate doar la schimbare de seară */
@@ -159,7 +189,11 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
   }
 }
 
-export const serverUrl = (import.meta.env.VITE_GREFIER_URL as string | undefined) ?? "http://127.0.0.1:8701";
+import { isLocalHostname } from "@/lib/phoneLink";
+
+export const serverUrl = import.meta.env.DEV && typeof window !== "undefined" && !isLocalHostname(window.location.hostname)
+  ? window.location.origin
+  : (import.meta.env.VITE_GREFIER_URL as string | undefined) ?? "http://127.0.0.1:8701";
 
 export const useGrefier = create<Store>((set) => ({
   state: null,
@@ -172,6 +206,7 @@ export const useGrefier = create<Store>((set) => ({
   selectionLocked: false,
   lockSelection: (locked) => set((s) => (s.selectionLocked === locked ? s : { selectionLocked: locked })),
   seenClipIds: [],
+  momentScores: {},
   localMarkers: [],
   localChatRequests: [],
   programSeek: null,
@@ -231,6 +266,12 @@ export const useGrefier = create<Store>((set) => ({
       return;
     }
     set((s) => {
+      const out = step(s);
+      const fresh = ev.type === "hello" && (!s.state || !out.state || s.state.clock.started_at !== out.state.clock.started_at);
+      const nextState = out.state === undefined ? s.state : out.state;
+      return { ...out, momentScores: nextMomentScores(fresh ? {} : s.momentScores, ev, nextState) };
+    });
+    function step(s: Store): Partial<Store> {
       const next = reduce(s.state, ev);
       if (ev.type === "hello") {
         // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic; marcajele locale se golesc la orice hello
@@ -328,7 +369,7 @@ export const useGrefier = create<Store>((set) => ({
         return { state: next, seenClipIds: nextSeen };
       }
       return { state: next };
-    });
+    }
   },
 }));
 
