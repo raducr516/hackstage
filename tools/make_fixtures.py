@@ -237,6 +237,34 @@ def edits() -> list[c.Edit]:
                    clip_start_t=start, clip_end_t=t, audio_source_id="src-wide", cuts=cuts)]
 
 
+def judge_after_redo() -> c.ClipJudge:
+    """AW: a clip judged twice; the second plan was still objected to, so it is "de văzut"."""
+    first = ["Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."]
+    return c.ClipJudge(
+        verdict="redo", reason="De refăcut: 1 probleme.", attempt=2, first_verdict="redo",
+        reasons=["Cadrul 3 (src-wide, 8,0–12,5 s): în cadru se văd doar haine, corp sau păr, "
+                 "fără față."], replace_cuts=[2], first_reasons=first,
+        replaced=[c.ReplacedCut(index=1, source_id="src-close", start_t=104.0, end_t=108.0,
+                                reason=first[0])],
+        model="claude-opus-5-5", elapsed_s=11.3, cost_usd=0.041, checked_at=at(131))
+
+
+def judgements() -> list[c.ClipJudged]:
+    """AW: the `clip.judged` events of the two clips above (the redo's first one has no clip yet)."""
+    j2 = judge_after_redo()
+    first = c.ClipJudge(verdict="redo", reason="De refăcut: 1 probleme.", reasons=j2.first_reasons,
+                        replace_cuts=[1], model="claude-opus-5-5", elapsed_s=5.6, cost_usd=0.02,
+                        checked_at=at(126))
+    unchecked = c.ClipJudge(verdict="unchecked", reason="Clipul nu a fost controlat: rularea aceasta "
+                            "(teste, testul scurt, măsurare) nu cheamă API-ul.", checked_at=at(170))
+    return [c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id="clip-0001",
+                         judge=clips(18.0)[0].judge),
+            c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id=None, judge=first),
+            c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001-r", clip_id="clip-0002", judge=j2),
+            c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id="clip-0003",
+                         judge=unchecked)]
+
+
 def clips(duration: float) -> list[c.Clip]:
     texts = c.ClipTexts(top_text="Când a picat drop-ul",
                         post_text="Drop-ul serii. Montat automat cu AI.", name_band="")
@@ -247,14 +275,17 @@ def clips(duration: float) -> list[c.Clip]:
                files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
                                  final="/media/clips/clip-0001/final.mp4",
                                  poster="/media/clips/clip-0001/poster.jpg"),
-               timings_s={"cut": 12.1, "reframe": 5.0, "text": 4.3, "total": 21.4, "latency": 47.8},
+               timings_s={"cut": 12.1, "reframe": 5.0, "text": 4.3, "judge": 5.4, "total": 26.8,
+                          "latency": 53.2},
+               judge=c.ClipJudge(verdict="good", reason="Bun.", model="claude-opus-5-5",
+                                 elapsed_s=5.4, cost_usd=0.019, checked_at=at(118)),
                created_at=at(118), **base),
         c.Clip(id="clip-0002", style_id="label-noapte", status="review",
                files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
                                  final="/media/clips/clip-0002/final.mp4",
                                  poster="/media/clips/clip-0002/poster.jpg"),
-               timings_s={"text": 5.2, "total": 5.2},
-               created_at=at(131), **base),
+               timings_s={"text": 5.2, "judge": 11.3, "redo": 3.1, "total": 22.4, "latency": 71.6},
+               judge=judge_after_redo(), created_at=at(131), **base),
         c.Clip(id="clip-0003", style_id="label-default", status="rendering",
                files=c.ClipFiles(), timings_s={}, created_at=at(170), **base),
     ]
@@ -303,8 +334,9 @@ def chat() -> c.Chat:
 
 
 def cost() -> c.Cost:
-    return c.Cost(mode="local", spent_usd=0, spent_last_hour_usd=0,
-                  cap_total_usd=60, cap_hour_usd=6, calls=0)
+    return c.Cost(mode="local", spent_usd=1.6123, spent_last_hour_usd=0.4021,
+                  cap_total_usd=60, cap_hour_usd=6, calls=5, requests_total=41,
+                  evening_spent_usd=0.1312, evening_by_use={"vision": 0.0652, "judge": 0.066})
 
 
 def processes() -> list[c.ProcessStatus]:
@@ -436,6 +468,7 @@ def main() -> None:
     ups = uploads()
     dump(ups, "uploads")
     dump(upload_events(ups), "upload_events")
+    dump(judgements(), "judgements")  # AW: payloads of `clip.judged` (not replayed on /ws)
     for obj, name in [(src, "sources"), (segments(), "segments"), (sh, "shots"),
                       (jl, "journal"), (mo, "moments"), (ed, "edits"), (cl, "clips"),
                       (bt, "beats"), (sg, "signals"), (ch, "chat"), (co, "cost"),

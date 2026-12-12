@@ -144,6 +144,10 @@ class EditInput:
     # A9T: what every camera shows, as Claude saw it (engine/edit/vision.py Table);
     # None: the local measure decides
     vision: object | None = None
+    # AW: cuts the last word objected to, (source id, start, end): a redo may not
+    # use the source's own picture there (another camera, a borrowed shot, or,
+    # when nothing else exists, the wider framing of engine/edit/data.py)
+    forbidden: list[tuple[str, float, float]] | None = None
 
 
 # ---------------------------------------------------------------- helpers
@@ -813,10 +817,19 @@ class Planner:
                 if v is not None and any(key == cd.key and pts[k] < e - 1e-6 and pts[k + 1] > a_ + 1e-6
                                          for key, a_, e in (self.inp.sent_back or [])):
                     seen = 0.0  # card step 6: sent back, shortened or replaced
+                if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
+                    v = None  # AW: the judge objected to this cut; it is not used as it was
                 line.append(None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen))
             terms.append(line)
         self.slot_ = None
         return terms
+
+    def forbidden_at(self, cd: Cand, a: float, b: float) -> bool:
+        """AW: the source's own picture over [a, b] overlaps a cut the judge objected to."""
+        if cd.borrowed:
+            return False
+        return any(sid == cd.src.id and a < e - 0.05 and b > s0 + 0.05
+                   for sid, s0, e in (self.inp.forbidden or []))
 
     def same_look(self, i: int, j: int, k: int, cands, view) -> bool:
         """A9T: two framings that look alike (the same camera; or the same size on the
@@ -949,6 +962,8 @@ class Planner:
                 if v is not None and any(key == cd.key and pts[k] < e - 1e-6 and pts[k + 1] > a_ + 1e-6
                                          for key, a_, e in (self.inp.sent_back or [])):
                     seen = 0.0  # card step 6: sent back, shortened or replaced
+                if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
+                    v = None  # AW: the judge objected to this cut; it is not used as it was
                 line.append(None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen))
             terms.append(line)
         self.slot_ = None

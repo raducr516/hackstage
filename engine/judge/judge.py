@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -104,8 +105,21 @@ def judge_clip(clip: str | Path, edit: dict[str, Any], voice: list[bool | None] 
         return _unchecked(f"eroare internă ({type(e).__name__}: {str(e)[:120]})", out)
 
 
+class _Late(Exception):
+    """The judge's one deadline has passed (review AV no. 4)."""
+
+
 def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[str, Any]:
     cfg = cfg or load_config()
+    budget = float(cfg["budget_s"])
+    deadline = t0 + budget  # one deadline over frames, sound and the request (review AV no. 4)
+
+    def left() -> float:
+        r = deadline - time.monotonic()
+        if r <= 0:
+            raise _Late()
+        return r
+
     path = clip_file(clip)
     sha = file_sha256(path)
     out.update(file=path.name, sha256=sha)
@@ -121,55 +135,63 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
         except (OSError, json.JSONDecodeError):
             stored = None
 
-    budget = float(cfg["budget_s"])
-    weights = cfg["weights"]
     cuts = edit_cuts(edit)
     out["cuts"] = [dict(c, frames=[], defects=[], reasons=[], checked=False) for c in cuts]
 
-    # the sound, no model
-    try:
-        out["sound"] = check_sound(read_audio(str(path)), cfg)
-    except Exception as e:
-        out["sound"] = {"defects": [], "error": str(e)[:120]}
-
-    if stored is not None:
-        # same file: the answers already given are used again, so the verdict is
-        # the same (the rule still sees the caller's voice and the configuration)
-        plan = [(f["cut"], f["t"]) for f in stored["asked"]]
-        answers = [f["answers"] for f in stored["asked"]]
-        for k in ("backend", "model", "frame_size", "frames_asked", "usage", "cost_usd", "request_s"):
-            out[k] = stored.get(k)
-        out.update(budget_s=budget, from_store=True)
-        return _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store=False)
-
-    backend = backend or shared_backend(cfg, conn)
-    out.update(backend=backend.name, model=getattr(backend, "model", None),
-               frame_size=[cfg["frame_width"], cfg["frame_height"]], budget_s=budget)
-    ok, why = backend.available()
-    if not ok:
-        out["elapsed_s"] = round(time.monotonic() - t0, 2)
-        return _unchecked(why, out)
-
-    # how many frames fit in the budget
-    left = budget - (time.monotonic() - t0) - float(cfg["extract_reserve_s"])
-    n_max = int(cfg["max_frames"])
-    while n_max > 0 and backend.estimate_s(n_max) > left:
-        n_max -= 1
-    if n_max == 0:
-        out["elapsed_s"] = round(time.monotonic() - t0, 2)
-        return _unchecked("bugetul de timp nu ajunge nici pentru un cadru", out)
-    plan = plan_frames(cuts, cfg, n_max)
-
-    with tempfile.TemporaryDirectory(prefix="judge-") as d:
-        paths = extract(str(path), [t for _, t in plan], int(cfg["frame_width"]),
-                        int(cfg["frame_height"]), Path(d))
-        frames = [Frame(ci, p) for (ci, _), p in zip(plan, paths)]
-        remaining = budget - (time.monotonic() - t0)
-        try:
-            ans = backend.ask(frames, remaining)
-        except BackendError as e:
+    if stored is None:
+        backend = backend or shared_backend(cfg, conn)
+        out.update(backend=backend.name, model=getattr(backend, "model", None),
+                   frame_size=[cfg["frame_width"], cfg["frame_height"]], budget_s=budget)
+        ok, why = backend.available()
+        if not ok:  # no call: nothing else is done either
             out["elapsed_s"] = round(time.monotonic() - t0, 2)
-            return _unchecked(str(e), out)
+            return _unchecked(why, out)
+
+    try:
+        # the sound, no model
+        try:
+            out["sound"] = check_sound(read_audio(str(path), left()), cfg)
+        except subprocess.TimeoutExpired:
+            raise _Late() from None
+        except Exception as e:
+            out["sound"] = {"defects": [], "error": str(e)[:120]}
+
+        if stored is not None:
+            # same file: the answers already given are used again, so the verdict is
+            # the same (the rule still sees the caller's voice and the configuration)
+            plan = [(f["cut"], f["t"]) for f in stored["asked"]]
+            answers = [f["answers"] for f in stored["asked"]]
+            for k in ("backend", "model", "frame_size", "frames_asked", "usage", "cost_usd", "request_s"):
+                out[k] = stored.get(k)
+            out.update(budget_s=budget, from_store=True)
+            return _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store=False)
+
+        # how many frames fit in what is left of the budget
+        room = left() - float(cfg["extract_reserve_s"])
+        n_max = int(cfg["max_frames"])
+        while n_max > 0 and backend.estimate_s(n_max) > room:
+            n_max -= 1
+        if n_max == 0:
+            out["elapsed_s"] = round(time.monotonic() - t0, 2)
+            return _unchecked("bugetul de timp nu ajunge nici pentru un cadru", out)
+        plan = plan_frames(cuts, cfg, n_max)
+
+        with tempfile.TemporaryDirectory(prefix="judge-") as d:
+            try:
+                paths = extract(str(path), [t for _, t in plan], int(cfg["frame_width"]),
+                                int(cfg["frame_height"]), Path(d), timeout_s=left())
+            except subprocess.TimeoutExpired:
+                raise _Late() from None
+            frames = [Frame(ci, p) for (ci, _), p in zip(plan, paths)]
+            try:
+                ans = backend.ask(frames, left())
+            except BackendError as e:
+                out["elapsed_s"] = round(time.monotonic() - t0, 2)
+                return _unchecked(str(e), out)
+        left()  # an answer that came after the deadline is dropped
+    except _Late:
+        out["elapsed_s"] = round(time.monotonic() - t0, 2)
+        return _unchecked(f"timpul de {budget:g} s s-a terminat".replace(".", ","), out)
     if len(ans.answers) != len(frames):
         out["elapsed_s"] = round(time.monotonic() - t0, 2)
         return _unchecked("răspunsul nu are câte un rând pentru fiecare cadru", out)
@@ -251,3 +273,34 @@ def voice_from_signals(conn, edit: dict[str, Any], min_singing: float = 0.1) -> 
         inside = [v for t, v in vals if a < t <= b + 2.5]
         out.append(max(inside) >= min_singing if inside else None)
     return out
+
+
+def voice_for(conn, edit: dict[str, Any], min_singing: float = 0.1) -> list[bool | None]:
+    """Per cut, for the advisory "a close shot of a person not singing" (AW): the
+    answer Claude gave before the moment was planned (A9T, who sings when, stored
+    with the moment) decides first, so the two answers never contradict each
+    other: a cut whose camera shows the person singing gets False (no advisory),
+    a cut that shows another performer while someone sings gets True. Where that
+    answer says nothing (no answer, unknown singer), the AST signal decides."""
+    try:
+        voice = voice_from_signals(conn, edit, min_singing)
+    except Exception:  # noqa: BLE001
+        voice = [None] * len(edit.get("cuts", []))
+    try:
+        from engine.edit import vision
+        data = vision.stored(conn, edit.get("moment_id") or "")
+        if not data:
+            return voice
+        table = vision.Table(data)
+        out = list(voice)
+        for i, c in enumerate(edit["cuts"]):
+            if c.get("borrowed") or c.get("source_id") not in table.cameras:
+                continue
+            shows = table.sings_in(c["source_id"], float(c["start_t"]), float(c["end_t"]))
+            if shows is True:
+                out[i] = False
+            elif shows is False:
+                out[i] = True
+        return out
+    except Exception:  # noqa: BLE001  the signal stays
+        return voice

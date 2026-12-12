@@ -325,10 +325,14 @@ def grade(moment: dict, profile: c.Profile) -> c.ClipStatus:
 
 def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict,
                 sources: list[c.Source], profile: c.Profile, now_t=None,
-                clip_id: str | None = None) -> c.Clip:
+                clip_id: str | None = None, check=None) -> c.Clip:
     """Render, check both files, rename into place, then add to the queue with the
     grade of its moment. Anything that fails or is interrupted removes the
-    temporary folder and leaves the queue untouched (as A2)."""
+    temporary folder and leaves the queue untouched (as A2).
+
+    AW: `check(tmp_dir)` is called after the technical verification, before the
+    clip is moved into place: it returns (ClipJudge or None, ClipStatus or None,
+    extra timings) or raises to drop this render (a redo)."""
     ffmpeg = check_render_tools()
     root = Path(root)
     store.sweep_temp(root)
@@ -378,6 +382,9 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         if problems:
             raise ClipError("Clipul nu a trecut verificarea: " + "; ".join(problems) + ".")
         t_verify = time.monotonic() - t0 - t_cut
+        judged, status, extra = (None, None, {})
+        if check is not None:
+            judged, status, extra = check(tmp)
         at = min(max(moment.get("peak_t", edit.clip_start_t) - edit.clip_start_t, 0.0), duration - 0.1)
         subprocess.run(poster_command(ffmpeg, tmp / "final.mp4", at, tmp / "poster.jpg"),
                        check=True, capture_output=True, timeout=30)
@@ -386,7 +393,8 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         os.replace(tmp, final_dir)
         renamed = True
         total = time.monotonic() - t0
-        timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2)}
+        timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2),
+                   **extra}
         from engine.core import db as _db
         reframe = (_db.get_meta(conn, "reframe_s") or {}).get(edit.id)
         if reframe is not None:  # A9: people and trajectories, at edit time (in the brain)
@@ -400,7 +408,7 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
             files=c.ClipFiles(clean=f"/media/clips/{clip_id}/clean.mp4",
                               final=f"/media/clips/{clip_id}/final.mp4",
                               poster=f"/media/clips/{clip_id}/poster.jpg"),
-            status=grade(moment, profile), rights=rights,
+            status=status or grade(moment, profile), rights=rights, judge=judged,
             texts=c.ClipTexts(top_text=moment.get("top_text", ""),
                               post_text=moment.get("post_text") or "Montat automat cu AI."),
             duration_s=round(duration, 3), timings_s=timings, created_at=_now_iso())

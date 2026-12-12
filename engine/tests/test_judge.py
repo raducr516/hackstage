@@ -12,7 +12,6 @@ import pytest
 
 from engine.capture.media import ffmpeg_bin
 from engine.judge import GOOD, REDO, UNCHECKED, judge_clip
-from engine.judge import ledger
 from engine.judge.backend import (Answer, BackendError, ClaudeBackend, Frame, SCHEMA,
                                   normalise)
 from engine.judge.config import load_config
@@ -260,10 +259,10 @@ def test_request_shape(tmp_path):
     img.write_bytes(b"\xff\xd8\xff\xd9")
     cfg = load_config()
     req = ClaudeBackend(cfg).build_request([Frame(0, img), Frame(2, img)])
-    assert req["model"] == "claude-opus-5-5" == cfg["model"]
+    assert req["model"] == "claude-opus-5-5" and "model" not in cfg  # one place: engine/core/claude.py
     assert "thinking" not in req and not {"temperature", "top_p", "top_k", "tools",
                                           "tool_choice"} & set(req)
-    assert req["output_config"]["effort"] == cfg["effort"]
+    assert req["output_config"]["effort"] == "low"
     assert req["output_config"]["format"]["type"] == "json_schema"
     assert req["fallbacks"] == "default" and req["betas"] == [editor.FALLBACK_BETA]
     content = req["messages"][0]["content"]
@@ -273,34 +272,7 @@ def test_request_shape(tmp_path):
 
 
 # ------------------------------------------------------------------ cost ledger
-
-
-def test_ledger_file_and_cap(tmp_path, monkeypatch):
-    monkeypatch.setenv("GREFIER_JUDGE_LEDGER", str(tmp_path / "l.jsonl"))
-    assert ledger.over_cap() == ""
-    ledger.record(None, {"input_tokens": 5}, 0.5, 1.0, True, "x")
-    assert ledger.spent()[2] == 1
-    monkeypatch.setenv("GREFIER_JUDGE_MAX_REQUESTS", "1")
-    assert "cereri" in ledger.over_cap()
-    monkeypatch.delenv("GREFIER_JUDGE_MAX_REQUESTS")
-    ledger.record(None, {}, 6.0, 1.0, True, "x")
-    assert "pe oră" in ledger.over_cap()
-
-
-def test_ledger_in_the_evening_db_keeps_the_redactor_numbering(tmp_path):
-    from engine.core import db
-    from engine.moments.live import spent
-
-    conn = db.connect(tmp_path / "g.db")
-    conn.execute("INSERT INTO editor_calls(n, mode, made_by, t, created_epoch, cost_usd) "
-                 "VALUES (3, 'live', 'editor', 0, 0, 1.0)")
-    ledger.record(conn, {"input_tokens": 9}, 0.25, 2.0, True, "7 cadre")
-    ledger.record(conn, {}, 0.0, 2.0, False, "timeout")
-    assert conn.execute("SELECT MAX(n) FROM editor_calls").fetchone()[0] == 3
-    assert conn.execute("SELECT COUNT(*) FROM editor_calls WHERE made_by='judge' AND n < 0"
-                        ).fetchone()[0] == 2
-    assert spent(conn)[0] == pytest.approx(1.25)        # one cap for both
-    assert ledger.spent(conn)[2] == 2
+# AW: the judge's own ledger is gone; the one ledger is tested in test_aw.py
 
 
 # ------------------------------------------------------------------ sound
@@ -331,9 +303,17 @@ def test_sound_of_the_test_clip(clip_dir, tmp_path):
 # ------------------------------------------------------------------ the one real call
 
 
+def real_calls_typed(config) -> bool:
+    """Review AV no. 1: the test asks for the opt-in itself, from the pytest
+    command line of this run, whatever conftest, options or environment say."""
+    return "--real-calls" in [str(a) for a in config.invocation_params.args]
+
+
 @pytest.mark.slow
 @pytest.mark.real_call
-def test_real_call_on_the_slate_clip(tmp_path):
+def test_real_call_on_the_slate_clip(tmp_path, request):
+    if not real_calls_typed(request.config):
+        pytest.skip("cere un apel real: doar cu --real-calls scris în linia de comandă")
     clip = Path.home() / "hackstage" / "data" / "evening" / "clips" / "clip-0001"
     if not clip.is_dir():
         pytest.skip("clipul clip-0001 din copia stabilă lipsește")

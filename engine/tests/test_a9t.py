@@ -125,8 +125,14 @@ def seeing(tmp_path, monkeypatch):
         [{"type": "text", "text": "x"}, {"type": "image", "source": {}}], faces))
     monkeypatch.setattr(vision, "instants", lambda a, b, every, most: [90.0, 92.0, 94.0])
     fake = _FakeClient()
-    monkeypatch.setattr(vision, "client", lambda: fake)
-    return conn, srcs, fake, tmp_path
+    from engine.core import claude
+    monkeypatch.setenv("GREFIER_D8", "da")
+    monkeypatch.setenv("GREFIER_LEDGER", str(tmp_path / "ledger.db"))
+    monkeypatch.setattr(claude, "make_client", lambda: fake)
+    monkeypatch.setattr(claude, "_BLOCKED", None)
+    claude.reset_client()
+    yield conn, srcs, fake, tmp_path
+    claude.reset_client()
 
 
 def test_vision_one_request_per_moment_stored_and_reused(seeing):

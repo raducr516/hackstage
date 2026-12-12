@@ -1,8 +1,6 @@
 {
-  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md.",
+  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md. Modelul și efortul sunt într-un singur loc: engine/core/claude.py (MODEL, EFFORT).",
   "backend": "claude",
-  "model": "claude-opus-5-5",
-  "effort": "low",
   "max_tokens": 16000,
   "frame_width": 360,
   "frame_height": 640,

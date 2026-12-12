@@ -14,14 +14,12 @@ Any other backend (for example a local model) implements `ask` the same way.
 from __future__ import annotations
 
 import base64
-import os
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import ledger
 
 SHOWS = ("face", "hands_on_instrument", "instrument", "several_people",
          "whole_person", "clothing_or_body", "hair", "background", "slate")
@@ -133,51 +131,24 @@ def normalise(raw: Any, n: int) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ Claude
 
 
-def load_dotenv_key(root: Path) -> None:
-    """ANTHROPIC_API_KEY (and GREFIER_D8) from a git-ignored .env at the root of
-    the work copy, only if not already set and only if calls are not switched
-    off. The key is never printed or logged."""
-    from engine.moments import editor
-
-    if os.environ.get(editor.NO_CALLS_ENV):
-        return
-    env = root / ".env"
-    if not env.is_file():
-        return
-    for line in env.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        k = k.strip().removeprefix("export ").strip()
-        if k in ("ANTHROPIC_API_KEY", "GREFIER_D8") and not os.environ.get(k):
-            os.environ[k] = v.strip().strip("'\"")
-
-
 class ClaudeBackend:
+    """The judge's request, sent through the one client of the application
+    (engine/core/claude.py, block AW): its switches, key, ledger, model and effort."""
     name = "claude"
 
     def __init__(self, cfg: dict[str, Any], conn=None) -> None:
-        from engine.moments import editor
+        from engine.core import claude
 
         self.cfg = cfg
-        self.model = cfg.get("model", editor.MODEL)
+        self.model = claude.MODEL
+        self.effort = claude.EFFORT
         self.conn = conn
-        self._client = None
-        self._lock = threading.Lock()
+        self.ref: str | None = None   # the clip being judged (for the ledger)
 
     def available(self) -> tuple[bool, str]:
-        from engine.moments import editor
-        from .config import ROOT
+        from engine.core import claude
 
-        load_dotenv_key(ROOT)
-        ok, why = editor.live_allowed()
-        if not ok:
-            return False, why
-        over = ledger.over_cap(self.conn)
-        if over:
-            return False, over
-        return True, ""
+        return claude.allowed("judge")
 
     def estimate_s(self, n_frames: int) -> float:
         return float(self.cfg["estimate_base_s"]) + float(self.cfg["estimate_frame_s"]) * n_frames
@@ -187,7 +158,7 @@ class ClaudeBackend:
         read 12 Dec 16:45): effort set explicitly, no thinking parameter (always on
         for this model), no sampling parameters, no tools, structured output,
         server-side refusal fallback."""
-        from engine.moments import editor
+        from engine.core import claude
 
         content: list[dict[str, Any]] = []
         for i, f in enumerate(frames, 1):
@@ -199,63 +170,38 @@ class ClaudeBackend:
         return {
             "model": self.model,
             "max_tokens": int(self.cfg["max_tokens"]),
-            "betas": [editor.FALLBACK_BETA],
+            "betas": [claude.FALLBACK_BETA],
             "fallbacks": "default",
             "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": content}],
-            "output_config": {"effort": self.cfg["effort"],
+            "output_config": {"effort": self.effort,
                               "format": {"type": "json_schema", "schema": SCHEMA}},
         }
 
     def ask(self, frames: list[Frame], timeout_s: float) -> Answer:
-        from engine.moments import editor
+        """`timeout_s` is what is left of the judge's budget: it is also the
+        request's hard deadline (a later answer is dropped)."""
+        from engine.core import claude
+        from engine.core import db
 
-        ok, why = self.available()
-        if not ok:
-            raise BackendError(why)
-        if timeout_s <= 1:
-            raise BackendError("nu a mai rămas timp pentru întrebare")
+        deadline = time.monotonic() + timeout_s
+        evening = getattr(self, "evening", None)
+        if evening is None and self.conn is not None:
+            try:
+                evening = db.get_meta(self.conn, "started_at")
+            except Exception:  # noqa: BLE001
+                evening = None
         req = self.build_request(frames)
-        import anthropic  # the official SDK (plan 6.4)
-
-        with self._lock:
-            if self._client is None:
-                self._client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
-            client = self._client
-        t0 = time.monotonic()
         try:
-            resp = client.with_options(timeout=timeout_s, max_retries=0).beta.messages.create(**req)
-        except anthropic.APITimeoutError as e:
-            ledger.record(self.conn, {}, 0.0, time.monotonic() - t0, False, "timeout")
-            raise BackendError(f"Claude nu a răspuns în {timeout_s:.0f} s") from e
-        except anthropic.RateLimitError as e:
-            ledger.record(self.conn, {}, 0.0, time.monotonic() - t0, False, "429")
-            raise BackendError("limita de cereri a API-ului (429)") from e
-        except anthropic.APIStatusError as e:
-            ledger.record(self.conn, {}, 0.0, time.monotonic() - t0, False, f"http {e.status_code}")
-            raise BackendError(f"API-ul a răspuns cu eroarea {e.status_code}") from e
-        except anthropic.APIConnectionError as e:
-            ledger.record(self.conn, {}, 0.0, time.monotonic() - t0, False, "connection")
-            raise BackendError("fără legătură cu API-ul") from e
-        latency = time.monotonic() - t0
-        usage: dict[str, int] = {}
+            r = claude.request("judge", req, timeout_s, ref=self.ref, evening=evening, deadline=deadline)
+        except claude.ClaudeError as e:
+            raise BackendError(str(e)) from None
         try:
-            u = resp.usage
-            usage = {"input_tokens": getattr(u, "input_tokens", 0) or 0,
-                     "output_tokens": getattr(u, "output_tokens", 0) or 0,
-                     "cache_read_input_tokens": getattr(u, "cache_read_input_tokens", 0) or 0,
-                     "cache_creation_input_tokens": getattr(u, "cache_creation_input_tokens", 0) or 0}
-        except Exception:
-            pass
-        cost = editor.cost_usd(usage) if usage else 0.0
-        try:
-            raw, _ = editor.parse_response(resp)  # stop_reason first: refusal etc. rejected
-            answers = normalise(raw, len(frames))
-        except (editor.EditorError, BackendError) as e:
-            ledger.record(self.conn, usage, cost, latency, False, str(e)[:120])
-            raise BackendError(str(e)) from e
-        ledger.record(self.conn, usage, cost, latency, True, f"{len(frames)} cadre")
-        return Answer(answers, usage, cost, latency)
+            answers = normalise(r.answer, len(frames))
+        except BackendError as e:
+            claude.reject(r, str(e))
+            raise
+        return Answer(answers, r.usage, r.cost_usd, r.latency_s)
 
 
 def make_backend(cfg: dict[str, Any], conn=None) -> Backend:
@@ -283,16 +229,9 @@ def shared_backend(cfg: dict[str, Any], conn=None) -> Backend:
         return b
 
 
-def warm_up(cfg: dict[str, Any], conn=None) -> tuple[bool, str]:
-    """Ready the backend before the first clip: checks the switches and builds
-    the client. Sends no request (a request would cost money). Never raises."""
-    try:
-        b = shared_backend(cfg, conn)
-        ok, why = b.available()
-        if ok and isinstance(b, ClaudeBackend) and b._client is None:
-            import anthropic
+def warm_up(cfg: dict[str, Any] | None = None, conn=None) -> tuple[bool, str]:
+    """Ready the one client before the first clip (engine/core/claude.py): checks
+    the switches and builds it. Sends no request (a request would cost). Never raises."""
+    from engine.core import claude
 
-            b._client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
-        return ok, why
-    except Exception as e:
-        return False, str(e)[:120]
+    return claude.warm_up()

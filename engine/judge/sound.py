@@ -15,11 +15,11 @@ from engine.capture.media import ffmpeg_bin
 RATE = 48000
 
 
-def read_audio(path: str) -> np.ndarray:
+def read_audio(path: str, timeout_s: float = 30.0) -> np.ndarray:
     """The clip's sound as float32, shape (samples, channels); empty if none."""
     out = subprocess.run([ffmpeg_bin(), "-v", "error", "-i", path, "-vn", "-ac", "2",
                           "-ar", str(RATE), "-f", "f32le", "-"],
-                         capture_output=True, timeout=30)
+                         capture_output=True, timeout=max(0.1, timeout_s))
     if out.returncode != 0:
         raise RuntimeError(out.stderr.decode(errors="replace")[-200:])
     return np.frombuffer(out.stdout, dtype=np.float32).reshape(-1, 2)

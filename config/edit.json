@@ -109,8 +109,6 @@
   "_vision": "A9T, decizia oamenilor de la 16:55: înainte de montajul unei faze, Claude (prin API) privește camerele: la fiecare every_s secunde (cel mult max_instants clipe) un cadru mic din fiecare cameră și fețele mărite (cel mult faces_per_frame). O singură cerere pe fază, păstrată cu faza. enabled=false (sau GREFIER_VISION=0) o oprește; fără cheie, cu GREFIER_NO_CALLS, peste plafon, la timeout_s sau la refuz decide măsura locală.",
   "vision": {
     "enabled": true,
-    "model": "claude-opus-5-5",
-    "effort": "low",
     "timeout_s": 40.0,
     "every_s": 2.0,
     "max_instants": 9,
@@ -141,7 +139,7 @@
     "hands_max_slots": 2,
     "hands_per_slot": 4.0,
     "dissolve": {
-      "enabled": true,
+      "enabled": false,
       "frames": 10,
       "max_bpm": 88
     }

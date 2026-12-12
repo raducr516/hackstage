@@ -32,9 +32,10 @@ FIXTURE_MODELS: dict[str, tuple[type[BaseModel], bool]] = {
     # 0.12.0, planned (A12): example uploads and their events (not replayed by /ws)
     "uploads": (c.Upload, True),
     "upload_events": (c.Event, True),
+    "judgements": (c.ClipJudged, True),  # AW: payloads of `clip.judged`
 }
 
-NOT_STATE = {"events", "upload_events"}
+NOT_STATE = {"events", "upload_events", "judgements"}
 
 
 def _read(name: str):

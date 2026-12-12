@@ -23,7 +23,8 @@ def frame_times(start: float, end: float, cfg: dict[str, Any]) -> list[float]:
     return [min(hi, max(lo, t)) for t in times]
 
 
-def extract(clip: str, times: list[float], width: int, height: int, out_dir: Path) -> list[Path]:
+def extract(clip: str, times: list[float], width: int, height: int, out_dir: Path,
+            timeout_s: float = 60.0) -> list[Path]:
     """One JPEG per time (nearest output frame), scaled to width x height, in one ffmpeg pass."""
     out_dir.mkdir(parents=True, exist_ok=True)
     nums = sorted({max(0, int(round(t * FPS))) for t in times})
@@ -31,7 +32,7 @@ def extract(clip: str, times: list[float], width: int, height: int, out_dir: Pat
     subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-i", clip, "-an",
                     "-vf", f"select='{expr}',scale={width}:{height}",
                     "-fps_mode", "passthrough", "-q:v", "3",
-                    str(out_dir / "f%03d.jpg")], check=True, timeout=60)
+                    str(out_dir / "f%03d.jpg")], check=True, timeout=max(0.1, timeout_s))
     got = sorted(out_dir.glob("f*.jpg"))
     by_num = dict(zip(nums, got))
     paths = []

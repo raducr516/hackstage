@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.12.0"
+CONTRACT_VERSION = "0.13.0"
 
 
 class Model(BaseModel):
@@ -418,6 +418,48 @@ class ClipTexts(Model):
     name_band: str = ""
 
 
+class JudgeVerdict(str, Enum):
+    """AW: the last word on an automatic clip (engine/judge)."""
+    good = "good"  # „bun”
+    redo = "redo"  # „de refăcut”
+    unchecked = "unchecked"  # „necontrolat”
+
+
+class ReplacedCut(Model):
+    """AW: a cut of the first plan that the redo could not use as it was."""
+    index: int = Field(ge=0)  # in the first edit's cuts (from 0)
+    source_id: str | None = None
+    start_t: float
+    end_t: float
+    reason: str  # Romanian, the judge's reasons for this cut
+
+
+class ClipJudge(Model):
+    """AW (0.13.0): the last word, on a clip of the automatic road (null on a clip
+    made on demand, and on clips from before 0.13.0)."""
+    verdict: JudgeVerdict
+    reason: str  # one Romanian sentence for the badge
+    reasons: list[str] = []  # „Cadrul 2 (cam3, 2,2–6,0 s): …”, ready to show
+    replace_cuts: list[int] = []  # cuts of THIS clip's edit the judge objected to (from 0)
+    replaced: list[ReplacedCut] = []  # attempt 2: the first plan's cuts that were replaced
+    attempt: int = Field(default=1, ge=1, le=2)  # 2: judged after one redo
+    first_verdict: JudgeVerdict | None = None  # attempt 2: what the first judgement said
+    first_reasons: list[str] = []  # attempt 2: the first judgement's reasons
+    model: str | None = None
+    elapsed_s: float = Field(default=0.0, ge=0)  # the judge's own time (both attempts summed)
+    cost_usd: float = Field(default=0.0, ge=0)
+    checked_at: str  # wall clock, ISO 8601
+
+
+class ClipJudged(Model):
+    """AW (0.13.0): payload of `clip.judged`, sent at every judgement, also the
+    first one of a clip that is redone (then `clip_id` is null: no clip yet)."""
+    moment_id: str
+    edit_id: str
+    clip_id: str | None = None
+    judge: ClipJudge
+
+
 class Clip(Model):
     id: str
     moment_id: str | None = None  # null for a clip made on demand (A2)
@@ -436,6 +478,9 @@ class Clip(Model):
     height: int = 1920
     timings_s: dict[str, float] = {}  # e.g. cut, reframe, text, total, latency
     created_at: str
+    # AW (0.13.0): the last word; timings_s gains `judge` (seconds, both attempts) and
+    # `redo` (seconds of the second plan and render) when there was one
+    judge: ClipJudge | None = None
 
 
 # ---------------------------------------------------------------- data for the interface
@@ -492,6 +537,12 @@ class Cost(Model):
     cap_total_usd: float = Field(ge=0)
     cap_hour_usd: float = Field(ge=0)
     calls: int = Field(ge=0)
+    # AW (0.13.0): the one ledger. `spent_usd` and `spent_last_hour_usd` are the whole
+    # project's spend (every evening of this copy; the cap applies to it); `calls` and
+    # the two fields below are this evening's paid requests only
+    requests_total: int = Field(default=0, ge=0)
+    evening_spent_usd: float = Field(default=0.0, ge=0)
+    evening_by_use: dict[str, float] = Field(default_factory=dict)  # editor | vision | judge
 
 
 class ProcessStatus(Model):
@@ -645,6 +696,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "upload.aligned": Upload,
     "upload.same_picture": Upload,
     "upload.refused": Upload,
+    "clip.judged": ClipJudged,  # 0.13.0 (AW)
     "error": None,  # data is ErrorBody
 }
 
@@ -655,6 +707,7 @@ EventType = Literal[
     "chat.reply", "cost.updated", "process.updated", "figures.updated", "error",
     "upload.created", "upload.progress", "upload.updated", "upload.aligned",
     "upload.same_picture", "upload.refused",
+    "clip.judged",  # 0.13.0 (AW)
 ]
 
 

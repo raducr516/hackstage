@@ -155,7 +155,42 @@ def people_enabled() -> bool:
     return os.environ.get("GREFIER_PEOPLE", "1") != "0"
 
 
-def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edit:
+def same_as(x: c.Cut, sid: str, a: float, b: float) -> bool:
+    """AW: a cut that shows the source's own picture over most of [a, b] (or over
+    more than a second of it) in the standard framing: the cut "as it was"."""
+    if x.borrowed or x.source_id != sid or x.widened:
+        return False
+    ov = min(x.end_t, b) - max(x.start_t, a)
+    return ov > min(1.0, 0.5 * (b - a))
+
+
+def _plan_or_unbanned(inp) -> c.Edit:
+    """AW: the plan with the judge's ban; when nothing else covers the clip, without it."""
+    try:
+        return plan(inp)
+    except EditError:
+        if not inp.forbidden:
+            raise
+        inp.forbidden = None
+        return plan(inp)
+
+
+def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None,
+             hints: list[dict] | None = None) -> c.Edit:
+    """AW: a cut the plan could not replace (one camera, an edited broadcast, the
+    only picture there) is shown in the wider framing: never as it was."""
+    if not forbidden:
+        return edit
+    force = {i for i, x in enumerate(edit.cuts) if any(same_as(x, *f) for f in forbidden)}
+    if not force:
+        return edit
+    from engine.edit.plan import load_config
+    least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
+    return widen(edit, hints or [{} for _ in edit.cuts], inp, least, force=force)
+
+
+def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
+              forbidden: list[tuple[str, float, float]] | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
@@ -175,8 +210,9 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edi
     else:
         with db.snapshot(ev.conn):
             inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+    inp.forbidden = forbidden
     if not people_enabled():
-        return plan(inp)
+        return keep_out(_plan_or_unbanned(inp), inp, forbidden)
     t0 = time.monotonic()
     by_id = {s.id: s for s in ev.sources()}
     try:
@@ -202,13 +238,22 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edi
         _note(ev, f"Oamenii din imagine nu s-au putut detecta ({type(exc).__name__}: {exc}); "
                   "decupajul rămâne centrat.")
         inp.people = None
-        return plan(inp)
+        return keep_out(_plan_or_unbanned(inp), inp, forbidden)
     from engine.edit.plan import load_config
     least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
     inp.sent_back = []
     for _ in range(SEND_BACK_ROUNDS):
         planner = Planner(inp)
-        edit = planner.plan()
+        try:
+            edit = planner.plan()
+        except EditError:
+            if not inp.forbidden:
+                raise
+            # AW: nothing but the forbidden picture covers the clip (one camera):
+            # planned without the ban, then those cuts are widened (keep_out)
+            inp.forbidden = None
+            planner = Planner(inp)
+            edit = planner.plan()
         try:
             edit = refine(ev, edit, planner.hints, inp, by_id)
         except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
@@ -227,6 +272,7 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edi
     # plan could not replace (an edited broadcast, a single camera, three rounds
     # spent) is shown in a wider window of the same frame over a blurred copy of it
     edit = widen(edit, planner.hints, inp, least)
+    edit = keep_out(edit, inp, forbidden, planner.hints)
     took = round(time.monotonic() - t0, 2)
     LAST_TIMINGS["reframe"] = took
     if timings is not None:
@@ -291,7 +337,7 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
     return edit.model_copy(update={"cuts": cuts})
 
 
-def widen(edit: c.Edit, hints: list[dict], inp, least: float) -> c.Edit:
+def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | None = None) -> c.Edit:
     """A9T, the wider framing: a cut whose face cannot be held whole in the 9:16
     window (measured visibility under `least`, or Claude saw the face cut or nothing
     usable in a close shot of an edited broadcast) gets a wider window of the same
@@ -299,15 +345,17 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float) -> c.Edit:
     width; the render puts it over a blurred and darkened copy of the frame."""
     from engine.edit.plan import load_config
     wc = load_config().get("widen") or {}
-    if not wc.get("enabled", True):
+    if not wc.get("enabled", True) and not force:
         return edit
     info = {s.id: s for s in inp.sources}
     vt = inp.vision
     cuts = []
-    for x, h in zip(edit.cuts, hints):
+    for i, (x, h) in enumerate(zip(edit.cuts, hints)):
         s = info.get(x.source_id)
         bad = bool(h.get("measured")) and x.visibility < least and not x.move
         why = "chipul nu încape întreg în fereastra verticală"
+        if force and i in force:  # AW: the last word objected and nothing could replace it
+            bad, why = True, "ultimul cuvânt a respins cadrul așa cum era"
         if vt is not None and s is not None and s.edited and x.source_id in vt.cameras \
                 and x.angle in ("closeup", "medium"):
             shows = vt.shows(x.source_id, x.start_t, x.end_t)
@@ -334,6 +382,7 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float) -> c.Edit:
         keys = [c.CropKey(t=x.start_t, cx=round(cx, 4), cy=0.5, w=round(w, 4)),
                 c.CropKey(t=x.end_t, cx=round(cx, 4), cy=0.5, w=round(w, 4))]
         cuts.append(x.model_copy(update={
+            "move": None,
             "crop": keys, "widened": True, "visibility": max(x.visibility, least),
             "widened_reason": f"{why}; nimic nu poate înlocui cadrul aici, deci se arată mai larg "
                               f"(×{w / std:.2f} din lățimea ferestrei, peste aceeași imagine "

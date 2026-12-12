@@ -47,8 +47,10 @@ from engine.core import contract as c
 from engine.core import db
 
 ROOT = Path(__file__).resolve().parents[2]
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
-PRICES = {"claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00}}
+from engine.core import claude  # AW: the one client, switches, ledger, model and effort
+from engine.core.claude import FALLBACK_BETA
+
+CLAIM_S = 60.0               # a claim older than this is taken over (its process died)
 SHOWS = ["singer", "other_performer", "both", "hands_on_instrument", "nothing_usable"]
 THIRDS = ["left", "centre", "right", "none"]
 PERFORMERS = ["A", "B", "C", "D"]
@@ -84,7 +86,7 @@ Answer only what the pictures show. When you cannot tell who sings at an instant
 
 def config() -> dict:
     from engine.edit.plan import load_config
-    return {**{"enabled": True, "model": "claude-opus-5-5", "effort": "low", "timeout_s": 30.0,
+    return {**{"enabled": True, "model": claude.MODEL, "effort": claude.EFFORT, "timeout_s": 30.0,
                "every_s": 2.0, "max_instants": 9, "faces_per_frame": 2, "max_tokens": 16000},
             **(load_config().get("vision") or {})}
 
@@ -97,48 +99,23 @@ def ensure_table(conn: sqlite3.Connection) -> None:
 
 
 def api_key() -> str | None:
-    """ANTHROPIC_API_KEY from the environment, else from the work copy's `.env`
-    (git-ignored). Never printed or logged."""
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return os.environ["ANTHROPIC_API_KEY"]
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            k, _, v = line.strip().partition("=")
-            if k.strip() == "ANTHROPIC_API_KEY" and v.strip():
-                return v.strip().strip('"').strip("'")
-    return None
+    """AW: the one key loader (engine/core/claude.py)."""
+    return claude.api_key()
 
 
 def spent(conn: sqlite3.Connection) -> tuple[float, float]:
-    """Dollars spent by this evening's calls (the Redactor's and these), total and
-    in the last hour (D3: 60 $ in total, 6 $ per hour)."""
-    from engine.moments.live import spent as evening_spent
-    ensure_table(conn)
-    try:
-        return evening_spent(conn)
-    except sqlite3.OperationalError:  # an evening without the Redactor's table
-        t = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision").fetchone()[0]
-        h = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision WHERE created_epoch > ?",
-                         (time.time() - 3600,)).fetchone()[0]
-        return float(t), float(h)
+    """AW: the one ledger (the project's spend, every use)."""
+    return claude.spent()[:2]
 
 
 def vision_allowed(conn: sqlite3.Connection) -> tuple[bool, str]:
-    from engine.moments import editor
     cfg = config()
-    if os.environ.get(editor.NO_CALLS_ENV) and not (
-            os.environ.get("GREFIER_VISION_ALLOWED") == "1" and "PYTEST_CURRENT_TEST" not in os.environ):
-        # tests and ./smoke never call; a measuring run may, only with --vision typed
-        return False, "rularea aceasta (teste, testul scurt, măsurare) nu cheamă API-ul"
-    if not cfg.get("enabled", True) or os.environ.get("GREFIER_VISION", "1") == "0":
+    if not cfg.get("enabled", True):
         return False, "privirea lui Claude asupra camerelor e oprită din configurare"
-    if not api_key():
-        return False, "lipsește cheia ANTHROPIC_API_KEY"
-    total, hour = spent(conn)
-    if total >= editor.CAP_TOTAL_USD or hour >= editor.CAP_HOUR_USD:
-        return False, f"plafonul de cost e atins ({total:.2f} $ în total, {hour:.2f} $ în ultima oră)"
-    return True, ""
+    ok, why = claude.allowed("vision")
+    if not ok and "configurare" in why:
+        return False, "privirea lui Claude asupra camerelor e oprită din configurare"
+    return ok, why
 
 
 # ---------------------------------------------------------------- the pictures
@@ -301,66 +278,93 @@ def build_request(blocks: list[dict], cameras: list[str], times: list[float], cf
 
 
 def cost_usd(usage: dict, model: str) -> float:
-    p = PRICES.get(model, PRICES["claude-opus-5-5"])
-    return round((usage.get("input_tokens", 0) * p["input"] + usage.get("output_tokens", 0) * p["output"]
-                  + usage.get("cache_read_input_tokens", 0) * p["cache_read"]
-                  + usage.get("cache_creation_input_tokens", 0) * p["cache_write"]) / 1e6, 6)
+    return claude.cost_usd(usage, model)
 
 
 class VisionError(Exception):
     """No usable answer (Romanian message)."""
 
 
-def client():
-    """The SDK client (replaced by a fake in the tests; no test calls the API)."""
-    import anthropic
-    return anthropic.Anthropic(api_key=api_key())
-
-
-def call(request: dict, timeout_s: float) -> tuple[dict, dict]:
-    """One request. Returns (answer, usage); raises VisionError on a refusal, a cut
-    answer, a timeout or anything else (the caller falls back to the local measure)."""
-    import anthropic
-    try:
-        resp = client().with_options(timeout=timeout_s, max_retries=0).beta.messages.create(**request)
-    except anthropic.APITimeoutError:
-        raise VisionError(f"Claude nu a răspuns în {timeout_s:.0f} s") from None
-    except anthropic.APIStatusError as exc:
-        raise VisionError(f"API-ul a răspuns cu {exc.status_code}") from None
-    except anthropic.APIConnectionError:
-        raise VisionError("nu există legătură cu API-ul") from None
-    u = getattr(resp, "usage", None)
-    usage = {k: int(getattr(u, k, 0) or 0) for k in
-             ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
-    if resp.stop_reason == "refusal":
-        raise VisionError("Claude a refuzat cererea", usage)
-    if resp.stop_reason != "end_turn":
-        raise VisionError(f"răspunsul s-a oprit la „{resp.stop_reason}”", usage)
-    text = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), None)
-    if not text:
-        raise VisionError("răspunsul nu are text", usage)
-    try:
-        return json.loads(text), usage
-    except json.JSONDecodeError:
-        raise VisionError("răspunsul nu e JSON valid", usage) from None
-
-
 def check(answer: dict, cameras: list[str], n: int) -> dict:
-    """Keep the views and instants that name a known camera and instant."""
-    views = [v for v in answer.get("views", []) if v.get("camera") in cameras and 0 <= v.get("i", -1) < n]
-    inst = [x for x in answer.get("instants", []) if 0 <= x.get("i", -1) < n]
-    if not views:
+    """The whole answer, checked before anything is stored (review A9T no. 3):
+    every view, instant and performer must carry every field with an allowed
+    value; one that does not makes the answer unusable (the local measure decides)."""
+    if not isinstance(answer, dict):
+        raise VisionError("răspunsul nu e un obiect")
+    perf = answer.get("performers")
+    inst = answer.get("instants")
+    views = answer.get("views")
+    if not isinstance(perf, list) or not isinstance(inst, list) or not isinstance(views, list):
+        raise VisionError("răspunsului îi lipsește o parte (interpreți, clipe sau camere)")
+    for p in perf:
+        if not (isinstance(p, dict) and p.get("id") in PERFORMERS and isinstance(p.get("looks"), str)):
+            raise VisionError("un interpret din răspuns nu are literă sau descriere")
+    for x in inst:
+        if not (isinstance(x, dict) and isinstance(x.get("i"), int) and 0 <= x["i"] < n
+                and x.get("singer") in PERFORMERS + ["nobody", "unknown"]):
+            raise VisionError("o clipă din răspuns nu are cine cântă")
+    good = []
+    for v in views:
+        if not isinstance(v, dict):
+            raise VisionError("o cameră din răspuns nu e descrisă")
+        if v.get("camera") not in cameras or not isinstance(v.get("i"), int) or not 0 <= v["i"] < n:
+            continue  # a camera or instant that was not asked is left out
+        if (v.get("shows") not in SHOWS or not isinstance(v.get("people"), list)
+                or any(p not in PERFORMERS for p in v["people"])
+                or not isinstance(v.get("face_whole"), bool) or v.get("singer_third") not in THIRDS
+                or not isinstance(v.get("singer_face"), int)):
+            raise VisionError(f"camera {v.get('camera')} la clipa {v.get('i')} nu are toate câmpurile")
+        good.append(v)
+    if not good:
         raise VisionError("răspunsul nu descrie nicio cameră")
-    return {"performers": answer.get("performers", []), "instants": inst, "views": views}
+    return {"performers": perf, "instants": inst, "views": good}
 
 
 # ---------------------------------------------------------------- per moment
 
 
+def evening_of(conn: sqlite3.Connection) -> str | None:
+    return db.get_meta(conn, "started_at")
+
+
 def stored(conn: sqlite3.Connection, moment_id: str) -> dict | None:
+    """The answer kept for this moment of this evening (review A9T no. 1: an answer
+    of another evening with the same moment id is never used)."""
     ensure_table(conn)
     row = conn.execute("SELECT data FROM vision WHERE moment_id=?", (moment_id,)).fetchone()
-    return json.loads(row["data"]) if row else None
+    if not row:
+        return None
+    data = json.loads(row["data"])
+    if data.get("pending") or data.get("evening") != evening_of(conn):
+        return None
+    return data
+
+
+def claim(conn: sqlite3.Connection, moment_id: str) -> str:
+    """Claim the moment's request atomically (review A9T no. 2): "mine" (go on),
+    "done" (an answer is stored), "busy" (another process is asking now)."""
+    ensure_table(conn)
+    ev = evening_of(conn)
+    with db.write(conn):
+        row = conn.execute("SELECT created_epoch, data FROM vision WHERE moment_id=?",
+                           (moment_id,)).fetchone()
+        if row is not None:
+            d = json.loads(row["data"])
+            if d.get("evening") == ev:
+                if not d.get("pending"):
+                    return "done"
+                if time.time() - row["created_epoch"] < CLAIM_S:
+                    return "busy"
+        conn.execute("INSERT OR REPLACE INTO vision(moment_id, created_epoch, cost_usd, data) "
+                     "VALUES (?,?,0,?)", (moment_id, time.time(),
+                                          json.dumps({"pending": True, "evening": ev, "pid": os.getpid()})))
+    return "mine"
+
+
+def release(conn: sqlite3.Connection, moment_id: str) -> None:
+    with db.write(conn):
+        conn.execute("DELETE FROM vision WHERE moment_id=? AND json_extract(data, '$.pending') = 1",
+                     (moment_id,))
 
 
 def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.Source],
@@ -378,9 +382,20 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
     cams = [s for s in sources if s.capture_state != "refused"]
     if not cams:
         return None
+    got = claim(conn, moment_id)
+    if got == "done":
+        return stored(conn, moment_id)
+    if got == "busy":  # another process asks for this moment now: its answer, or the local measure
+        end = time.monotonic() + float(cfg["timeout_s"]) + 5.0
+        while time.monotonic() < end:
+            time.sleep(0.5)
+            have = stored(conn, moment_id)
+            if have is not None:
+                return have
+        return None
     times = instants(a, b, float(cfg["every_s"]), int(cfg["max_instants"]))
     t0 = time.monotonic()
-    usage: dict = {}
+    reply = None
     try:
         blocks, sent = pictures(conn, root, cams, times, int(cfg["faces_per_frame"]))
         if not sent:
@@ -389,30 +404,34 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
         req = build_request(blocks, ids, times, cfg)
         t_req = time.monotonic()
         try:
-            answer, usage = call(req, float(cfg["timeout_s"]))
-        except VisionError as exc:
-            usage = exc.args[1] if len(exc.args) > 1 else {}
-            raise
-        table = check(answer, ids, len(times))
+            reply = claude.request("vision", req, float(cfg["timeout_s"]), ref=moment_id,
+                                   evening=evening_of(conn))
+        except claude.ClaudeError as exc:
+            raise VisionError(str(exc)) from None
+        table = check(reply.answer, ids, len(times))
     except VisionError as exc:
-        _record(conn, moment_id, None, usage, cfg["model"], time.monotonic() - t0, str(exc.args[0]))
+        if reply is not None:
+            claude.reject(reply, str(exc))  # its cost stays counted
+        release(conn, moment_id)
         if note:
-            note(f"Camerele fazei {moment_id} nu au putut fi privite de Claude ({exc.args[0]}); "
+            note(f"Camerele fazei {moment_id} nu au putut fi privite de Claude ({exc}); "
                  "decide măsura locală.")
         return None
     except Exception as exc:  # noqa: BLE001  never stops the edit
+        release(conn, moment_id)
         if note:
             note(f"Camerele fazei {moment_id} nu au putut fi privite de Claude "
                  f"({type(exc).__name__}: {exc}); decide măsura locală.")
         return None
     secs = time.monotonic() - t0
-    data = {"moment_id": moment_id, "times": times, "cameras": ids, "faces": sent, **table,
-            "model": cfg["model"], "effort": cfg["effort"], "usage": usage,
-            "cost_usd": cost_usd(usage, cfg["model"]), "seconds": round(secs, 2),
+    usage = reply.usage
+    data = {"moment_id": moment_id, "evening": evening_of(conn), "times": times, "cameras": ids,
+            "faces": sent, **table, "model": cfg["model"], "effort": cfg["effort"], "usage": usage,
+            "cost_usd": reply.cost_usd, "seconds": round(secs, 2),
             "request_s": round(time.monotonic() - t_req, 2),
             "images": sum(1 for x in blocks if x["type"] == "image")}
     data = json.loads(json.dumps(data, ensure_ascii=False))  # as it is read back (string keys)
-    _record(conn, moment_id, data, usage, cfg["model"], secs, None)
+    _record(conn, moment_id, data)
     if note:
         n_in = usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
         note(f"Claude a privit camerele fazei {moment_id}: {data['images']} imagini, "
@@ -421,19 +440,13 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
     return data
 
 
-def _record(conn, moment_id, data, usage, model, secs, error) -> None:
-    """A good answer is kept with the moment; a failed request only counts its cost."""
-    cost = cost_usd(usage or {}, model)
+def _record(conn, moment_id, data) -> None:
+    """The answer kept with the moment (its cost is in the one ledger)."""
     ensure_table(conn)
     with db.write(conn):
-        if data is not None:
-            conn.execute("INSERT OR REPLACE INTO vision(moment_id, created_epoch, cost_usd, data) "
-                         "VALUES (?,?,?,?)", (moment_id, time.time(), cost,
-                                              json.dumps(data, ensure_ascii=False)))
-        elif cost > 0:
-            conn.execute("INSERT OR REPLACE INTO vision(moment_id, created_epoch, cost_usd, data) "
-                         "VALUES (?,?,?,?)", (f"{moment_id}:failed:{time.time():.0f}", time.time(),
-                                              cost, json.dumps({"error": error, "usage": usage})))
+        conn.execute("INSERT OR REPLACE INTO vision(moment_id, created_epoch, cost_usd, data) "
+                     "VALUES (?,?,?,?)", (moment_id, time.time(), data.get("cost_usd", 0.0),
+                                          json.dumps(data, ensure_ascii=False)))
 
 
 def describe(data: dict) -> str:
