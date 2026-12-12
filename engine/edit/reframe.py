@@ -178,8 +178,11 @@ def head(box: list[float], aspect: float) -> tuple[float, float, float, float]:
     found (a tenth wider on each side for the ears, hair above the forehead), else
     estimated from the person's box (aspect = width / height)."""
     if has_face(box):
+        # A9T, the people's rule: the face is whole (both eyes, eyebrows to chin); hair
+        # cut at the top is a normal close shot. YuNet's box runs from the forehead to
+        # the chin, a little wider than the eyes
         fw, fh = box[7] - box[5], box[8] - box[6]
-        return box[5] - 0.1 * fw, box[6] - 0.35 * fh, box[7] + 0.1 * fw, box[8] + 0.05 * fh
+        return box[5] + 0.05 * fw, box[6] + 0.2 * fh, box[7] - 0.05 * fw, box[8]  # eyebrows down
     bw, bh = box[2] - box[0], box[3] - box[1]
     hh = min(0.35 * bw * aspect, 0.5 * bh)     # in heights
     hw = min(0.8 * hh / aspect, bw)            # in widths (a head is narrower than tall)
@@ -311,7 +314,8 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
             continue
         det += 1
         x, y = at(keys, t)
-        if all(_whole(m, x, y, w, h, aspect) for m in members(trs, ids, t)):
+        if all(_whole(m, x, y, w, h, aspect, angle not in ("wide", "aerial", "crowd"))
+               for m in members(trs, ids, t)):
             whole += 1
         if abs(head_x(t, box) - x) <= cfg["centre_band"] / 2 * w:
             centred += 1
@@ -345,7 +349,8 @@ def _nearest(grid: list[float], t: float, tol: float = 0.6) -> float | None:
 BIG = 0.6  # a person box at least this high (of the frame) is a close shot: it needs a face
 
 
-def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: float) -> bool:
+def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: float,
+           need_face: bool = True) -> bool:
     """The subject is whole in the crop, its head with its hair and some room
     above. With a face: the head (face, hair, a tenth more on each side) inside
     the crop. Without one: a small person (a wide shot) whose body fits across
@@ -357,8 +362,9 @@ def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: f
     if has_face(box):
         hx0, hy0, hx1, _ = head(box, aspect)
         return hx0 >= x0 - tol and hx1 <= x1 + tol and hy0 >= y0 - 0.01 * h
-    if box[3] - box[1] >= BIG:
-        return False
+    if box[3] - box[1] >= BIG and need_face:
+        return False  # a close shot without a face: hair, a shirt, a back
+    # a wide shot (A9T): a whole small person, even with the head bowed over the guitar
     return box[0] >= x0 - tol and box[2] <= x1 + tol and box[1] >= y0 - 0.02 * h
 
 
@@ -369,8 +375,7 @@ def holdable(box: list[float], w: float, h: float, aspect: float) -> bool:
         hx0, hy0, hx1, hy1 = head(box, aspect)
         # the head fits across the window, and the source itself shows its top (a
         # forehead or hair cut by the frame cannot be mended by a crop)
-        fh = box[8] - box[6]
-        return hx1 - hx0 <= w * 0.96 and hy1 - hy0 <= h and box[6] - 0.25 * fh >= -0.01
+        return hx1 - hx0 <= w * 0.96 and hy1 - hy0 <= h and hy0 >= -0.01 and box[8] <= 1.02
     return box[3] - box[1] < BIG and box[2] - box[0] <= w * 1.03
 
 
@@ -453,3 +458,27 @@ def frame_piece(people: dict[float, list[list[float]]] | None, a: float, b: floa
     if shift:
         f.keys = [(round(t - shift, 3), x, y) for t, x, y in f.keys]
     return f
+
+
+def smoothstep(x: float) -> float:
+    x = min(max(x, 0.0), 1.0)
+    return x * x * (3 - 2 * x)
+
+
+def blend(f0: "Framing", f1: "Framing", a: float, b: float) -> list[tuple[float, float, float, float]]:
+    """A9T, a slow move inside a held shot (push-in or pull-out): keys (t, cx, cy, w)
+    every STEP over [a, b], from framing f0 to framing f1, eased in and out (the
+    camera starts and stops gently). w changes with the move."""
+    n = max(1, int(math.floor((b - a) / STEP + 1e-9)))
+    times = [round(a + k * STEP, 3) for k in range(n)] + [round(b, 3)]
+    out = []
+    for t in times:
+        e = smoothstep((t - a) / max(b - a, 1e-6))
+        x0, y0 = at(f0.keys, t)
+        x1, y1 = at(f1.keys, t)
+        w = (1 - e) * f0.w + e * f1.w
+        h = (1 - e) * f0.h + e * f1.h
+        x = min(max((1 - e) * x0 + e * x1, w / 2), 1 - w / 2)
+        y = min(max((1 - e) * y0 + e * y1, h / 2), 1 - h / 2)
+        out.append((t, round(x, 4), round(y, 4), round(w, 4)))
+    return out

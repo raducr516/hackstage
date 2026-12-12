@@ -59,12 +59,15 @@ def proxy_url(source_id: str) -> str:
 # ---------------------------------------------------------------- presets
 
 
+MAX_SOURCES = 8  # AQ: four cameras and the desk mix are five sources (the plan said 1-4)
+
+
 def load_preset(path: Path | str) -> dict:
     """A preset: {name, speed, sources: [{id, name, input_kind, uri, angle,
     rights, start_position_s, offset_s?, avoid_regions?}]}. No video inside."""
     preset = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not 1 <= len(preset.get("sources", [])) <= 4:
-        raise ValueError("un preset are între 1 și 4 surse")
+    if not 1 <= len(preset.get("sources", [])) <= MAX_SOURCES:
+        raise ValueError(f"un preset are între 1 și {MAX_SOURCES} surse")
     return preset
 
 
@@ -441,6 +444,12 @@ class Evening:
                           "signal_chunks", "beats", "beat_windows", "moments", "markers",
                           "editor_calls", "edits", "people"):
                 self.conn.execute(f"DELETE FROM {table}")
+            # review A9T no. 1: Claude's answers of the old evening are never read by
+            # the new one (the same moment ids come back); the spend stays in the
+            # project's ledger (engine/core/claude.py), where the cap applies
+            if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vision'"
+                                 ).fetchone():
+                self.conn.execute("DELETE FROM vision")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)
         (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")

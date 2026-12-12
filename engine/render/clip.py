@@ -17,6 +17,7 @@ import sqlite3
 import subprocess
 import time
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 from engine.core import contract as c
@@ -35,6 +36,28 @@ EPS = 1e-3
 # largest hole between neighbouring archive segments a clip may span: half an
 # output frame. Captured archives have none (measured: 0.000 s on BYAM).
 MAX_HOLE_S = 0.5 / OUT_FPS
+
+
+KNOWN_RATES = (Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001), Fraction(30),
+               Fraction(50), Fraction(60000, 1001), Fraction(60))
+
+
+def exact_rate(fps: float | None) -> Fraction:
+    """The source's frame rate as an exact fraction (23.976 -> 24000/1001); 30 when unknown.
+    Review 19:00: a clip keeps its source's rate, no frame repeated by a 24 -> 30 conversion."""
+    if not fps or fps <= 0:
+        return Fraction(OUT_FPS)
+    near = min(KNOWN_RATES, key=lambda r: abs(float(r) - fps))
+    return near if abs(float(near) - fps) < 0.02 else Fraction(fps).limit_denominator(1001)
+
+
+def rate_arg(r: Fraction) -> str:
+    """For ffmpeg (`fps=`, `-r`): 24000/1001, 30."""
+    return f"{r.numerator}/{r.denominator}" if r.denominator != 1 else str(r.numerator)
+
+
+def gop(r: Fraction) -> str:
+    return str(int(round(float(r) * 2)))
 
 
 class ClipError(RuntimeError):
@@ -125,14 +148,15 @@ def overlay_ass(duration_s: float, rights: str) -> str:
 
 
 def build_command(ffmpeg: str, span: Span, out_name: str = "final.mp4",
-                  ass_name: str = "overlay.ass") -> list[str]:
+                  ass_name: str = "overlay.ass", rate: Fraction | None = None) -> list[str]:
     """Run with cwd = the temporary folder (the subtitles path stays unescaped)."""
+    r = rate or Fraction(OUT_FPS)
     s, e = span.src_start, span.src_end
     d = e - s
-    frames = round(d * OUT_FPS)
+    frames = round(d * float(r))
     pre = max(s - 0.2, 0.0)  # keep the source frame just before S
     vf = (f"[0:v:0]trim=start={pre:.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
-          f"fps={OUT_FPS}:start_time=0,trim=end_frame={frames},"
+          f"fps={rate_arg(r)}:start_time=0,trim=end_frame={frames},"
           f"crop=trunc(ih*9/16/2)*2:ih,scale={OUT_W}:{OUT_H}:flags=bicubic,setsar=1,"
           f"subtitles=f={ass_name},format=yuv420p[v]")
     af = (f"[0:a:0]atrim=start={s:.6f}:end={e:.6f},asetpts=PTS-{s:.6f}/TB,"
@@ -143,8 +167,8 @@ def build_command(ffmpeg: str, span: Span, out_name: str = "final.mp4",
         "-copyts", "-i", src,
         "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]",
         "-c:v", "h264_videotoolbox", "-b:v", VIDEO_BITRATE, "-maxrate", "10M",
-        "-bufsize", "16M", "-profile:v", "high", "-g", str(OUT_FPS * 2),
-        "-r", str(OUT_FPS), "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-ac", "2",
+        "-bufsize", "16M", "-profile:v", "high", "-g", gop(r),
+        "-r", rate_arg(r), "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-ac", "2",
         "-frames:v", str(frames), "-t", f"{d:.6f}", "-movflags", "+faststart",
         out_name,
     ]
@@ -194,7 +218,8 @@ def render_on_demand(conn: sqlite3.Connection, root: Path, source: c.Source,
             old = {}
         (tmp / "overlay.ass").write_text(overlay_ass(duration, getattr(source.rights, "value", source.rights)),
                                          encoding="utf-8")
-        cmd = build_command(ffmpeg, span)
+        rate = exact_rate(getattr(source, "fps", None))
+        cmd = build_command(ffmpeg, span, rate=rate)
         (tmp / "command.txt").write_text(" ".join(cmd) + "\n")
         proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -204,7 +229,7 @@ def render_on_demand(conn: sqlite3.Connection, root: Path, source: c.Source,
             raise ClipError(f"ffmpeg a ieșit cu codul {proc.returncode}: "
                             f"{err.decode(errors='replace').strip()[-400:]}")
         t_cut = time.monotonic() - t0
-        problems = verify.check_clip(tmp / "final.mp4", duration, OUT_W, OUT_H, OUT_FPS,
+        problems = verify.check_clip(tmp / "final.mp4", duration, OUT_W, OUT_H, float(rate),
                                      check_first_second=check_first_second)
         if problems:
             raise ClipError("Clipul nu a trecut verificarea: " + "; ".join(problems) + ".")
@@ -225,7 +250,7 @@ def render_on_demand(conn: sqlite3.Connection, root: Path, source: c.Source,
                               poster=f"/media/clips/{clip_id}/poster.jpg" if make_poster else None),
             status=c.ClipStatus.ready, rights=source.rights,
             texts=c.ClipTexts(post_text="Montat automat cu AI."),
-            duration_s=round(duration, 3),
+            duration_s=round(duration, 3), fps=round(float(rate), 6),
             timings_s={"cut": round(t_cut, 2), "verify": round(t_verify, 2),
                        "total": round(total, 2)},
             created_at=_now_iso(),

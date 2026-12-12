@@ -7,10 +7,19 @@ from pydantic import ValidationError
 
 from engine.core import contract as c
 from engine.core.fixtures import load_profiles
-from engine.edit.plan import EditError, EditInput, Rhythm, Shot, SourceInfo, plan, regie_cuts
+from engine.edit.plan import EditError, EditInput, Rhythm, Shot, SourceInfo, load_config, regie_cuts
+from engine.edit.plan import plan as _plan
 
 FRAME = 1 / 30
 RULES = {p.id: p.rules.model_dump() for p in load_profiles()}
+
+
+def plan(inp, cfg=None):
+    """Card A7 / A9 behaviour (cuts on beats, the virtual camera as its own cut): the
+    calmer cut of A9T off. The A9T rules have their own tests (test_a9t.py)."""
+    base = load_config()
+    base["calm"] = {**base.get("calm", {}), "enabled": False}
+    return _plan(inp, cfg or base)
 
 
 def grid(bpm: float, t0: float, t1: float, phase: float = 0.25) -> Rhythm:

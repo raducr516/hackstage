@@ -43,15 +43,13 @@ from pathlib import Path
 
 from engine.core import contract as c
 
-MODEL = "claude-opus-5-5"
-EFFORT = "low"
+from engine.core import claude  # AW: the one client, switches, ledger, model and effort
+from engine.core.claude import (CAP_HOUR_USD, CAP_TOTAL_USD, EFFORT, FALLBACK_BETA,  # noqa: F401
+                                MODEL, NO_CALLS_ENV, PRICES)
 MAX_TOKENS = 16000
 TIMEOUT_S = 20.0          # step 7: after this the local decision goes on (real time)
 GATHER_S = 5.0            # triggers within this (show clock) go in one call
 ROUTINE_S = 45.0          # a routine call when the journal has new lines
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
-PRICES = {MODEL: {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00}}
-CAP_TOTAL_USD, CAP_HOUR_USD = 60.0, 6.0  # D3
 RECORDINGS = Path(os.environ.get("GREFIER_RECORDINGS",
                                  str(Path.home() / "hackstage-date" / "redactor")))
 
@@ -186,11 +184,7 @@ def parse_response(resp) -> tuple[dict, dict]:
 
 
 def cost_usd(usage: dict, model: str = MODEL) -> float:
-    p = PRICES[model]
-    return round((usage.get("input_tokens", 0) * p["input"]
-                  + usage.get("output_tokens", 0) * p["output"]
-                  + usage.get("cache_read_input_tokens", 0) * p["cache_read"]
-                  + usage.get("cache_creation_input_tokens", 0) * p["cache_write"]) / 1e6, 6)
+    return claude.cost_usd(usage, model)
 
 
 @dataclass
@@ -287,16 +281,14 @@ def save_recording(preset_name: str, n: int, request: dict, answer: dict, made_b
 # ---------------------------------------------------------------- the live call
 
 
-NO_CALLS_ENV = "GREFIER_NO_CALLS"
-
-
 def offline_env(env: dict | None = None) -> dict:
     """The environment of a run that must never call the API (review A6, no. 1):
     the tests, ./smoke and the measuring tools. Recorded answers, no key, no D8,
     and a switch that `live_allowed` obeys before anything else; every process
     started from this environment inherits it."""
     out = dict(os.environ if env is None else env)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFIER_D8"):
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFIER_D8", "GREFIER_VISION_ALLOWED",
+              claude.OPT_IN_ENV):
         out.pop(k, None)
     out[NO_CALLS_ENV] = "1"
     out["GREFIER_EDITOR"] = "recorded"
@@ -313,26 +305,23 @@ def force_offline() -> None:
 
 
 def live_allowed() -> tuple[bool, str]:
+    """AW: the one set of switches (engine/core/claude.py), for the Redactor."""
     if os.environ.get(NO_CALLS_ENV):
         return False, "rularea aceasta (teste, testul scurt, măsurare) merge doar pe răspunsuri înregistrate"
-    if os.environ.get("GREFIER_D8", "").lower() != "da":
-        return False, "decizia D8 nu e „da”: niciun apel plătit"
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        return False, "lipsește ANTHROPIC_API_KEY în mediu"
-    return True, ""
+    return claude.allowed("editor")
 
 
 def call_live(request: dict) -> tuple[dict, dict, float]:
-    """One real call (only when `live_allowed`). Returns answer, usage, latency."""
+    """One real call (only when `live_allowed`), through the one client and its
+    ledger. Returns answer, usage, latency."""
     ok, why = live_allowed()
     if not ok:
         raise EditorError(why)
-    import anthropic  # noqa: PLC0415  only in live mode; not installed while D8 is "no"
-    client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
-    t0 = time.monotonic()
-    resp = client.with_options(timeout=TIMEOUT_S, max_retries=0).beta.messages.create(**request)
-    answer, usage = parse_response(resp)
-    return answer, usage, time.monotonic() - t0
+    try:
+        r = claude.request("editor", request, TIMEOUT_S)
+    except claude.ClaudeError as exc:
+        raise EditorError(str(exc)) from None
+    return r.answer, r.usage, r.latency_s
 
 
 class Pending:

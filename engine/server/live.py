@@ -307,6 +307,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         raise SystemExit(3) from exc
     view = LiveView()
     store.sweep_temp(view.root)
+    store.recover_text(view.ev.conn)  # AF: no text layer stays "rendering" after a restart
     _start_render_supervisor(view.root)
     parts = {
         "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
@@ -398,6 +399,124 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     @app.post("/api/clips/{clip_id}/reject")
     async def reject(clip_id: str):
         return await _decide(clip_id, c.ClipStatus.rejected)
+
+    # ------------------------------------------------------------ A10: style, texts, profile
+
+    def _spawn(args: list[str]) -> int:
+        env = {**os.environ, "GREFIER_DATA": str(view.root)}
+        log = open(view.root / "render.log", "ab")
+        proc = subprocess.Popen([sys.executable, "-m", "engine.render", *args], cwd=ROOT, env=env,
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        log.close()
+        return proc.pid
+
+    def _text_target(clip_id: str):
+        clip = store.get_clip(view.ev.conn, clip_id)
+        if clip is None:
+            return None, error_response(404, "not_found", "Clipul nu există.", clip_id=clip_id)
+        if not clip.files.clean:
+            return None, error_response(409, "no_clean_copy", "Clipul la comandă nu are copia fără "
+                                        "text; stilul și textele nu se pot schimba.", clip_id=clip_id)
+        if clip.text_state == "rendering":
+            return None, error_response(409, "text_busy", "Stratul de text al clipului se randează "
+                                        "deja; încercați după ce se termină.", clip_id=clip_id)
+        return clip, None
+
+    @app.post("/api/clips/{clip_id}/style")
+    async def set_style(clip_id: str, body: dict = Body(default={})):
+        """{style_id: "label" | "ugc"}: only the text layer is redone (<= 8 s), from
+        clean.mp4; no new edit, no judgement, no request. 202 {clip_id, text_rev};
+        success = `clip.updated` with that `text_rev` and `text_state` "idle"."""
+        from engine.render.text import styles
+        sid = body.get("style_id")
+        if sid not in styles():
+            return error_response(422, "invalid_request", f"Stilul trebuie să fie unul din: "
+                                  f"{', '.join(sorted(styles()))}.")
+        clip, err = _text_target(clip_id)
+        if err is not None:
+            return err
+        rev = clip.text_rev + 1
+        store.mark_text(view.ev.conn, clip_id, "rendering", rev=clip.text_rev)
+        try:
+            _spawn(["text", "--id", clip_id, "--style", sid, "--rev", str(rev)])
+        except OSError as exc:  # AF: the text layer could not start: say so, never "rendering"
+            store.mark_text(view.ev.conn, clip_id, "failed", f"Stratul de text nu a pornit: {exc}"[:300])
+            return error_response(500, "internal", "Stratul de text nu a pornit.", clip_id=clip_id)
+        return JSONResponse(status_code=202, content={"clip_id": clip_id, "text_rev": rev,
+                                                      "style_id": sid, "text_state": "rendering"})
+
+    @app.post("/api/clips/{clip_id}/texts")
+    async def set_texts(clip_id: str, body: dict = Body(default={})):
+        """{top_text?, name_band?, post_text?, subtitles?: [{id?, start_s, end_s, text, words?}]};
+        no style_id. 202 {clip_id, text_rev}; as /style."""
+        clip, err = _text_target(clip_id)
+        if err is not None:
+            return err
+        texts = {k: body[k] for k in ("top_text", "name_band", "post_text") if k in body}
+        for k, v in texts.items():
+            if not isinstance(v, str) or len(v) > 200:
+                return error_response(422, "invalid_request", f"„{k}” trebuie să fie un text de cel "
+                                      "mult 200 de caractere.")
+        if "top_text" in texts and len(texts["top_text"].strip()) > 120:
+            return error_response(422, "invalid_request", "Textul de sus are cel mult 120 de caractere "
+                                  "(peste 60 se micșorează).")
+        subs = body.get("subtitles")
+        if subs is not None:
+            try:
+                cues = [c.SubtitleCue.model_validate(x) for x in subs]
+            except Exception:  # noqa: BLE001
+                return error_response(422, "invalid_request", "Subtitrările nu au forma cerută "
+                                      "({start_s, end_s, text}).")
+            last = 0.0
+            for i, q in enumerate(cues, 1):
+                if q.end_s - q.start_s < 0.5 - 1e-6 or q.end_s > clip.duration_s + 1e-6 or q.start_s < last - 1e-6:
+                    return error_response(422, "invalid_request", f"Replica {i}: cel puțin 0,5 s, în "
+                                          f"clip (0–{clip.duration_s:g} s), în ordine și fără suprapuneri."
+                                          .replace(".", ",", 1))
+                last = q.end_s
+            texts["subtitles"] = [q.model_dump(mode="json") for q in cues]
+        if not texts:
+            return error_response(422, "invalid_request", "Nu e niciun text de aplicat.")
+        rev = clip.text_rev + 1
+        store.mark_text(view.ev.conn, clip_id, "rendering", rev=clip.text_rev)
+        try:
+            _spawn(["text", "--id", clip_id, "--texts", json.dumps(texts, ensure_ascii=False),
+                    "--rev", str(rev)])
+        except OSError as exc:  # AF: the text layer could not start: say so, never "rendering"
+            store.mark_text(view.ev.conn, clip_id, "failed", f"Stratul de text nu a pornit: {exc}"[:300])
+            return error_response(500, "internal", "Stratul de text nu a pornit.", clip_id=clip_id)
+        return JSONResponse(status_code=202, content={"clip_id": clip_id, "text_rev": rev,
+                                                      "text_state": "rendering"})
+
+    @app.post("/api/clips/{clip_id}/profile")
+    async def set_profile(clip_id: str, body: dict = Body(default={})):
+        """{profile_id}: the clip's moment edited again with the other profile's rules,
+        rendered into a new clip (<= 35 s). 202 {clip_id: new id, from_clip_id}; the
+        new clip comes as `clip.created`."""
+        from engine.core.fixtures import load_profiles
+        pid = body.get("profile_id")
+        if pid not in {p.id for p in load_profiles()}:
+            return error_response(422, "invalid_request", "Profilul trebuie să fie „label” sau „ugc”.")
+        clip = store.get_clip(view.ev.conn, clip_id)
+        if clip is None:
+            return error_response(404, "not_found", "Clipul nu există.", clip_id=clip_id)
+        if not clip.moment_id:
+            return error_response(409, "no_moment", "Un clip la comandă nu are o fază de remontat.",
+                                  clip_id=clip_id)
+        job = view.render_job()
+        if job:
+            return error_response(409, "render_busy", f"Se randează deja {job['clip_id']}.",
+                                  clip_id=job["clip_id"])
+        new_id = store.next_clip_id(view.ev.conn)
+        held = store.claim_render(view.ev.conn, new_id, os.getpid())
+        if held is not None:
+            return error_response(409, "render_busy", f"Se randează deja {held['clip_id']}.",
+                                  clip_id=held["clip_id"])
+        wpid = _spawn(["profile", "--id", clip_id, "--profile", pid, "--new-id", new_id])
+        db.set_meta(view.ev.conn, "render_job", {"clip_id": new_id, "pid": wpid,
+                                                 "started": store.process_stamp(wpid)})
+        return JSONResponse(status_code=202, content={"clip_id": new_id, "from_clip_id": clip_id,
+                                                      "profile_id": pid, "status": "rendering"})
 
     @app.post("/api/markers")
     async def add_marker(body: dict = Body(default={})):
@@ -496,6 +615,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "moment_ids": {m.id for m in st.moments},
                     "edits": view.edits_seq(),
                     "cost": st.cost.model_dump_json(),
+                    "judged": len(db.get_meta(view.ev.conn, "judgements") or []),
                 }
             return st, cur
 
@@ -539,6 +659,10 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                 if cost.model_dump_json() != cur["cost"]:
                     cur["cost"] = cost.model_dump_json()
                     out.append(("cost.updated", cost.model_dump(mode="json")))
+                judged = db.get_meta(view.ev.conn, "judgements") or []
+                for item in judged[cur.get("judged", 0):]:  # AW, contract 0.13.0
+                    out.append(("clip.judged", item))
+                cur["judged"] = len(judged)
                 versions = store.clip_versions(view.ev.conn)
                 if versions != cur["clips"]:
                     for clip in view.clips():

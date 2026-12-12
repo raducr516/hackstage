@@ -6,6 +6,11 @@
   watch                                     the render process (A8): every edit
                                             without a clip, one at a time, to the queue
   edit EDIT_ID                              one edit rendered by hand
+  text --id CLIP [--style ugc] [--texts JSON] [--rev N]
+                                            A10: a new text layer on an existing clip
+  profile --id CLIP --profile ugc [--new-id clip-0009]
+                                            A10: the clip's moment edited again with
+                                            another profile, rendered into a new clip
 The data directory is GREFIER_DATA (default data/evening). The server starts
 `clip` as a separate process; SIGTERM stops it and leaves nothing behind.
 """
@@ -56,6 +61,62 @@ def render_one_edit(ev: Evening, edit_id: str) -> int:
     return 0
 
 
+def run_text(ev: Evening, args) -> int:
+    """A10: style or text change; on failure the clip says so (`text_state` failed)."""
+    import json
+
+    from engine.queue import store
+    from engine.render import text as text_layer
+    body = json.loads(args.texts) if args.texts else {}
+    subs = body.pop("subtitles", None)
+    import signal
+
+    def _stop(*_):  # AF: a SIGTERM becomes an exception, so the clip ends "failed"
+        raise SystemExit(143)
+    try:
+        signal.signal(signal.SIGTERM, _stop)
+    except ValueError:  # not the main thread (tests)
+        pass
+    try:
+        clip = text_layer.apply(ev.conn, ev.root, args.id, style_id=args.style, texts=body or None,
+                                subtitles=subs, rev=args.rev)
+    except BaseException as exc:  # noqa: BLE001  the previous final.mp4 stays
+        # AF (review A10 no. 2): an interruption also ends "failed", never "rendering"
+        why = str(exc) if isinstance(exc, (text_layer.TextError, ClipError)) else \
+            f"{type(exc).__name__}: {exc}"
+        if not isinstance(exc, Exception):
+            why = "Stratul de text a fost întrerupt; încearcă din nou."
+        store.mark_text(ev.conn, args.id, "failed", why[:300])
+        if not isinstance(exc, Exception):
+            raise
+        ev.journal(f"Stratul de text al clipului {args.id} nu a ieșit: {why}"[:400])
+        print(why, file=sys.stderr)
+        return 2
+    what = f"stilul {clip.style_id}" if args.style else "textele"
+    ev.journal(f"Clipul {clip.id}: {what} aplicat în {clip.timings_s.get('restyle', 0):g} s".replace(".", ",")
+               + " (doar stratul de text; montajul și copia fără text neatinse).")
+    print(clip.model_dump_json())
+    return 0
+
+
+def run_profile(ev: Evening, args) -> int:
+    from engine.queue import store
+    from engine.render import text as text_layer
+    new_id = args.new_id or store.next_clip_id(ev.conn)
+    try:
+        clip = text_layer.reprofile(ev, args.id, args.profile, new_id)
+    except Exception as exc:  # noqa: BLE001
+        ev.journal(f"Clipul {args.id} nu a putut fi refăcut pe profilul {args.profile}: {exc}"[:400])
+        print(str(exc), file=sys.stderr)
+        return 2
+    finally:
+        store.release_render(ev.conn, new_id)
+    ev.journal(f"Clipul {args.id} refăcut pe profilul {args.profile}: {clip.id}, {clip.duration_s:g} s, "
+               f"în {clip.timings_s.get('reprofile', 0):g} s".replace(".", ",") + ".")
+    print(clip.model_dump_json())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m engine.render")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -71,6 +132,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("watch")
     ed = sub.add_parser("edit")
     ed.add_argument("edit_id")
+    tx = sub.add_parser("text")
+    tx.add_argument("--id", required=True)
+    tx.add_argument("--style")
+    tx.add_argument("--texts", help="JSON {top_text?, name_band?, post_text?, subtitles?}")
+    tx.add_argument("--rev", type=int)
+    pr = sub.add_parser("profile")
+    pr.add_argument("--id", required=True)
+    pr.add_argument("--profile", required=True)
+    pr.add_argument("--new-id")
     args = ap.parse_args(argv)
     try:
         ffmpeg = check_render_tools()
@@ -88,6 +158,10 @@ def main(argv: list[str] | None = None) -> int:
     ev = Evening()
     if args.cmd == "edit":
         return render_one_edit(ev, args.edit_id)
+    if args.cmd == "text":
+        return run_text(ev, args)
+    if args.cmd == "profile":
+        return run_profile(ev, args)
     try:
         src = pick_source(ev, args.source)
         if args.offset is not None:  # one offset from the check to the cut

@@ -20,7 +20,7 @@ import numpy as np
 
 from engine.capture.evening import Evening, now_iso
 from engine.core import contract as c
-from engine.core import db
+from engine.core import claude, db
 from engine.core.fixtures import load_profiles
 from engine.journal import store as journal_store
 from engine.moments import detect, editor, score
@@ -589,21 +589,29 @@ def store_clips(ev: Evening) -> list[tuple[float, float]]:
     return out
 
 
+def _has_vision(conn) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vision'").fetchone() is not None
+
+
 def spent(conn) -> tuple[float, float]:
-    total = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls").fetchone()[0]
-    hour = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls WHERE created_epoch > ?",
-                        (time.time() - 3600,)).fetchone()[0]
-    return float(total), float(hour)
+    """The project's spend on the API (D3), from the one ledger (engine/core/claude.py,
+    block AW): the Redactor, Claude looking at the cameras and the last word, every
+    evening of this work copy. `conn` is kept for the callers; the cap is not per evening."""
+    total, hour, _, _ = claude.spent()
+    return total, hour
 
 
 def cost_state(conn, mode: str | None = None) -> c.Cost:
-    total, hour = spent(conn)
     if mode is None:
         row = conn.execute("SELECT mode FROM editor_calls ORDER BY n DESC LIMIT 1").fetchone()
         mode = row[0] if row else resolve_mode()[0]
-    calls = conn.execute("SELECT COUNT(*) FROM editor_calls WHERE made_by='editor'").fetchone()[0]
+    total, hour, n_all, _ = claude.spent()
+    evening = db.get_meta(conn, "started_at")
+    ev_total, _, ev_n, per = claude.spent(evening) if evening else (0.0, 0.0, 0, {})
     return c.Cost(mode=mode, spent_usd=round(total, 4), spent_last_hour_usd=round(hour, 4),
-                  cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=calls)
+                  cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=ev_n,
+                  requests_total=n_all, evening_spent_usd=round(ev_total, 4),
+                  evening_by_use={k: round(v, 4) for k, v in per.items()})
 
 
 def enabled() -> bool:

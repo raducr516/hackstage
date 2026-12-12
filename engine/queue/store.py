@@ -151,3 +151,35 @@ def release_render(conn: sqlite3.Connection, clip_id: str) -> None:
         job = db.get_meta(conn, "render_job")
         if job and job.get("clip_id") == clip_id:
             db.set_meta(conn, "render_job", None)
+
+
+def update_clip(conn: sqlite3.Connection, clip: c.Clip) -> None:
+    """A10: a clip whose text layer changed (style, texts, state); clip.updated follows."""
+    conn.execute("UPDATE clips SET data=?, updated_seq=? WHERE id=?",
+                 (clip.model_dump_json(), _next_seq(conn), clip.id))
+
+
+def mark_text(conn: sqlite3.Connection, clip_id: str, state: str, error: str | None = None,
+              rev: int | None = None) -> c.Clip | None:
+    """A10: the text layer's state (`rendering`, `failed`, `idle`) and revision."""
+    clip = get_clip(conn, clip_id)
+    if clip is None:
+        return None
+    upd = {"text_state": state, "text_error": error}
+    if rev is not None:
+        upd["text_rev"] = rev
+    clip = clip.model_copy(update=upd)
+    update_clip(conn, clip)
+    return clip
+
+
+def recover_text(conn: sqlite3.Connection) -> list[str]:
+    """AF (review A10 no. 2): on server start, a text layer left "rendering" (its
+    process killed or the machine stopped) ends "failed", so the clip can be
+    restyled again; the previous final.mp4 stays."""
+    out = []
+    for clip in list_clips(conn):
+        if clip.text_state == "rendering":
+            mark_text(conn, clip.id, "failed", "Stratul de text a fost întrerupt; încearcă din nou.")
+            out.append(clip.id)
+    return out

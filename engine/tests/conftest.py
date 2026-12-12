@@ -52,3 +52,8 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if "real_call" in item.keywords:
                 item.add_marker(skip)
+
+
+# AW: the one spend ledger of every test run is its own file, never data/ledger.db
+os.environ.setdefault("GREFIER_LEDGER", os.path.join(
+    os.environ.get("TMPDIR", "/tmp"), f"grefier-test-ledger-{os.getpid()}.db"))

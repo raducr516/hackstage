@@ -85,13 +85,14 @@ def test_the_render_queue_puts_ready_before_review(tmp_path):
     assert order == ["edit-0002", "edit-0004", "edit-0001", "edit-0003"]
 
 
-def test_the_command_is_one_run_with_two_files_and_faded_sound():
+def test_the_command_is_one_run_with_the_clean_file_and_faded_sound():
     span = lambda: re_.Span([Path("/x/000001.ts")], 10.0, 12.0)  # noqa: E731
     cuts = [re_.CutPlan(None, span(), 60, 0, (404, 720, 438, 0)),
             re_.CutPlan(None, span(), 60, 60, None)]
     cmd = re_.build_edit_command("ffmpeg", cuts, span(), 120)
     fc = cmd[cmd.index("-filter_complex") + 1]
-    assert cmd.count("-i") == 3 and cmd[-1] == "final.mp4" and "clean.mp4" in cmd
+    # A10: the run writes clean.mp4 only; final.mp4 is the text layer burnt over it
+    assert cmd.count("-i") == 3 and cmd[-1] == "clean.mp4" and "final.mp4" not in cmd
     assert "concat=n=2:v=1:a=0" in fc and "trim=end_frame=60" in fc
     assert "afade=t=in:st=0:d=0.08" in fc and "afade=t=out:st=3.920000:d=0.08" in fc
-    assert fc.count("subtitles=") == 1  # the clean file has no text
+    assert fc.count("subtitles=") == 0  # the clean file has no text

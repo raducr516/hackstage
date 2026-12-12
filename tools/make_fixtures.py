@@ -36,7 +36,13 @@ def dump(model_or_list, name: str, folder: Path = FIX) -> None:
     )
 
 
+def styles() -> dict:
+    """A10: the style of each profile, from config/styles.json."""
+    return json.loads((ROOT / "config" / "styles.json").read_text(encoding="utf-8"))
+
+
 def profiles() -> list[c.Profile]:
+    st = styles()
     return [
         c.Profile(
             id="label", name="Label",
@@ -44,6 +50,7 @@ def profiles() -> list[c.Profile]:
                 weights=c.ScoreWeights(), min_len_s=15, max_len_s=35,
                 target_len_s=25, borrowed_shots=False,
             ),
+            style=st["label"],
         ),
         c.Profile(
             id="ugc", name="UGC",
@@ -51,6 +58,7 @@ def profiles() -> list[c.Profile]:
                 weights=c.ScoreWeights(hook=30, strength=25, clarity=15, reaction=20, quality=10),
                 min_len_s=10, max_len_s=25, target_len_s=15, borrowed_shots=True,
             ),
+            style=st["ugc"],
         ),
     ]
 
@@ -216,36 +224,85 @@ def edits() -> list[c.Edit]:
                  c.CropKey(t=round(t + 0.6, 4), cx=0.63, cy=0.38, w=w),
                  c.CropKey(t=end, cx=0.66, cy=0.39, w=w)] if virtual else
                 [c.CropKey(t=round(t, 4), cx=0.5, cy=0.5, w=w), c.CropKey(t=end, cx=0.54, cy=0.5, w=w)])
+        k = len(cuts)
+        extra = {"shot": k + 1}  # 0.12.0 (A9T): every cut here is its own shot
+        if k == 2:  # 0.12.0: a short dissolve into this shot (a slow passage)
+            extra.update(transition="dissolve", transition_frames=10)
+        if k == 5:  # 0.12.0: the wider framing over a blurred copy of the frame
+            crop = [c.CropKey(t=round(t, 4), cx=0.45, cy=0.5, w=0.56), c.CropKey(t=end, cx=0.45, cy=0.5, w=0.56)]
+            extra.update(widened=True, widened_reason=(
+                "chipul nu încape întreg în fereastra verticală; nimic nu poate înlocui cadrul aici, "
+                "deci se arată mai larg (×1,77 din lățimea ferestrei, peste aceeași imagine estompată)"))
+            why += "; arătat mai larg, peste aceeași imagine estompată"
         cuts.append(c.Cut(
             source_id=src, start_t=round(t, 4), end_t=end, angle=ang, beats=beats,
             borrowed=False, visibility=0.9 if ang == "closeup" else (1.0 if virtual else 0.7),
             reason=why, offset_s=OFFSETS.get(src, 0.0), crop=crop,
-            virtual=virtual, zoom=1.312 if virtual else 1.0,
+            virtual=virtual, zoom=1.312 if virtual else 1.0, **extra,
         ))
         t = end
     return [c.Edit(id="edit-0001", moment_id="mom-0001", profile_id="label", tempo_bpm=128.0,
                    clip_start_t=start, clip_end_t=t, audio_source_id="src-wide", cuts=cuts)]
 
 
+def judge_after_redo() -> c.ClipJudge:
+    """AW: a clip judged twice; the second plan was still objected to, so it is "de văzut"."""
+    first = ["Cadrul 2 (src-close, 4,0–8,0 s): omul din cadru are capul tăiat de marginea imaginii."]
+    return c.ClipJudge(
+        verdict="redo", reason="De refăcut: 1 probleme.", attempt=2, first_verdict="redo",
+        reasons=["Cadrul 3 (src-wide, 8,0–12,5 s): în cadru se văd doar haine, corp sau păr, "
+                 "fără față."], replace_cuts=[2], first_reasons=first,
+        replaced=[c.ReplacedCut(index=1, source_id="src-close", start_t=104.0, end_t=108.0,
+                                reason=first[0])],
+        model="claude-opus-5-5", elapsed_s=11.3, cost_usd=0.041, checked_at=at(131))
+
+
+def judgements() -> list[c.ClipJudged]:
+    """AW: the `clip.judged` events of the two clips above (the redo's first one has no clip yet)."""
+    j2 = judge_after_redo()
+    first = c.ClipJudge(verdict="redo", reason="De refăcut: 1 probleme.", reasons=j2.first_reasons,
+                        replace_cuts=[1], model="claude-opus-5-5", elapsed_s=5.6, cost_usd=0.02,
+                        checked_at=at(126))
+    unchecked = c.ClipJudge(verdict="unchecked", reason="Clipul nu a fost controlat: rularea aceasta "
+                            "(teste, testul scurt, măsurare) nu cheamă API-ul.", checked_at=at(170))
+    return [c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id="clip-0001",
+                         judge=clips(18.0)[0].judge),
+            c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id=None, judge=first),
+            c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001-r", clip_id="clip-0002", judge=j2),
+            c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id="clip-0003",
+                         judge=unchecked)]
+
+
 def clips(duration: float) -> list[c.Clip]:
-    texts = c.ClipTexts(top_text="Când a picat drop-ul",
-                        post_text="Drop-ul serii. Montat automat cu AI.", name_band="")
+    texts = c.ClipTexts(top_text="Solistul cu șapcă aprinde sala la refren",
+                        post_text="Drop-ul serii. Montat automat cu AI.",
+                        name_band="Before You Accuse Me · cinestudy, sesiune live",
+                        top_origin="claude", top_local="Drop-ul piesei")
+    lay = c.TextLayout(top_slot="top", top_size_px=64, top_lines=2)
     base = dict(moment_id="mom-0001", edit_id="edit-0001", profile_id="label",
                 rights="own", texts=texts, duration_s=round(duration, 3))
     return [
-        c.Clip(id="clip-0001", style_id="label-default", status="ready",
+        c.Clip(id="clip-0001", style_id="label", status="ready", text_rev=1, text_layout=lay,
+               subtitles=[c.SubtitleCue(id="cue-1", start_s=1.0, end_s=2.4, text="Mulțumim, București!",
+                                        words=[c.SubtitleWord(start_s=1.0, end_s=1.8, text="Mulțumim,"),
+                                               c.SubtitleWord(start_s=1.8, end_s=2.4, text="București!")])],
                files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
                                  final="/media/clips/clip-0001/final.mp4",
                                  poster="/media/clips/clip-0001/poster.jpg"),
-               timings_s={"cut": 12.1, "reframe": 5.0, "text": 4.3, "total": 21.4, "latency": 47.8},
+               timings_s={"cut": 12.1, "reframe": 5.0, "text": 4.3, "judge": 5.4, "total": 26.8,
+                          "latency": 53.2},
+               judge=c.ClipJudge(verdict="good", reason="Bun.", model="claude-opus-5-5",
+                                 elapsed_s=5.4, cost_usd=0.019, checked_at=at(118)),
                created_at=at(118), **base),
-        c.Clip(id="clip-0002", style_id="label-noapte", status="review",
+        c.Clip(id="clip-0002", style_id="ugc", status="review", text_rev=2,
+               text_layout=c.TextLayout(top_slot="per_cut", top_size_px=60, top_lines=2,
+                                        per_cut=["top", "low", "top"], covers=[1]),
                files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
                                  final="/media/clips/clip-0002/final.mp4",
                                  poster="/media/clips/clip-0002/poster.jpg"),
-               timings_s={"text": 5.2, "total": 5.2},
-               created_at=at(131), **base),
-        c.Clip(id="clip-0003", style_id="label-default", status="rendering",
+               timings_s={"text": 5.2, "judge": 11.3, "redo": 3.1, "total": 22.4, "latency": 71.6},
+               judge=judge_after_redo(), created_at=at(131), **base),
+        c.Clip(id="clip-0003", style_id="label", status="rendering",
                files=c.ClipFiles(), timings_s={}, created_at=at(170), **base),
     ]
 
@@ -293,8 +350,9 @@ def chat() -> c.Chat:
 
 
 def cost() -> c.Cost:
-    return c.Cost(mode="local", spent_usd=0, spent_last_hour_usd=0,
-                  cap_total_usd=60, cap_hour_usd=6, calls=0)
+    return c.Cost(mode="local", spent_usd=1.6123, spent_last_hour_usd=0.4021,
+                  cap_total_usd=90, cap_hour_usd=90, calls=5, requests_total=41,
+                  evening_spent_usd=0.1312, evening_by_use={"vision": 0.0652, "judge": 0.066})
 
 
 def processes() -> list[c.ProcessStatus]:
@@ -426,6 +484,7 @@ def main() -> None:
     ups = uploads()
     dump(ups, "uploads")
     dump(upload_events(ups), "upload_events")
+    dump(judgements(), "judgements")  # AW: payloads of `clip.judged` (not replayed on /ws)
     for obj, name in [(src, "sources"), (segments(), "segments"), (sh, "shots"),
                       (jl, "journal"), (mo, "moments"), (ed, "edits"), (cl, "clips"),
                       (bt, "beats"), (sg, "signals"), (ch, "chat"), (co, "cost"),

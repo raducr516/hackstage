@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.12.0"
+CONTRACT_VERSION = "0.14.0"
 
 
 class Model(BaseModel):
@@ -317,7 +317,7 @@ class Profile(Model):
     id: str
     name: str
     rules: ProfileRules
-    style: dict[str, Any] | None = None  # filled in by block A10
+    style: dict[str, Any] | None = None  # A10: see `engine/render/text.py` (STYLE_KEYS) and CONTRACT.md
 
 
 class CropKey(Model):
@@ -350,6 +350,22 @@ class Cut(Interval):
     # straight lines between keys; `w` is constant within a cut.
     virtual: bool = False
     zoom: float = Field(default=1.0, ge=1.0, le=4.0)
+    # 0.12.0 (A9T, calmer cuts): `shot` numbers the shots of the clip (from 1); the
+    # pieces of one held shot share it, and between them nothing is cut: the virtual
+    # camera moves instead (`move`: a slow push-in or pull-out of at least two
+    # seconds, `crop[].w` changes along it). `transition` is how the shot starts:
+    # a straight cut, or a short dissolve of `transition_frames` output frames on a
+    # slow passage.
+    shot: int | None = None
+    move: Literal["push_in", "pull_out"] | None = None
+    transition: Literal["cut", "dissolve"] = "cut"
+    transition_frames: int = Field(default=0, ge=0, le=30)
+    # 0.12.0 (A9T, the wider framing): the face cannot be held whole in the 9:16
+    # window and nothing can replace the shot: a wider window of the same frame (crop
+    # `w` up to 1, the full width, full height) is shown over a blurred and darkened
+    # copy of that frame filling the 9:16 picture; `widened_reason` says why
+    widened: bool = False
+    widened_reason: str = ""
 
 
 EDIT_EPS = 0.001  # s: cut boundaries are shared exactly (rounded to the millisecond)
@@ -400,6 +416,81 @@ class ClipTexts(Model):
     top_text: str = ""
     post_text: str = ""
     name_band: str = ""
+    # 0.14.0 (A10): who wrote the top text: "claude" (the Redactor, through the API),
+    # "local" (what the application knows: the moment's text, the song, the event)
+    # or "person" (corrected in Subtitrări); `top_local` is the local text, kept
+    top_origin: str = ""
+    top_local: str = ""
+
+
+class SubtitleWord(Model):
+    """A10: one word of a subtitle cue, seconds from the clip's start."""
+    start_s: float = Field(ge=0)
+    end_s: float = Field(ge=0)
+    text: str
+
+
+class SubtitleCue(Model):
+    """A10 (0.14.0): a subtitle line on a spoken stretch, seconds from the clip's start;
+    `end_s - start_s >= 0.5`, sorted, no overlaps (the end is excluded)."""
+    id: str = ""
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+    text: str
+    words: list[SubtitleWord] = []
+
+
+class TextLayout(Model):
+    """A10 (0.14.0): where the text layer put the top text, and why."""
+    top_slot: str  # "top" (under the reserved top band), "low" (above the name band), "per_cut"
+    top_size_px: int
+    top_lines: int
+    per_cut: list[str] = []         # the slot of every cut when it changes between cuts
+    faces_known: bool = True        # False: head positions estimated (no detections)
+    covered_faces: list[int] = []   # cuts where no place avoided every head (should be empty)
+    covers: list[int] = []          # cuts where a region to avoid (logo, band) is covered
+
+
+class JudgeVerdict(str, Enum):
+    """AW: the last word on an automatic clip (engine/judge)."""
+    good = "good"  # „bun”
+    redo = "redo"  # „de refăcut”
+    unchecked = "unchecked"  # „necontrolat”
+
+
+class ReplacedCut(Model):
+    """AW: a cut of the first plan that the redo could not use as it was."""
+    index: int = Field(ge=0)  # in the first edit's cuts (from 0)
+    source_id: str | None = None
+    start_t: float
+    end_t: float
+    reason: str  # Romanian, the judge's reasons for this cut
+
+
+class ClipJudge(Model):
+    """AW (0.13.0): the last word, on a clip of the automatic road (null on a clip
+    made on demand, and on clips from before 0.13.0)."""
+    verdict: JudgeVerdict
+    reason: str  # one Romanian sentence for the badge
+    reasons: list[str] = []  # „Cadrul 2 (cam3, 2,2–6,0 s): …”, ready to show
+    replace_cuts: list[int] = []  # cuts of THIS clip's edit the judge objected to (from 0)
+    replaced: list[ReplacedCut] = []  # attempt 2: the first plan's cuts that were replaced
+    attempt: int = Field(default=1, ge=1, le=2)  # 2: judged after one redo
+    first_verdict: JudgeVerdict | None = None  # attempt 2: what the first judgement said
+    first_reasons: list[str] = []  # attempt 2: the first judgement's reasons
+    model: str | None = None
+    elapsed_s: float = Field(default=0.0, ge=0)  # the judge's own time (both attempts summed)
+    cost_usd: float = Field(default=0.0, ge=0)
+    checked_at: str  # wall clock, ISO 8601
+
+
+class ClipJudged(Model):
+    """AW (0.13.0): payload of `clip.judged`, sent at every judgement, also the
+    first one of a clip that is redone (then `clip_id` is null: no clip yet)."""
+    moment_id: str
+    edit_id: str
+    clip_id: str | None = None
+    judge: ClipJudge
 
 
 class Clip(Model):
@@ -418,8 +509,22 @@ class Clip(Model):
     duration_s: float = Field(gt=0)
     width: int = 1080
     height: int = 1920
+    # 0.14.0 (A10, review 19:00): the clip keeps its sources' frame rate (the source with
+    # the most screen time), e.g. 23.976024 for 24000/1001; 30 on clips from before
+    fps: float = 30.0
     timings_s: dict[str, float] = {}  # e.g. cut, reframe, text, total, latency
     created_at: str
+    # AW (0.13.0): the last word; timings_s gains `judge` (seconds, both attempts) and
+    # `redo` (seconds of the second plan and render) when there was one
+    judge: ClipJudge | None = None
+    # A10 (0.14.0): the text layer. `text_rev` grows by one at every new text layer
+    # (style or text change); `text_state` is "idle", "rendering" or "failed"
+    # (`text_error` then says why, in Romanian; the previous final.mp4 stays)
+    subtitles: list[SubtitleCue] = []
+    text_rev: int = 0
+    text_state: str = "idle"
+    text_error: str | None = None
+    text_layout: TextLayout | None = None
 
 
 # ---------------------------------------------------------------- data for the interface
@@ -476,6 +581,12 @@ class Cost(Model):
     cap_total_usd: float = Field(ge=0)
     cap_hour_usd: float = Field(ge=0)
     calls: int = Field(ge=0)
+    # AW (0.13.0): the one ledger. `spent_usd` and `spent_last_hour_usd` are the whole
+    # project's spend (every evening of this copy; the cap applies to it); `calls` and
+    # the two fields below are this evening's paid requests only
+    requests_total: int = Field(default=0, ge=0)
+    evening_spent_usd: float = Field(default=0.0, ge=0)
+    evening_by_use: dict[str, float] = Field(default_factory=dict)  # editor | vision | judge
 
 
 class ProcessStatus(Model):
@@ -629,6 +740,7 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "upload.aligned": Upload,
     "upload.same_picture": Upload,
     "upload.refused": Upload,
+    "clip.judged": ClipJudged,  # 0.13.0 (AW)
     "error": None,  # data is ErrorBody
 }
 
@@ -639,6 +751,7 @@ EventType = Literal[
     "chat.reply", "cost.updated", "process.updated", "figures.updated", "error",
     "upload.created", "upload.progress", "upload.updated", "upload.aligned",
     "upload.same_picture", "upload.refused",
+    "clip.judged",  # 0.13.0 (AW)
 ]
 
 

@@ -133,7 +133,8 @@ def measure_clip(clip: dict, edit, sources: dict, folder: Path) -> tuple[list[st
     from engine.render.edit import crop_box, frame_bounds
     from engine.render.verify import sound_gaps
     lines, bad = [], []
-    ks = frame_bounds(edit)
+    FPS = float(clip.get("fps") or 30)  # A10: the clip keeps its sources' rate
+    ks = frame_bounds(edit, FPS)
     clean = folder / "clean.mp4"
     final = folder / "final.mp4"
     frames = gray_frames(clean)
@@ -239,10 +240,18 @@ def main(argv=None) -> int:
     ap.add_argument("--speed", type=float, default=4)
     ap.add_argument("--data", default=str(DATA))
     ap.add_argument("--json")
+    ap.add_argument("--calls", "--vision", dest="vision", action="store_true",
+                    help="AW: paid requests for this run: Claude looks at the cameras (one per "
+                         "moment) and judges every automatic clip (one or two per clip); the "
+                         "Redactor stays on recorded answers. Typed on the command line only.")
     ap.add_argument("--again", action="store_true",
                     help="measure the clips of the last evening in --data again, without a new one")
     a = ap.parse_args(argv)
     data = Path(a.data)
+    if a.vision:  # typed for this run: vision and judge (engine/core/claude.py); D8 "da" for it
+        from engine.core import claude
+        os.environ[claude.OPT_IN_ENV] = "1"
+        os.environ["GREFIER_D8"] = "da"
     if a.preset:
         preset = json.loads(Path(a.preset).read_text(encoding="utf-8"))
         preset["name"] = "măsurare A8 " + preset.get("name", Path(a.preset).stem)
@@ -303,7 +312,8 @@ def main(argv=None) -> int:
             edits = get(port, "/api/edits")
             clips = [x for x in get(port, "/api/clips") if x.get("edit_id")]
             busy = procs["analysis"]["state"] == "running" or procs["brain"]["state"] == "running"
-            if not busy and len(clips) >= len(edits):
+            # AW: a redone edit replaces the first; one clip per moment
+            if not busy and len({x["moment_id"] for x in clips}) >= len({e["moment_id"] for e in edits}):
                 break
             time.sleep(0.5)
         sources = {s["id"]: s for s in get(port, "/api/sources")}
@@ -319,6 +329,8 @@ def main(argv=None) -> int:
         if not clips:
             bad.append("niciun clip automat în coadă")
         for e in edits.values():
+            if e.id + "-r" in edits or any(x["moment_id"] == e.moment_id for x in clips):
+                continue  # AW: replaced by its redo, or the moment has its clip
             if not [x for x in clips if x["edit_id"] == e.id]:
                 bad.append(f"{e.id} ({e.moment_id}) nu are clip")
         for clip in clips:

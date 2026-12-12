@@ -102,15 +102,17 @@ def test_clip_20s_exact_to_the_frame_and_fast(evening):
     clip = render_on_demand(evening.conn, evening.root, src, start_t, end_t)
     path = evening.root / "clips" / clip.id / "final.mp4"
     assert clip.status == "ready" and (evening.root / "clips" / clip.id / "poster.jpg").is_file()
-    assert verify.check_clip(path, 20.0, 1080, 1920, 30) == []
+    # A10 (review 19:00): the clip keeps the source's 24000/1001, no 24 -> 30 conversion
+    assert abs(clip.fps - SRC_FPS) < 1e-5
+    assert verify.check_clip(path, 20.0, 1080, 1920, SRC_FPS) == []
     # which source frame does every output frame show?
     t0 = first_video_pts(ramp_source())  # archive pts = source pts (-copyts)
     luma = center_luma(path)
-    assert len(luma) == 600
+    assert len(luma) == round(20.0 * SRC_FPS)
     s_src = start_t - src.offset_s
     errors = []
     for k, v in enumerate(luma):
-        want = s_src + k / 30
+        want = s_src + k / SRC_FPS
         n_near = round((want - t0) * SRC_FPS)
         cands = [n for n in range(n_near - 3, n_near + 4) if abs(16 + 4 * (n % 50) - v) <= 2]
         assert cands, f"frame {k}: luma {v} matches no source frame near {n_near}"
@@ -120,7 +122,7 @@ def test_clip_20s_exact_to_the_frame_and_fast(evening):
     print(f"\nA2: 20 s randat în {clip.timings_s['total']:.2f} s "
           f"(tăiere+encodare {clip.timings_s['cut']:.2f} s); eroare maximă cadru "
           f"{worst * 1000:.1f} ms")
-    assert worst <= 1 / 30 + 1e-6
+    assert worst <= 1 / SRC_FPS + 1e-6
     assert clip.timings_s["total"] <= 12.0
 
 
@@ -327,10 +329,15 @@ def test_an_edit_of_two_sources_is_exact_to_the_frame_and_fast(evening):
     assert (folder / "clean.mp4").is_file() and (folder / "poster.jpg").is_file()
     assert clip.timings_s["latency"] == 13.0
     final = folder / "final.mp4"
-    assert verify.check_clip(final, 20.0, 1080, 1920, 30, check_sound_gaps=True) == []
+    # A10 (review 19:00): the clip keeps its sources' 24000/1001
+    rate = re_.edit_rate(ed, srcs)
+    FPS = float(rate)
+    assert abs(clip.fps - SRC_FPS) < 1e-5 and abs(FPS - SRC_FPS) < 1e-9
+    ks = re_.frame_bounds(ed, rate)
+    assert verify.check_clip(final, ks[-1] / FPS, 1080, 1920, FPS, check_sound_gaps=True) == []
     yuv = center_yuv(final)
-    ks = re_.frame_bounds(ed)
-    assert len(yuv) == ks[-1] == 600  # the sum of the cuts, exactly
+    assert len(yuv) == ks[-1] == round(20.0 * SRC_FPS)  # the sum of the cuts, exactly
+    shown: list[tuple[int, int]] = []
     t0 = {s: first_video_pts(Path(srcs[s].uri)) for s in srcs}
     errors, switches = [], []
     for k, (y, u, v) in enumerate(yuv):
@@ -346,6 +353,7 @@ def test_an_edit_of_two_sources_is_exact_to_the_frame_and_fast(evening):
         assert cands, f"frame {k}: luma {y} matches no frame near {n_near}"
         n = min(cands, key=lambda n: abs(n - n_near))
         errors.append(abs(t0[x.source_id] + n / SRC_FPS - want))
+        shown.append((i, n))
         if k and i != int(np.searchsorted(ks, k - 1, side="right") - 1):
             switches.append(k)
     assert switches == ks[1:-1]
@@ -354,6 +362,10 @@ def test_an_edit_of_two_sources_is_exact_to_the_frame_and_fast(evening):
           f"{clip.timings_s['cut']:.2f} s); tăieturi la cel mult {worst_cut * 1000:.1f} ms de montaj; "
           f"eroare maximă cadru {max(errors) * 1000:.1f} ms")
     assert worst_cut <= 1 / FPS and max(errors) <= 1 / FPS + 1e-6
+    # no frame repeated by a rate conversion (at 30 fps every fifth was: 20 %)
+    repeated = sum(1 for a, b2 in zip(shown, shown[1:]) if a == b2)
+    print(f"A10: cadre repetate {repeated} din {len(shown)} ({100 * repeated / len(shown):.1f} %)")
+    assert repeated / len(shown) < 0.02
     assert clip.timings_s["total"] <= 20.0
 
 

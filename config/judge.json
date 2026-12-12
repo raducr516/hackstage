@@ -1,0 +1,48 @@
+{
+  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md. Modelul și efortul sunt într-un singur loc: engine/core/claude.py (MODEL, EFFORT). AJ: fața întreagă (ochii, nasul, gura, bărbia în imagine, fără margine laterală prin față), mâinile pe instrument bune până la hands_max_s, review_defects = defectele care trimit un clip la un om, answer_book = răspunsurile păstrate după conținutul imaginii.",
+  "backend": "claude",
+  "max_tokens": 16000,
+  "frame_width": 360,
+  "frame_height": 640,
+  "budget_s": 25.0,
+  "estimate_base_s": 8.0,
+  "estimate_frame_s": 0.5,
+  "extract_reserve_s": 1.5,
+  "max_frames": 16,
+  "edge_margin_s": 0.4,
+  "long_cut_s": 4.0,
+  "max_frames_per_cut": 2,
+  "weights": {
+    "slate": 1.0,
+    "face_cut": 1.0,
+    "body_only": 1.0,
+    "hands_long": 1.0,
+    "empty": 1.0,
+    "not_singing": 0.5,
+    "starts_before_music": 1.0,
+    "clipped": 1.0,
+    "silent": 1.0,
+    "head_cut": 1.0
+  },
+  "redo_min_weight": 1.0,
+  "review_defects": [
+    "slate",
+    "face_cut",
+    "body_only",
+    "empty",
+    "head_cut",
+    "clipped",
+    "silent"
+  ],
+  "hands_max_s": 4.5,
+  "answer_book": true,
+  "voice_min_singing": 0.1,
+  "sound": {
+    "window_s": 0.1,
+    "start_s": 1.0,
+    "start_below_db": 18.0,
+    "clipped_level": 0.999,
+    "clipped_fraction": 0.002,
+    "silent_dbfs": -50.0
+  }
+}

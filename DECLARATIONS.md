@@ -48,7 +48,9 @@ Nu antrenăm modele. Ponderile publicate se încarcă exclusiv din cache-ul loca
 | RT-DETRv2 R18, `PekingU/rtdetr_v2_r18vd` (revizia `5650961`) | detecția persoanelor (`engine/signals/people.py`, A9) | Apache-2.0 | metadatele Hugging Face (`license: apache-2.0`) |
 | YuNet, `face_detection_yunet_2023mar.onnx` | detecția fețelor și gurii (`engine/signals/people.py`, A9) | MIT (Shiqi Yu) | `opencv/opencv_zoo` (`models/face_detection_yunet/LICENSE`); fișier local în `~/.cache/grefier/models/` |
 
-Nu folosim niciun model local de limbaj sau imagine-text (renunțat la 16:38, `STATE-A.md`), nici Whisper, MediaPipe, madmom (doar necomercial), Ultralytics YOLO (AGPL-3.0) sau Demucs.
+Din blocul A10 (tag `am`, unit în `main` la punctul de control C6) se adaugă al șaselea model: Whisper large-v3-turbo (`mlx-community/whisper-large-v3-turbo`, MIT), pentru subtitrările pe porțiunile vorbite, încărcat tot doar din cache-ul local și doar când clipul are vorbire.
+
+Nu folosim niciun model local de limbaj sau imagine-text (renunțat la 16:38, `STATE-A.md`), nici MediaPipe, madmom (doar necomercial), Ultralytics YOLO (AGPL-3.0) sau Demucs.
 
 ## Programe folosite ca proces separat
 
@@ -98,6 +100,8 @@ Nicio licență GPL, AGPL sau „doar necomercial” printre pachetele Python in
 
 **Diferență de integrat de pe `origin/work-a` (`e9f5c6d`, tag `aw`)**: adaugă dependența directă `anthropic>=2.20.0` (versiunea `2.20.0` în `uv.lock`, încă neunită și neinstalată pe `work-b`). După unire, metadatele și dependențele tranzitive ale `anthropic` se verifică în `.venv` și se adaugă în tabelul de mai sus.
 
+**Adăugate de motor și unite în `main` la punctele de control C4–C6 (tag `am`, 12 decembrie, 19:41)**, după metadatele din `.venv`: `anthropic` 2.20.0 (Apache-2.0), acum instalat; `mlx-whisper` 0.4.3 (MIT) cu `mlx` 0.32.5 (MIT), `numba` 0.68.1 (BSD), `llvmlite` 0.50.0 (BSD-2-Clause și Apache-2.0 cu excepția LLVM) și `tiktoken` 0.14.0 (MIT), pentru subtitrări. Fonturile stratului de text de pe clip: Archivo (SemiBold, ExtraBold) și Archivo Black, SIL Open Font License 1.1, cu textele licenței în `assets/fonts/OFL.txt` și `assets/fonts/OFL-ArchivoBlack.txt`. Dependențele tranzitive ale acestor pachete nu sunt încă trecute în tabelul de mai sus.
+
 ## Pachetele npm (`web/`)
 
 Verificat din `web/node_modules` și `web/package-lock.json`: 202 pachete instalate din cele 249 din lockfile (47 sunt opționale pentru alte sisteme — ex. binare `esbuild`, `rollup`, `lightningcss` pentru Linux/Windows — și nu se instalează pe Mac). Nicio dependență npm nu a fost adăugată în B11, B13 sau B16.
@@ -139,7 +143,7 @@ Filmările de lucru, probele și etichetele lor de drepturi sunt documentate în
 
 1. **CLIP ViT-L/14**: licența ponderilor nu este declarată în metadatele Hugging Face (câmpul `license` lipsește); MIT-ul codului OpenAI nu acoperă automat ponderile. De lămurit sau de înlocuit înainte de predare.
 2. **`ffmpeg-full` pe laptopul lui Cristi**: versiunea și opțiunile de compilare (`--enable-nonfree`) nu sunt verificate de pe acest laptop (de verificat cu `ffmpeg -version`; nu distribuim binarul).
-3. **Sursa și acordul scris pentru `cinestudy`**: marcate „de completat de Cristi” în [`docs/date.md`](docs/date.md).
+3. **Sursa filmărilor `cinestudy`**: cinestudy permite oricui să le folosească, cu menționarea sursei dacă sunt publicate (spus de Cristi pe 12 dec; trecut în [`docs/date.md`](docs/date.md)). Durata exactă și frecvența mixului rămân de completat acolo.
 4. **Atribuire AI parțial neconfirmabilă**: B0 (model nenotat), firul Codex „B10 detectare înaintea orarului” (neverificat dacă a produs cod în commiturile B10) și B11 (`b3cf792`, fără `Co-Authored-By`; titlul menționează „Opus”, dar configurarea curentă a firului în Cloudroom este Gemini 4 Neon).
 5. **Integrarea `origin/work-a` (`e9f5c6d`)**: adaugă `anthropic>=2.20.0` (neinstalat pe `work-b`); licența și dependențele tranzitive se verifică în `.venv` după unire.
 6. **Harta „cele mai reluate momente”**: nu a venit cu filmările; comparația din pagina Cifre nu are încă date reale.
