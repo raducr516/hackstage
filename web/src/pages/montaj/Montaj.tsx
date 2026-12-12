@@ -19,25 +19,25 @@ export function Montaj() {
   return (
     <main data-testid="space-Montaj" className="min-h-0 flex-1">
       <Group orientation="vertical" id="montaj-v" className="h-full">
-        <Panel id="top" defaultSize="72%" minSize="40%">
+        <Panel id="top" defaultSize="70%" minSize="40%">
           <Group orientation="horizontal" id="montaj-h" className="h-full">
-            <Panel id="sources" defaultSize="20%" minSize={260}><SourcesPanel /></Panel>
+            <Panel id="sources" defaultSize="21%" minSize={225}><SourcesPanel /></Panel>
             <Handle dir="x" />
-            <Panel id="program" defaultSize="41%" minSize={520}><ProgramPanel /></Panel>
+            <Panel id="program" defaultSize="47%" minSize={470}><ProgramPanel /></Panel>
             <Handle dir="x" />
-            <Panel id="right" defaultSize="39%" minSize={420}>
+            <Panel id="right" defaultSize="32%" minSize={354}>
               <Group orientation="vertical" id="montaj-right" className="h-full">
-                <Panel id="moments" defaultSize="38%" minSize={170}><MomentsPanel /></Panel>
+                <Panel id="clips" defaultSize="34%" minSize={110}><ClipListPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="why" defaultSize="32%" minSize={120}><WhyPanel /></Panel>
+                <Panel id="moments" defaultSize="29%" minSize={100}><MomentsPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="clips" defaultSize="30%" minSize={120}><ClipListPanel /></Panel>
+                <Panel id="why" defaultSize="37%" minSize={110}><WhyPanel /></Panel>
               </Group>
             </Panel>
           </Group>
         </Panel>
         <Handle dir="y" />
-        <Panel id="timeline" defaultSize="28%" minSize={180}>
+        <Panel id="timeline" defaultSize="30%" minSize={180}>
           <TimelinePanel />
         </Panel>
       </Group>

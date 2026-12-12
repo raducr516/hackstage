@@ -34,21 +34,21 @@ export interface Paint {
 }
 
 const C = {
-  panel: "#1a1a1c",
-  lane: "#202023",
-  laneAlt: "#1d1d20",
-  rule: "#3f3f44",
+  panel: "#161719",
+  lane: "#1d1f22",
+  laneAlt: "#191b1e",
+  rule: "#313337",
   ink: "#f0efec",
   soft: "#c9c7c2",
   muted: "#b0aea8",
   accent: "#f2d24b",
-  marker: "#f97316",
+  marker: "#f6b463",
   sep: "#0b0b0c",
   sound: "#8d8b86",
   outside: "rgba(11,11,12,0.62)",
 };
-const FONT = '600 14px "Archivo Variable", Arial, sans-serif';
-const FONT_BOLD = '700 14px "Archivo Variable", Arial, sans-serif';
+const FONT = '600 12px "Archivo Variable", Arial, sans-serif';
+const FONT_BOLD = '700 12px "Archivo Variable", Arial, sans-serif';
 
 /** Text tăiat cu „…” ca să încapă în `max` pixeli; gol dacă nu încape nici o literă. */
 function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
@@ -337,7 +337,11 @@ function blocks(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, rows: Row[], 
       const w = Math.max(1, x1 - x0 - 3); // 3 px gol între blocuri vecine
       ctx.globalAlpha = context ? 0.28 : 1;
       ctx.fillStyle = color;
-      ctx.fillRect(bx, y0, w, h);
+      ctx.beginPath();
+      ctx.roundRect(bx, y0, w, h, 3);
+      ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,.24)";
+      ctx.fillRect(bx, y0 + 3, w, h - 3);
       ctx.globalAlpha = 1;
       if (!context) {
         // separator de 1 px pe marginea stângă, ca blocurile consecutive să se distingă clar
@@ -407,7 +411,12 @@ function sound(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
   for (let i = i0; i <= i1; i += step) ctx.lineTo(xOf(v, lo.t0 + i * lo.dt), mid - half * amp(lo.values[i]));
   for (let i = i1 - ((i1 - i0) % step); i >= i0; i -= step) ctx.lineTo(xOf(v, lo.t0 + i * lo.dt), mid + half * amp(lo.values[i]));
   ctx.closePath();
-  ctx.fillStyle = "rgba(141,139,134,0.75)";
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = "#83a8a2";
+  for (let x = 0; x < width; x += 3) ctx.fillRect(x, row.y, 2, row.h);
+  ctx.restore();
+  ctx.fillStyle = "rgba(111,153,148,0.25)";
   ctx.fill();
 }
 
@@ -438,7 +447,7 @@ export function paint(ctx: CanvasRenderingContext2D, s: Scene, p: Paint): Hit[] 
   if (p.playhead != null) {
     const x = Math.round(xOf(v, p.playhead));
     if (x >= -2 && x <= width + 2) {
-      ctx.fillStyle = C.ink;
+      ctx.fillStyle = C.accent;
       ctx.fillRect(x - 1, 0, 2, height);
       ctx.beginPath();
       ctx.moveTo(x - 6, 0); ctx.lineTo(x + 6, 0); ctx.lineTo(x, 8); ctx.closePath();

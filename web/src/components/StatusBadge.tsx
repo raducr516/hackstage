@@ -16,7 +16,7 @@ export function StatusBadge({ tone, children, className, testId, title }: {
   tone: Tone; children: ReactNode; className?: string; testId?: string; title?: string;
 }) {
   return (
-    <span data-testid={testId} title={title}
+    <span data-tone={tone} data-testid={testId} title={title}
       className={cn("tabular inline-flex shrink-0 items-center whitespace-nowrap rounded-sm px-2 py-1 text-[13px] font-bold leading-none ring-1 ring-inset", TONE[tone], className)}>
       {children}
     </span>

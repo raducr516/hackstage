@@ -16,8 +16,8 @@ export const tOf = (v: View, x: number) => v.t0 + x / v.pps;
  *  iar unghiul are mereu și eticheta lui, deci nu e doar culoare. */
 export const ANGLE_ORDER: Angle[] = ["wide", "closeup", "medium", "crowd", "aerial", "broadcast", "other", "unknown"];
 export const ANGLE_COLOR: Record<Angle, string> = {
-  wide: "#338ced", closeup: "#00a888", medium: "#9887ef", crowd: "#e24d8b", aerial: "#d28e05",
-  broadcast: "#8d8b86", other: "#5c5b58", unknown: "#5c5b58",
+  wide: "#6599c4", closeup: "#56ac9d", medium: "#a395d8", crowd: "#ce867e", aerial: "#d28e05",
+  broadcast: "#91969c", other: "#5c5b58", unknown: "#5c5b58",
 };
 
 export const RULER_H = 28;

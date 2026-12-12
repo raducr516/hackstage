@@ -118,6 +118,7 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
 
 /** Lista fazelor serii (cele mai noi sus) + Cartonașul fazei active (B5). */
 export function MomentsPanel() {
+  const [expanded, setExpanded] = useState(false);
   const rawMoments = useGrefier((s) => s.state?.moments);
   const clock = useGrefier((s) => s.state?.clock);
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
@@ -136,10 +137,15 @@ export function MomentsPanel() {
   return (
     <PanelFrame testId="panel-moments" title="Fazele serii"
       aside={
-        <span className="tabular">
-          {moments.length} {moments.length === 1 ? "fază" : "faze"}
-          {pendingCount > 0 && ` · ${pendingCount} în așteptare`}
-        </span>
+        <>
+          <button type="button" className="detailToggle" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? "Lista fazelor" : "Detalii"}
+          </button>
+          <span className="tabular">
+            {moments.length} {moments.length === 1 ? "fază" : "faze"}
+            {pendingCount > 0 && ` · ${pendingCount} în așteptare`}
+          </span>
+        </>
       }>
       {moments.length === 0 || !clock ? (
         <EmptyState
@@ -150,7 +156,7 @@ export function MomentsPanel() {
           description="Când apare o fază nouă, se deschide singură aici cu scorul și motivul ei."
         />
       ) : (
-        <div className="grid h-full min-h-0 grid-cols-[minmax(165px,36%)_minmax(0,1fr)] divide-x divide-rule 2xl:grid-cols-[minmax(200px,35%)_minmax(0,1fr)]">
+        <div data-detail={expanded} className="phaseList grid h-full min-h-0 grid-cols-[minmax(165px,36%)_minmax(0,1fr)] divide-x divide-rule 2xl:grid-cols-[minmax(200px,35%)_minmax(0,1fr)]">
           <div data-testid="moments-list" className="min-h-0 overflow-y-auto divide-y divide-rule/80">
             {moments.map((m) => {
               const title = momentTitle(m);
