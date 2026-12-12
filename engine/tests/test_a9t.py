@@ -78,18 +78,18 @@ from types import SimpleNamespace
 from engine.edit import vision
 
 
-ANSWER = {
+ANSWER = {  # AQ: the dense shape (a state per performer and instant; per view what it shows)
     "performers": [{"id": "A", "looks": "bărbatul cu părul lung"}, {"id": "B", "looks": "bărbatul cu șapcă"}],
-    "instants": [{"i": 0, "singer": "B"}, {"i": 1, "singer": "A"}, {"i": 2, "singer": "A"}],
+    "states": [{"i": 0, "performer": "B", "state": "singing"}, {"i": 0, "performer": "A", "state": "mouth_closed"}]
+    + [{"i": i, "performer": p, "state": st} for i in (1, 2) for p, st in (("A", "singing"), ("B", "mouth_closed"))],
     "views": [
-        {"camera": "cam1", "i": i, "shows": "both", "people": ["A", "B"], "face_whole": True,
-         "singer_third": "centre", "singer_face": 1 if i else 2} for i in range(3)
+        {"camera": "cam1", "i": i, "shows": "both", "who": ["A", "B"], "face_visible": True,
+         "face_whole": True, "crops": ["A", "B"]} for i in range(3)
     ] + [
-        {"camera": "cam3", "i": i, "shows": "singer" if i else "other_performer", "people": ["A"],
-         "face_whole": True, "singer_third": "centre" if i else "none", "singer_face": 1 if i else 0}
-        for i in range(3)
-    ] + [{"camera": "cam4", "i": i, "shows": "hands_on_instrument", "people": [], "face_whole": False,
-          "singer_third": "none", "singer_face": 0} for i in range(3)],
+        {"camera": "cam3", "i": i, "shows": "face", "who": ["A"], "face_visible": True,
+         "face_whole": True, "crops": []} for i in range(3)
+    ] + [{"camera": "cam4", "i": i, "shows": "hands_on_instrument", "who": [], "face_visible": False,
+          "face_whole": False, "crops": []} for i in range(3)],
 }
 
 
@@ -122,7 +122,8 @@ def seeing(tmp_path, monkeypatch):
                       2: [(0.30, 0.1, 0.38, 0.25), (0.6, 0.1, 0.68, 0.25)]},
              "cam3": {0: [], 1: [], 2: []}, "cam4": {0: [], 1: [], 2: []}}
     monkeypatch.setattr(vision, "pictures", lambda conn, root, cams, times, n: (
-        [{"type": "text", "text": "x"}, {"type": "image", "source": {}}], faces))
+        [[{"type": "text", "text": "x"}, {"type": "image", "source": {}}] for _ in times], faces,
+        [{"type": "text", "text": "REFERENCE"}, {"type": "image", "source": {}}]))
     monkeypatch.setattr(vision, "instants", lambda a, b, every, most: [90.0, 92.0, 94.0])
     fake = _FakeClient()
     from engine.core import claude
@@ -247,7 +248,8 @@ def test_the_truth_points_on_the_stored_answers_of_an_evening():
         span = (t.times[0], t.times[-1])
         for x in BYAM_TRUTH["left_sings_at"]:
             if span[0] - 1 <= x <= span[1] + 1:
-                assert t.who_sings(x - 0.5, x + 0.5) == "A" and t.looks["A"].count("păr"), x
+                who = t.who_sings(x - 0.5, x + 0.5)  # AQ: the letter is found by the looks
+                assert who in t.looks and t.looks[who].count("păr"), x
         a, b = BYAM_TRUTH["right_sings"]
         for x in range(int(a), int(b)):
             if span[0] - 1 <= x <= span[1] + 1:

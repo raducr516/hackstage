@@ -234,12 +234,13 @@ def test_the_real_call_test_asks_for_the_opt_in_itself(monkeypatch):
 
 
 def _answer(views_extra=None, drop=None):
-    views = [{"camera": "cam1", "i": i, "shows": "singer", "people": ["A"], "face_whole": True,
-              "singer_third": "centre", "singer_face": 1} for i in range(3)]
+    """AQ: the shape one request answers in (a state per performer and instant)."""
+    views = [{"camera": "cam1", "i": i, "shows": "face", "who": ["A"], "face_visible": True,
+              "face_whole": True, "crops": ["A"]} for i in range(3)]
     if drop:
         del views[1][drop]
     return {"performers": [{"id": "A", "looks": "părul lung"}],
-            "instants": [{"i": i, "singer": "A"} for i in range(3)], "views": views}
+            "states": [{"i": i, "performer": "A", "state": "singing"} for i in range(3)], "views": views}
 
 
 @pytest.fixture
@@ -249,7 +250,8 @@ def seeing(live, tmp_path, monkeypatch):
     from engine.tests.test_a9t import _source
     src = _source()
     monkeypatch.setattr(vision, "pictures", lambda conn, root, cams, times, n: (
-        [{"type": "text", "text": "x"}, {"type": "image", "source": {}}], {"cam1": {0: [], 1: [], 2: []}}))
+        [[{"type": "text", "text": "x"}, {"type": "image", "source": {}}] for _ in times],
+        {"cam1": {0: [], 1: [], 2: []}}, []))
     monkeypatch.setattr(vision, "instants", lambda a, b, every, most: [1.0, 3.0, 5.0])
     return conn, [src], live, tmp_path
 

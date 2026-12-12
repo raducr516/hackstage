@@ -425,6 +425,8 @@ class Planner:
         vt = self.inp.vision
         if vt is not None and key in vt.cameras:
             x = vt.singer_x(key, a, b) if vt.who_sings(a, b) in ("A", "B", "C", "D") else None
+            if x is None and vt.dense:  # AQ: nobody sings: the performer whose face is seen
+                x = vt.visible_x(key, a, b)
             if x is None:
                 return None  # nobody named: the framing holds everyone it can
             best = min(here, key=lambda tr: (abs(tr.cx - x), tr.id))
@@ -638,6 +640,8 @@ class Planner:
         instrument a little; a close shot of a performer who is not singing `idle`;
         when nobody can tell who sings, a framing that holds both people is preferred."""
         sid = cand.src.id
+        if vt.dense and not cand.virtual:
+            return self._performer_dense(vt, cand, angle, a, b, pc)
         shows = vt.shows(sid, a, b)
         if shows == "hands_on_instrument":
             return pc.get("hands", 0.3)
@@ -664,6 +668,47 @@ class Planner:
         if shows == "other_performer":
             return pc["idle"] if angle in ("closeup", "medium") else pc["not_singer"]
         return pc["not_singer"]
+
+    def _performer_dense(self, vt, cand: Cand, angle: str, a: float, b: float, pc: dict) -> float:
+        """AQ: the picture follows what happens, instant by instant (an instant about
+        every second, from Claude's dense table), averaged over the slot. While
+        someone sings: their visible face costs nothing, the wide view a little
+        (less when the held shot can move in on them), hands a little more, another
+        performer's face `idle`. While nobody sings: hands playing cost nothing, the
+        wide view a little, a visible face a little; a face that is hidden (bowed,
+        under the hair, turned away) costs `hidden_face` whoever sings."""
+        rows = vt.per_instant(cand.src.id, a, b)
+        if not rows:
+            return pc["not_singer"]
+        can_move = None
+        total = 0.0
+        for who, v in rows:
+            kind, vis = vt.kind(v), v.get("face_visible", True)
+            people = v.get("who", v.get("people", []))
+            if kind == "nothing_usable":
+                cost = pc["not_singer"]
+            elif kind == "face" and not vis:
+                cost = pc.get("hidden_face", 2.0)
+            elif who in ("A", "B", "C", "D"):
+                if kind == "face":
+                    cost = 0.0 if who in people else pc["idle"]
+                elif kind == "both":
+                    if can_move is None:
+                        can_move = bool(self.calm) and self.move_target(cand.src, a, b) is not None
+                    cost = pc.get("wide_move_known", 0.25) if can_move else pc.get("wide_when_known", 0.4)
+                else:  # hands on an instrument while someone sings
+                    cost = pc.get("hands_singing", 1.0)
+            elif who == "nobody":
+                cost = {"hands_on_instrument": 0.0, "both": pc.get("quiet_wide", 0.2)}.get(
+                    kind, pc.get("quiet_face", 0.3))
+                if kind == "both" and vt.bowed_at(v["i"]):
+                    # the wide view, someone's head bowed: its 9:16 window may sit on him
+                    cost = pc.get("quiet_wide_bowed", 0.8)
+            else:  # nobody can tell who sings: a view that holds everyone
+                cost = {"both": 0.0, "hands_on_instrument": pc.get("hands", 0.3)}.get(
+                    kind, pc.get("unknown_tight", 0.8))
+            total += cost
+        return total / len(rows)
 
     def singer_of(self, src: SourceInfo) -> int | None:
         """The track of the person singing, when a camera shows two faces or more
@@ -700,7 +745,12 @@ class Planner:
             mag = rf.magnification(cand.zoom, s.height)
             std = max(1.0, rf.magnification(1.0, s.height))
             price = vc["per_slot"] + vc["per_magnification"] * max(0.0, mag - std)
-        return {"role": cfg["role_weight"][role] * role_row.get(angle, 0.5),
+        vt = self.inp.vision
+        # AQ: with a dense table of who sings, what happens leads; the role of the slot
+        # (opening, peak, after) only nudges
+        damp = float((cfg.get("performer") or {}).get("dense_role", 0.3)) if (
+            vt is not None and vt.dense and s.id in vt.cameras) else 1.0
+        return {"role": damp * cfg["role_weight"][role] * role_row.get(angle, 0.5),
                 "vis": cfg["visibility_weight"] * (1 - cfg["visibility"].get(angle, 0.5)) + hidden,
                 "conf": cfg["angle_conf_weight"] * (1 - max(0.0, min(1.0, conf))),
                 "sync": sync, "virtual": price, "performer": perf}
@@ -943,10 +993,20 @@ class Planner:
         cost = [[INF if t is None else sum(t.values()) for t in row] for row in terms]
         has_wide = any(view[i][0] is not None and view[i][0][0] in ("wide", "aerial")
                        and not cd.borrowed for i, cd in enumerate(cands))
+        vt = self.inp.vision
+        dense = vt is not None and vt.dense
         if has_wide:  # open on the wide shot when there is one
             for i, row in enumerate(view):
                 if cost[i][0] < INF and row[0][0] not in ("wide", "aerial"):
+                    sid = cands[i].src.id
+                    if dense and not cands[i].borrowed and sid in vt.cameras and \
+                            vt.worth(sid, pts[0], pts[0] + 2.0) >= 0.75:
+                        continue  # AQ: or on something worth looking at (a face seen, hands playing)
                     cost[i][0] += calm["open_not_wide"]
+        if dense:  # AQ: the first two seconds show something: never a hidden face
+            for i, cd in enumerate(cands):
+                if cost[i][0] < INF and not cd.borrowed and cd.src.id in vt.cameras:
+                    cost[i][0] += calm.get("open_hidden", 4.0) * vt.hidden(cd.src.id, pts[0], pts[0] + 2.0)
         mins, cap = int(calm["min_slots"]), int(calm["max_slots"])
         if self.inp.forbidden:
             cap = max(cap, n)  # AJ: a redo may hold the wide shot of the performer over the clip
@@ -958,6 +1018,10 @@ class Planner:
         hands_max = int(calm.get("hands_max_slots", 2))
         max_shots = int((calm.get("max_shots") or {}).get(self.inp.profile_id, 4))
         bidx = {i: j for j, i in enumerate(i for i, cd in enumerate(cands) if cd.borrowed)}
+        # AQ: when the singer changes (someone starts or stops singing), the picture may
+        # change with them on that bar start, even off the phrase
+        sung = [vt.who_sings(pts[k], pts[k + 1]) if dense else None for k in range(n)]
+        change = [False] + [dense and sung[k] != sung[k - 1] for k in range(1, n)]
 
         def run_cost(run: int) -> float:
             if run < mins:
@@ -998,7 +1062,7 @@ class Planner:
                         continue
                     if self.same_look(i, j, k, cands, view):
                         continue
-                    extra = run_cost(run) + (calm["off_phrase"] if k % 2 else 0.0)
+                    extra = run_cost(run) + (calm["off_phrase"] if k % 2 and not change[k] else 0.0)
                     mask2 = mask
                     if cj.borrowed:
                         extra += cfg["borrow"] + cfg["borrow_per_s"] * cj.distance
@@ -1014,7 +1078,10 @@ class Planner:
         best, best_key = INF, None
         for key, (val, _) in cur.items():
             i, run, _, shots = key
-            total = val + run_cost(run) * (1 if shots > 1 or n >= mins else 0)
+            last_short = (dense and shots > 1 and run < mins and change[n - run]
+                          and pts[n] - pts[n - run] >= float(calm.get("last_short_s", 2.0)))
+            # AQ: the last shot may be one bar when it starts where the singer changes
+            total = val + run_cost(run) * (1 if (shots > 1 or n >= mins) and not last_short else 0)
             if shots < int(calm["min_shots"]) and usable >= 2 and not self.inp.forbidden:
                 total += calm["few_shots"]  # AJ: a redo may hold the wide shot over the whole clip
             if total < best:

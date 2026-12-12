@@ -97,23 +97,33 @@
     "head_margin": 0.04,
     "centre_band": 0.6
   },
-  "_performer": "A9, regula oamenilor: cât se aude o voce, imaginea nu trebuie să fie tot timpul pe cel care cântă, dar nu stă pe cel care nu cântă. idle = prețul pe bătaie al unui cadru apropiat pe o față cu gura închisă cât se cântă; not_singer = prețul pe bătaie al unui cadru în care nu se vede cine cântă (un detaliu, o față nevăzută). Cine cântă: gura deschisă, măsurată pe fața găsită (YuNet) în fiecare cadru detectat, cât AST aude voce. A9T: cu tabelul lui Claude (vision), hands = prețul pe bătaie al unui detaliu de mâini pe instrument (un cadru bun, scurt); unknown_tight = prețul unui cadru strâns cât nu se știe cine cântă (se preferă o încadrare care îi ține pe amândoi). wide_when_known = prețul pe bătaie al planului larg cât se știe cine cântă (prim-planul lui e mai bun).",
+  "_performer": "A9, regula oamenilor: cât se aude o voce, imaginea nu trebuie să fie tot timpul pe cel care cântă, dar nu stă pe cel care nu cântă. idle = prețul pe bătaie al unui cadru apropiat pe o față cu gura închisă cât se cântă; not_singer = prețul pe bătaie al unui cadru în care nu se vede cine cântă (un detaliu, o față nevăzută). Cine cântă: gura deschisă, măsurată pe fața găsită (YuNet) în fiecare cadru detectat, cât AST aude voce. A9T: cu tabelul lui Claude (vision), hands = prețul pe bătaie al unui detaliu de mâini pe instrument (un cadru bun, scurt); unknown_tight = prețul unui cadru strâns cât nu se știe cine cântă (se preferă o încadrare care îi ține pe amândoi). wide_when_known = prețul pe bătaie al planului larg cât se știe cine cântă (prim-planul lui e mai bun). AQ: cu tabelul des (o clipă pe secundă, starea fiecărui interpret), costul se ia clipă cu clipă și se face media pe slot: hidden_face = o față ascunsă (capul plecat, părul peste față, întoarsă), oricine ar cânta; hands_singing = mâinile cât cântă cineva; quiet_wide și quiet_face = planul larg și o față văzută cât nu cântă nimeni (mâinile cântând costă 0 atunci); wide_move_known = planul larg care se poate apropia de cel care cântă; dense_role = cât mai contează rolul slotului (deschidere, vârf, după) când tabelul des spune ce se întâmplă. quiet_wide_bowed = planul larg cât nu cântă nimeni și cineva are capul plecat (fereastra 9:16 poate sta pe el). calm.last_short_s: ultimul cadru poate avea o singură măsură (cel puțin atâtea secunde) când începe unde se schimbă cel care cântă.",
   "performer": {
     "idle": 2.5,
     "not_singer": 0.6,
     "vocal_min": 0.07,
     "hands": 0.3,
     "unknown_tight": 0.8,
-    "wide_when_known": 0.4
+    "wide_when_known": 0.8,
+    "hidden_face": 2.0,
+    "hands_singing": 1.5,
+    "quiet_wide": 0.2,
+    "quiet_face": 0.3,
+    "wide_move_known": 0.6,
+    "dense_role": 0.3,
+    "quiet_wide_bowed": 0.8
   },
   "_vision": "A9T, decizia oamenilor de la 16:55: înainte de montajul unei faze, Claude (prin API) privește camerele: la fiecare every_s secunde (cel mult max_instants clipe) un cadru mic din fiecare cameră și fețele mărite (cel mult faces_per_frame). O singură cerere pe fază, păstrată cu faza. enabled=false (sau GREFIER_VISION=0) o oprește; fără cheie, cu GREFIER_NO_CALLS, peste plafon, la timeout_s sau la refuz decide măsura locală.",
   "vision": {
     "enabled": true,
     "timeout_s": 40.0,
-    "every_s": 2.0,
-    "max_instants": 9,
-    "faces_per_frame": 2,
-    "max_tokens": 16000
+    "every_s": 1.0,
+    "max_instants": 24,
+    "faces_per_frame": 3,
+    "max_tokens": 16000,
+    "chunk": 5,
+    "parallel": 5,
+    "_aq": "AQ: o clipă pe secundă (every_s), cel mult max_instants; cererea se împarte în bucăți de câte `chunk` clipe, trimise deodată (cel mult `parallel`), toate cu aceeași imagine de referință, ca literele interpreților să fie aceleași."
   },
   "_calm": "A9T, tăieturi line (gustul oamenilor de la 15:50; ce fac montatorii de concerte cu mai multe camere): un slot e o măsură, un cadru ține cel puțin min_slots măsuri, un clip are cel mult max_shots cadre (Label 4, UGC 6) și cel puțin min_shots când are două camere bune; tăietura cade pe începutul unei măsuri pare de la începutul clipului (sfârșitul unei fraze; altfel off_phrase); deschiderea e pe planul larg când există (altfel open_not_wide); nu se taie niciodată între două încadrări care seamănă (aceeași cameră, sau aceeași mărime pe aceiași oameni). Camera virtuală nu mai e un cadru separat: în interiorul unui cadru ținut, decupajul se strânge sau se lărgește încet (move_s, cel puțin 2 s). Fără ritm, sloturi de free_slot_s secunde. enabled=false întoarce montajul pe bătăi din A7. quiet_db: un clip nu începe într-o porțiune cu mult sub nivelul lui median (mai mult de atâția dB); începutul trece la intrarea muzicii (cel mult o măsură înainte), iar lungimea se păstrează mutând sfârșitul. hands_max_slots: un detaliu de mâini pe instrument ține cel mult atâtea măsuri (apoi hands_per_slot pe fiecare în plus). dissolve: pe un pasaj lent (tempoul trackerului cel mult max_bpm, sau fără ritm) o tăietură a noastră între două cadre e o dizolvare scurtă de `frames` cadre ale ieșirii (8–12); altfel tăietură dreaptă. Densitatea atacurilor nu e încă folosită.",
   "calm": {
@@ -142,7 +152,10 @@
       "enabled": false,
       "frames": 10,
       "max_bpm": 88
-    }
+    },
+    "open_hidden": 4.0,
+    "_open_hidden": "AQ: prețul, pe slotul de deschidere, al unei fețe ascunse în primele două secunde (înmulțit cu partea din clipe în care e ascunsă).",
+    "last_short_s": 2.0
   },
   "_widen": "A9T, încadrarea lărgită: când un chip nu poate fi ținut întreg în fereastra 9:16 și nimic nu poate înlocui cadrul (o transmisie montată, o singură cameră, trei runde de montaj fără reușită), se arată o fereastră mai largă din același cadru (cât să țină fețele cu face_margin, cel puțin min_gain din fereastra standard, până la toată lățimea) peste o copie estompată (blur) și întunecată (darken) a aceluiași cadru. enabled=false o oprește.",
   "widen": {
