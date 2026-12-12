@@ -392,7 +392,7 @@ def test_a_redo_makes_one_new_plan_without_the_cut_then_enters_to_be_seen(tmp_pa
     monkeypatch.setattr(r, "_judge", lambda tmp, ed, clip_id: next(answers))
     clip = r.step()
     assert clip is not None
-    assert plans == [[(first.cuts[1].source_id, first.cuts[1].start_t, first.cuts[1].end_t)]]
+    assert plans == [[(first.cuts[1].source_id, first.cuts[1].start_t, first.cuts[1].end_t, None)]]
     assert [e.id for e in made] == [first.id, first.id + "-r"]       # exactly one new plan
     assert made[1].cuts[1].source_id != first.cuts[1].source_id     # not used as it was
     assert clip.judge.attempt == 2 and clip.judge.first_verdict == "redo"
@@ -409,6 +409,25 @@ def test_a_redo_makes_one_new_plan_without_the_cut_then_enters_to_be_seen(tmp_pa
     texts = [r_["text"] for r_ in ev.conn.execute("SELECT data FROM journal").fetchall()
              and [json.loads(x["data"]) for x in ev.conn.execute("SELECT data FROM journal")]]
     assert any("Ultimul cuvânt" in t for t in texts)
+
+
+def test_nothing_can_replace_the_cut_no_second_render_and_to_be_seen(tmp_path, monkeypatch):
+    """One edited picture already at its widest: the new plan is the same, so the
+    first clip enters "de văzut" with the reasons, without a second render."""
+    from engine.edit import data as edit_data
+    from engine.render import edit as render_edit
+    from engine.render import live as rl
+    ev = _evening(tmp_path)
+    made = []
+    monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
+    monkeypatch.setattr(edit_data, "make_edit",
+                        lambda ev_, mid, timings=None, forbidden=None: edit_data.edits(ev_.conn)[0])
+    r = rl.Renderer(ev, judge=True)
+    monkeypatch.setattr(r, "_judge", lambda tmp, ed, clip_id: _verdict_on_cut(1))
+    clip = r.step()
+    assert len(made) == 1 and clip.status == c.ClipStatus.review
+    assert clip.judge.verdict == "redo" and clip.judge.attempt == 1 and clip.judge.reasons
+    assert [e.id for e in edit_data.edits(ev.conn)] == ["edit-0001"]
 
 
 def test_without_calls_every_clip_passes_unchecked_and_nothing_leaves(tmp_path, monkeypatch):

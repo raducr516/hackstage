@@ -147,7 +147,7 @@ class EditInput:
     # AW: cuts the last word objected to, (source id, start, end): a redo may not
     # use the source's own picture there (another camera, a borrowed shot, or,
     # when nothing else exists, the wider framing of engine/edit/data.py)
-    forbidden: list[tuple[str, float, float]] | None = None
+    forbidden: list[tuple] | None = None  # (source id, start, end[, widest crop])
 
 
 # ---------------------------------------------------------------- helpers
@@ -829,7 +829,7 @@ class Planner:
         if cd.borrowed:
             return False
         return any(sid == cd.src.id and a < e - 0.05 and b > s0 + 0.05
-                   for sid, s0, e in (self.inp.forbidden or []))
+                   for sid, s0, e, *_ in (self.inp.forbidden or []))
 
     def same_look(self, i: int, j: int, k: int, cands, view) -> bool:
         """A9T: two framings that look alike (the same camera; or the same size on the

@@ -155,13 +155,28 @@ def people_enabled() -> bool:
     return os.environ.get("GREFIER_PEOPLE", "1") != "0"
 
 
-def same_as(x: c.Cut, sid: str, a: float, b: float) -> bool:
+def crop_w(x: c.Cut) -> float | None:
+    return max(k.w for k in x.crop) if x.crop else None
+
+
+def same_as(x: c.Cut, sid: str, a: float, b: float, w0: float | None = None) -> bool:
     """AW: a cut that shows the source's own picture over most of [a, b] (or over
-    more than a second of it) in the standard framing: the cut "as it was"."""
-    if x.borrowed or x.source_id != sid or x.widened:
+    more than a second of it) in the same framing as the cut the judge objected
+    to (`w0`, its widest crop; None: the standard framing): the cut "as it was"."""
+    if x.borrowed or x.source_id != sid:
         return False
     ov = min(x.end_t, b) - max(x.start_t, a)
-    return ov > min(1.0, 0.5 * (b - a))
+    if ov <= min(1.0, 0.5 * (b - a)):
+        return False
+    if not x.widened:
+        return True
+    w = crop_w(x)
+    return w0 is not None and w is not None and abs(w - w0) < 0.02
+
+
+def unchanged(edit: c.Edit, forbidden) -> bool:
+    """AW: every cut the judge objected to is still there as it was (nothing could change it)."""
+    return bool(forbidden) and all(any(same_as(x, *f) for x in edit.cuts) for f in forbidden)
 
 
 def _plan_or_unbanned(inp) -> c.Edit:
@@ -186,7 +201,9 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
         return edit
     from engine.edit.plan import load_config
     least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
-    return widen(edit, hints or [{} for _ in edit.cuts], inp, least, force=force)
+    # an objected cut that was already widened is widened further (x1.3, up to the full width)
+    wider = {i: min(1.0, (crop_w(edit.cuts[i]) or 0.0) * 1.3) for i in force if edit.cuts[i].widened}
+    return widen(edit, hints or [{} for _ in edit.cuts], inp, least, force=force, at_least=wider)
 
 
 def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
@@ -337,7 +354,8 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
     return edit.model_copy(update={"cuts": cuts})
 
 
-def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | None = None) -> c.Edit:
+def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | None = None,
+          at_least: dict[int, float] | None = None) -> c.Edit:
     """A9T, the wider framing: a cut whose face cannot be held whole in the 9:16
     window (measured visibility under `least`, or Claude saw the face cut or nothing
     usable in a close shot of an edited broadcast) gets a wider window of the same
@@ -378,6 +396,7 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | 
         else:
             need, cx = 1.0, 0.5
         w = min(1.0, max(std * float(wc.get("min_gain", 1.4)), need))
+        w = max(w, (at_least or {}).get(i, 0.0))
         cx = min(max(cx, w / 2), 1 - w / 2)
         keys = [c.CropKey(t=x.start_t, cx=round(cx, 4), cy=0.5, w=round(w, 4)),
                 c.CropKey(t=x.end_t, cx=round(cx, 4), cy=0.5, w=round(w, 4))]

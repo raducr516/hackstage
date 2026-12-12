@@ -110,6 +110,20 @@ def judge_bounded(clip_dir: Path, edit: c.Edit, voice, cfg: dict, evening: str |
     return box["v"]
 
 
+def safe(check):
+    """No exception of the last word stops a clip (AW): anything but a redo makes
+    the clip pass unchecked."""
+    def run(tmp: Path):
+        try:
+            return check(tmp)
+        except Redo:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            return (to_judge({"verdict": "necontrolat", "reason": f"Clipul nu a fost controlat: "
+                              f"eroare ({type(exc).__name__})."}, 1), None, {})
+    return run
+
+
 def to_judge(v: dict, attempt: int, **extra) -> c.ClipJudge:
     from engine.capture.evening import now_iso
     return c.ClipJudge(verdict=VERDICTS.get(v.get("verdict"), "unchecked"),
@@ -179,14 +193,16 @@ class Renderer:
                     f"{took:g} s".replace(".", ",") + (f", {j.cost_usd:.3f} $".replace(".", ",")
                                                          if j.cost_usd else ""))
             if j.verdict == "unchecked":
-                self._say(line + f" ({j.reason.removeprefix('Clipul nu a fost controlat: ')}). "
+                self._say(line + f" ({j.reason.removeprefix('Clipul nu a fost controlat: ').rstrip('.')}). "
                           "Clipul trece necontrolat.")
                 return j, None, {"judge": took}
             if j.verdict == "good":
                 self._say(line + "." + (f" {' '.join(j.reasons)}" if j.reasons else ""))
                 return j, None, {"judge": took}
             # de refăcut: one new plan in which the named cuts are not used as they were
-            forbidden = [(ed.cuts[i].source_id, ed.cuts[i].start_t, ed.cuts[i].end_t)
+            from engine.edit.data import crop_w, unchanged
+            forbidden = [(ed.cuts[i].source_id, ed.cuts[i].start_t, ed.cuts[i].end_t,
+                          crop_w(ed.cuts[i]) if ed.cuts[i].widened else None)
                          for i in j.replace_cuts if 0 <= i < len(ed.cuts)]
             if not forbidden:  # only the sound: no cut to replace
                 self._event(ed, clip_id, j)
@@ -201,21 +217,28 @@ class Renderer:
                 self._say(line + ": " + " ".join(j.reasons) + f" Planul nou nu s-a putut face "
                           f"({type(exc).__name__}: {exc}); clipul intră „de văzut”.")
                 return j, c.ClipStatus.review, {"judge": took}
+            if unchanged(new, forbidden):  # one edited picture, already at its widest
+                self._event(ed, clip_id, j)
+                self._say(line + ": " + " ".join(j.reasons) + " Nimic nu poate înlocui aceste cadre "
+                          "(o singură imagine acolo, deja cât se poate de largă); clipul intră „de văzut”.")
+                return j, c.ClipStatus.review, {"judge": took}
+            from engine.edit import data as edit_data
+            edit_data.save_edit(self.ev, new, reframe_s=getattr(self, "replan_s", None))
             self._say(line + ": " + " ".join(j.reasons) + f" Se cere un plan nou ({new.id}), fără "
                       f"cadrele {', '.join(str(i + 1) for i in j.replace_cuts)} așa cum erau.")
             self._event(ed, None, j)
             redo = Redo(new, j.model_copy(update={"elapsed_s": took}))
             redo.replan_s = time.monotonic() - t1
             raise redo
-        return check
+        return safe(check)
 
-    def replan(self, ed: c.Edit, forbidden: list[tuple[str, float, float]]) -> c.Edit:
+    def replan(self, ed: c.Edit, forbidden: list[tuple]) -> c.Edit:
         from engine.edit import data as edit_data
         t0 = time.monotonic()
         timings: dict = {}
         new = edit_data.make_edit(self.ev, ed.moment_id, timings=timings, forbidden=forbidden)
         new = new.model_copy(update={"id": ed.id + REDO_SUFFIX})
-        edit_data.save_edit(self.ev, new, reframe_s=round(time.monotonic() - t0, 2))
+        self.replan_s = round(time.monotonic() - t0, 2)
         return new
 
     def check_second(self, first_ed: c.Edit, ed: c.Edit, first: c.ClipJudge, clip_id: str,
@@ -240,12 +263,12 @@ class Renderer:
                 status = c.ClipStatus.review
                 self._say(line + ": " + " ".join(j.reasons) + " Clipul intră „de văzut”, cu motivele.")
             elif j.verdict == "unchecked":
-                self._say(line + f" ({j.reason.removeprefix('Clipul nu a fost controlat: ')}). "
+                self._say(line + f" ({j.reason.removeprefix('Clipul nu a fost controlat: ').rstrip('.')}). "
                           "Clipul trece necontrolat.")
             else:
                 self._say(line + ".")
             return j, status, {"judge": round(first.elapsed_s + took, 2), "redo": round(redo_s, 2)}
-        return check
+        return safe(check)
 
     def queue(self) -> list[tuple[c.Edit, dict]]:
         """What waits to be rendered, in render order: "gata" first, then "de văzut"."""

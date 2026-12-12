@@ -311,7 +311,8 @@ def main(argv=None) -> int:
             edits = get(port, "/api/edits")
             clips = [x for x in get(port, "/api/clips") if x.get("edit_id")]
             busy = procs["analysis"]["state"] == "running" or procs["brain"]["state"] == "running"
-            if not busy and len(clips) >= len(edits):
+            # AW: a redone edit replaces the first; one clip per moment
+            if not busy and len({x["moment_id"] for x in clips}) >= len({e["moment_id"] for e in edits}):
                 break
             time.sleep(0.5)
         sources = {s["id"]: s for s in get(port, "/api/sources")}
@@ -327,6 +328,8 @@ def main(argv=None) -> int:
         if not clips:
             bad.append("niciun clip automat în coadă")
         for e in edits.values():
+            if e.id + "-r" in edits or any(x["moment_id"] == e.moment_id for x in clips):
+                continue  # AW: replaced by its redo, or the moment has its clip
             if not [x for x in clips if x["edit_id"] == e.id]:
                 bad.append(f"{e.id} ({e.moment_id}) nu are clip")
         for clip in clips:

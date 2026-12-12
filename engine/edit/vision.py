@@ -88,7 +88,8 @@ def config() -> dict:
     from engine.edit.plan import load_config
     return {**{"enabled": True, "model": claude.MODEL, "effort": claude.EFFORT, "timeout_s": 30.0,
                "every_s": 2.0, "max_instants": 9, "faces_per_frame": 2, "max_tokens": 16000},
-            **(load_config().get("vision") or {})}
+            **(load_config().get("vision") or {}),
+            "model": claude.MODEL, "effort": claude.EFFORT}  # AW: one place for both
 
 
 def ensure_table(conn: sqlite3.Connection) -> None:
