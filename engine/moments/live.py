@@ -155,6 +155,7 @@ class Brain:
         self.inflight: editor.Pending | None = None
         self.inflight_t = 0.0
         self.snap: detect.Snapshot | None = None
+        self.edited: set[str] | None = None  # moments that already have an edit (A7)
 
     # -------------------------------------------------------- journal and rows
     def _system(self, text: str) -> None:
@@ -182,12 +183,67 @@ class Brain:
         snap = self.snap = snapshot(self.ev, self.rd, self.cfg)
         changed = self.det.update(snap)
         self._write(changed)
+        self._edit_ready(snap)
         if snap.markers:
             with db.write(self.ev.conn):
                 self.ev.conn.executemany("UPDATE markers SET handled=1 WHERE id=?",
                                          [(i,) for i, _ in snap.markers])
         self._schedule(snap)
         return len(changed)
+
+    # -------------------------------------------------------- the edit (A7)
+    EDIT_WAIT_MAX_S = 75.0  # show clock after the moment's end: edit with what exists
+    # (plan 6.5: the clip within 90 s of the moment's end). At x4 under load the
+    # sound process can lag the show clock by more than 30 s; editing earlier
+    # would cut the clip at the last committed beat (seen in the short test).
+
+    def _edit_ready(self, snap: detect.Snapshot) -> None:
+        """A `ready` moment gets its edit once the beats (they come ~7,5 s late)
+        and the shots reach past its end, or the evening is over. The edit marks
+        it `edited`."""
+        from engine.edit import data as edit_data
+        from engine.edit.plan import EditError
+        if self.edited is None:
+            self.edited = edit_data.edited_moments(self.ev.conn)
+        for m in self.det.moments:
+            if m.status != "ready" or m.id in self.edited or not self._edit_due(m, snap):
+                continue
+            self.edited.add(m.id)
+            try:
+                ed = edit_data.make_edit(self.ev, m.id)
+            except EditError as exc:
+                self._system(f"Montajul fazei {m.id} nu s-a putut face: {exc}.")
+                continue
+            edit_data.save_edit(self.ev, ed)
+            m.status = "edited"
+            rhythm = (f"pe {ed.tempo_bpm:.1f} BPM".replace(".", ",") if ed.tempo_bpm
+                      else "fără ritm, pe secunde")
+            dur = f"{ed.clip_end_t - ed.clip_start_t:.1f}".replace(".", ",")
+            self._system(f"Montajul fazei {m.id}: {len(ed.cuts)} cadre, {dur} s, {rhythm}.")
+
+    def _edit_due(self, m: detect.Moment, snap: detect.Snapshot) -> bool:
+        from engine.edit import data as edit_data
+        if snap.ended or snap.now_t - m.end_t >= self.EDIT_WAIT_MAX_S:
+            return True
+        conn = self.ev.conn
+        ref = next((s for s in self.ev.sources() if s.sync_reference), None)
+        until = edit_data.beats_until(conn, ref.id) if ref is not None else None
+        if until is None or until < m.end_t + 3.0:
+            return False
+        for src in self.ev.sources():  # the archive the clip is cut from (indexed ~2-5 s late)
+            if src.capture_state != "running":
+                continue
+            arch = conn.execute("SELECT MAX(end_t) FROM segments WHERE source_id=? AND track='archive'",
+                                (src.id,)).fetchone()[0]
+            if arch is None or arch < m.end_t + 3.0:
+                return False
+        for (sid,) in conn.execute("SELECT id FROM sources WHERE media='av'").fetchall():
+            end = conn.execute("SELECT MAX(end_t) FROM shots WHERE source_id=?", (sid,)).fetchone()[0]
+            seg = conn.execute("SELECT MAX(end_t) FROM segments WHERE source_id=? AND track='proxy'",
+                               (sid,)).fetchone()[0]
+            if seg is not None and seg > m.end_t + 1.0 and (end is None or end < m.end_t + 1.0):
+                return False  # this source has picture past the moment, its shots not yet
+        return True
 
     def _schedule(self, snap: detect.Snapshot) -> None:
         for t, mid in self.det.triggers[self.trig_seen:]:

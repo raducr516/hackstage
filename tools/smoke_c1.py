@@ -319,15 +319,25 @@ def main() -> int:
                                              if p["name"] == "brain" and p["state"] != "running"], 30)
         c2_lines, c2_bad = check_c2(port, truth, hall, None, presses)
         assert not c2_bad, "\n".join(c2_lines + c2_bad)
-        ready = [m for m in get(port, "/api/moments") if m["status"] == "ready"]
+        ready = [m for m in get(port, "/api/moments") if m["status"] in ("ready", "edited")]
         moments_line = (f"faze: {len(ready)} gata ({', '.join(m['origin'] + ' ' + m['kind'] for m in ready)}); "
                         f"„Asta!” → fază în {presses[0]['real_s']} s"
                         + (f"; sala construită {hall[0]:g}–{hall[1]:g} s" if hall else ""))
+        # A7: every ready moment gets its edit, valid against the contract
+        from engine.core import contract as cc
+        wait("montajul fazelor", lambda: len(get(port, "/api/edits")) >= len(ready), 20)
+        edits = [cc.Edit.model_validate(e) for e in get(port, "/api/edits")]
+        by_moment = {e.moment_id: e for e in edits}
+        for m in ready:
+            assert m["id"] in by_moment, (m["id"], [e.moment_id for e in edits])
+        moments_line += "; montaje: " + ", ".join(
+            f"{e.moment_id} {len(e.cuts)} cadre {e.clip_end_t - e.clip_start_t:.1f} s" for e in edits)
         time.sleep(0.6)
         kinds = [e["type"] for e in events]
         assert "shot.added" in kinds and "signals.appended" in kinds, set(kinds)
         assert "beats.updated" in kinds, set(kinds)
         assert "moment.created" in kinds, set(kinds)
+        assert "edit.created" in kinds, set(kinds)
         assert kinds and kinds[0] == "hello", kinds[:3]
         assert "segment.added" in kinds and "clip.created" in kinds, set(kinds)
         moved = [e for e in events if e["type"] == "source.updated"

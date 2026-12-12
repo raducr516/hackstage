@@ -87,6 +87,12 @@ CREATE TABLE IF NOT EXISTS moments (    -- A6: Moment as JSON (contract), writte
     updated_seq INTEGER NOT NULL,
     data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS edits (      -- A7: Edit as JSON (contract), written by the brain
+    id TEXT PRIMARY KEY,
+    moment_id TEXT NOT NULL,
+    created_seq INTEGER NOT NULL,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS markers (    -- A6: "Asta!" presses, on the show clock
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     t REAL NOT NULL,

@@ -54,8 +54,7 @@ class LiveView:
 
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.ev = Evening(self.root)
+        self.ev = Evening(self.root)  # decides ownership before writing anything (A5 nr. 1)
 
     def clock(self) -> c.ShowClock:
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
@@ -212,6 +211,15 @@ class LiveView:
         return [c.Moment.model_validate_json(r["data"]) for r in self.ev.conn.execute(
             "SELECT data FROM moments WHERE updated_seq > ? ORDER BY created_seq", (after_seq,))]
 
+    def edits(self, after_seq: int = 0) -> list[c.Edit]:
+        """A7: the edits the brain made, in the order they were made."""
+        from engine.edit.data import edits
+        return edits(self.ev.conn, after_seq)
+
+    def edits_seq(self) -> int:
+        from engine.edit.data import edits_seq
+        return edits_seq(self.ev.conn)
+
     def moments_seq(self) -> int:
         return self.ev.conn.execute("SELECT COALESCE(MAX(updated_seq), 0) FROM moments").fetchone()[0]
 
@@ -234,7 +242,7 @@ class LiveView:
         return c.State(
             contract_version=c.CONTRACT_VERSION, clock=self.clock(), sources=sources,
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
-            shots=self.shots(), journal=journal, moments=self.moments(), edits=[],
+            shots=self.shots(), journal=journal, moments=self.moments(), edits=self.edits(),
             clips=self.clips(), profiles=load_profiles(), beats=self.beats(),
             signals=self.signals(), chat=c.Chat(), cost=self.cost(),
             processes=self.processes(),
@@ -309,6 +317,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         "clock": lambda: view.clock().model_dump(mode="json"),
         "processes": lambda: [p.model_dump(mode="json") for p in view.processes()],
         "moments": lambda: [m.model_dump(mode="json") for m in view.moments()],
+        "edits": lambda: [e.model_dump(mode="json") for e in view.edits()],
         "cost": lambda: view.cost().model_dump(mode="json"),
     }
 
@@ -482,6 +491,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "procs": {p.name: p.model_dump_json() for p in st.processes},
                     "moments": view.moments_seq(),
                     "moment_ids": {m.id for m in st.moments},
+                    "edits": view.edits_seq(),
                     "cost": st.cost.model_dump_json(),
                 }
             return st, cur
@@ -519,6 +529,9 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                                 else "moment.updated", m.model_dump(mode="json")))
                     cur["moment_ids"].add(m.id)
                 cur["moments"] = view.moments_seq()
+                for e in view.edits(after_seq=cur["edits"]):
+                    out.append(("edit.created", e.model_dump(mode="json")))
+                cur["edits"] = view.edits_seq()
                 cost = view.cost()
                 if cost.model_dump_json() != cur["cost"]:
                     cur["cost"] = cost.model_dump_json()

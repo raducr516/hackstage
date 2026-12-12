@@ -26,6 +26,7 @@ from engine.signals import analyze as an
 from engine.signals import potential as pot
 
 BATCH_SEGMENTS = 8  # 2 s audio segments per pass
+READ_TRIES = 3      # passes a segment may fail to read before it is skipped (review A5, no. 4)
 EVENING = ""        # signal_chunks.source_id of the evening-wide series
 
 
@@ -47,6 +48,7 @@ class AudioWatcher:
         self.parts: dict[int, dict] = {}   # show second -> {crowd_dev, level_dev}
         self.drops: list[float] = []       # show times
         self.audio_end_show: float | None = None
+        self.read_fails: dict[int, int] = {}  # segment idx -> passes it failed to read
 
     # ------------------------------------------------------------ setup
     def _setup(self, ref: c.Source) -> None:
@@ -83,7 +85,16 @@ class AudioWatcher:
             try:
                 x, sr = sf.read(str(self.ev.root / r["file"]), dtype="float32", always_2d=False)
             except (RuntimeError, OSError):
-                break  # not readable yet: next pass
+                # review A5, no. 4: an indexed segment is complete, so a few failed
+                # passes mean it is lost. It is skipped with a journal line; the next
+                # one keeps its own source time (the analyzer fills the hole with silence).
+                k = self.read_fails[r["idx"]] = self.read_fails.get(r["idx"], 0) + 1
+                if k < READ_TRIES:
+                    break  # next pass
+                self._skip(ref, r)
+                self.next_idx = r["idx"] + 1
+                n += 1
+                continue
             if x.ndim > 1:
                 x = x.mean(axis=1)
             hc = self.analyzer.classify
@@ -96,7 +107,8 @@ class AudioWatcher:
             prog = db.get_meta(self.ev.conn, "audio_progress") or {}
             prog[ref.id] = {"next_idx": self.next_idx}
             db.set_meta(self.ev.conn, "audio_progress", prog)
-        elif ref.capture_state in ("ended", "failed"):
+        elif not rows and ref.capture_state in ("ended", "failed"):
+            # done only when nothing indexed is left, not when a read just failed
             self._write(ref, self.analyzer.finish())
             self._potential(final=True)
             db.set_meta(self.ev.conn, "usual_levels", self.analyzer.usual_levels())
@@ -105,6 +117,18 @@ class AudioWatcher:
         return n
 
     # ------------------------------------------------------------ writing
+    def _skip(self, ref: c.Source, r) -> None:
+        span = f"{r['source_start']:.1f}–{r['source_end']:.1f}".replace(".", ",")
+        with db.write(self.ev.conn):
+            journal_store.append(
+                self.ev.conn, "system",
+                f"Sunetul sursei „{ref.name}”: segmentul {r['idx']} ({span} s din sursă) "
+                "nu se poate citi; sărit, golul se analizează ca liniște.",
+                t=r["source_start"] + ref.offset_s, source_id=ref.id,
+                values={"gap_s": r["source_end"] - r["source_start"]})
+        self.read_fails.pop(r["idx"], None)
+        print(f"sunet: segmentul {r['idx']} nu se poate citi; sărit", flush=True)
+
     def _write(self, ref: c.Source, up: an.Update) -> None:
         if up.empty() and not up.drops:
             return

@@ -189,6 +189,7 @@ def moments() -> list[c.Moment]:
 
 
 def edits() -> list[c.Edit]:
+    OFFSETS = {s.id: s.offset_s for s in sources()}  # noqa: N806 (0.8.0: the cut keeps it)
     beat = 60.0 / 128.0
     plan = [
         ("src-wide", "wide", 8, "deschidere largă înaintea drop-ului"),
@@ -208,6 +209,7 @@ def edits() -> list[c.Edit]:
         cuts.append(c.Cut(
             source_id=src, start_t=round(t, 4), end_t=end, angle=ang, beats=beats,
             borrowed=False, visibility=0.9 if ang == "closeup" else 0.7, reason=why,
+            offset_s=OFFSETS.get(src, 0.0),
             crop=[c.CropKey(t=round(t, 4), cx=0.5, cy=0.45, w=0.316),
                   c.CropKey(t=end, cx=0.54, cy=0.45, w=0.316)],
         ))

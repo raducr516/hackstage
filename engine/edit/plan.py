@@ -1,0 +1,665 @@
+"""The edit on the beats (card A7): from one moment, the list of cuts of its clip,
+with the angle chosen at every beat and the reason of every choice.
+
+Pure logic: `plan(EditInput) -> Edit`. The same input always gives the same edit
+(no randomness, fixed candidate order, ties go to the first candidate).
+
+1. Clip ends: the start is the downbeat at or before the moment's start (the
+   cause stays in), the end the first downbeat at or after the moment's end
+   (after the reaction), within the profile's longest length. At the edge of the
+   recording the clip is simply shorter. Without rhythm the ends are the
+   moment's own (A6 puts them on shot boundaries).
+2. Slots of one beat, the tempo brought into 80-160 BPM (halved or doubled).
+   Without rhythm, slots of one second whose ends snap to shot boundaries.
+3. Candidates: every source with picture (a "track") at that moment and, if the
+   profile allows, borrowed shots (crowd, wide, aerial; never a close-up) from at
+   most 90 s away, each used once.
+4. Dynamic programming over the slots; the cost adds the terms in
+   `config/edit.json` (angle for the place in the moment, visibility and zoom,
+   repeated angle, run length outside 2-8 beats, cut off the bar, borrowing, low
+   sync or angle confidence). On an edited broadcast no cut of ours comes within
+   0.5 s of a cut of the director's.
+5. The reason of each cut is written in Romanian from the cost term that decided
+   it against the best alternative.
+
+Times are on the show clock. Cut boundaries are rounded once to the millisecond
+and shared by neighbouring cuts, so the cuts are contiguous with no gap and no
+overlap; block A8 rounds the cumulative boundaries to output frames.
+"""
+from __future__ import annotations
+
+import bisect
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from engine.core import contract as c
+
+CONFIG = Path(__file__).resolve().parents[2] / "config" / "edit.json"
+TOL = 0.05        # s: a time is "on" a beat or a downbeat within this (beat_this works on 20 ms)
+SAME_CUT = 1 / 60  # s: one of our cuts this close to a director's cut is that same cut
+EDITABLE = ("wide", "medium", "closeup", "crowd", "aerial")
+BORROWABLE = ("crowd", "wide", "aerial")  # card A7, step 4: a close-up is never moved in time
+EDITED = ("broadcast", "unknown")  # sources cut by a director: the angle comes from each shot
+INF = float("inf")
+
+WORD = {"wide": "planul larg", "medium": "planul mediu", "closeup": "prim-planul",
+        "crowd": "publicul", "aerial": "vederea de sus"}
+SHORT = {"wide": "plan larg", "medium": "plan mediu", "closeup": "prim-plan",
+         "crowd": "cadru de public", "aerial": "vedere de sus"}
+CAUSE = {"crowd_roar": "sala urlă", "drop": "cade basul", "surge": "urcă muzica",
+         "marker": "omul a apăsat „Asta!”", "speech": "se vorbește"}
+
+
+class EditError(Exception):
+    """No edit can be made (Romanian message)."""
+
+
+def load_config() -> dict:
+    return json.loads(CONFIG.read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- input
+
+
+@dataclass
+class Shot:
+    id: str
+    source_id: str
+    start_t: float
+    end_t: float
+    angle: str
+    confidence: float = 1.0
+
+
+@dataclass
+class SourceInfo:
+    id: str
+    name: str
+    angle: str                 # declared; broadcast/unknown = cut by a director
+    offset_s: float = 0.0
+    sync_state: str = "locked"
+    sync_confidence: float = 99.0
+    reference: bool = False
+    has_video: bool = True
+    width: int | None = 1280
+    height: int | None = 720
+    archive: list[tuple[float, float]] = field(default_factory=list)  # show clock spans
+
+    @property
+    def edited(self) -> bool:
+        return self.angle in EDITED
+
+    def covers(self, a: float, b: float) -> bool:
+        return any(s <= a + 1e-6 and e >= b - 1e-6 for s, e in self.archive)
+
+
+@dataclass
+class Rhythm:
+    beats: list[float] = field(default_factory=list)       # show clock
+    downbeats: list[float] = field(default_factory=list)
+    tempo: float | None = None
+    no_rhythm: list[tuple[float, float]] = field(default_factory=list)
+
+
+@dataclass
+class EditInput:
+    moment: dict                # contract Moment (id, kind, start_t, peak_t, end_t, ...)
+    profile_id: str
+    rules: dict                 # profile rules (min_len_s, max_len_s, borrowed_shots, ...)
+    sources: list[SourceInfo]
+    shots: list[Shot]
+    rhythm: Rhythm
+    audio_source_id: str
+    started_at: str | None = None  # the evening's start, for clock times in reasons
+    edit_id: str = "edit-0001"
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def mmss(t: float) -> str:
+    t = max(0.0, t)
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def clock_text(t: float, started_at: str | None) -> str:
+    if started_at:
+        try:
+            return (datetime.fromisoformat(started_at) + timedelta(seconds=t)).strftime("%H:%M:%S")
+        except ValueError:
+            pass
+    return mmss(t)
+
+
+def _near(sorted_ts: list[float], t: float, gap: float) -> bool:
+    """A time in `sorted_ts` within `gap` of t, but not the same instant."""
+    i = bisect.bisect_left(sorted_ts, t - gap)
+    while i < len(sorted_ts) and sorted_ts[i] < t + gap:
+        if abs(sorted_ts[i] - t) > SAME_CUT:
+            return True
+        i += 1
+    return False
+
+
+def _between(ts: list[float], lo: float, hi: float) -> bool:
+    """A time of `ts` strictly inside (lo, hi), not counting one at either end."""
+    i = bisect.bisect_right(ts, lo + SAME_CUT)
+    return i < len(ts) and ts[i] < hi - SAME_CUT
+
+
+def _on_exact(ts: list[float], t: float) -> bool:
+    i = bisect.bisect_left(ts, t - SAME_CUT)
+    return i < len(ts) and ts[i] <= t + SAME_CUT
+
+
+def _on(ts: list[float], t: float) -> bool:
+    i = bisect.bisect_left(ts, t - TOL)
+    return i < len(ts) and ts[i] <= t + TOL
+
+
+@dataclass
+class Cand:
+    """A track (a source's own picture at clip time) or a borrowed shot."""
+    key: str
+    src: SourceInfo
+    shot: Shot | None = None   # borrowed: the shot the picture comes from
+    usable: float = 0.0        # borrowed: longest picture that keeps the margins
+    distance: float = 0.0      # borrowed: seconds between its picture and the peak
+
+    @property
+    def borrowed(self) -> bool:
+        return self.shot is not None
+
+
+# ---------------------------------------------------------------- the plan
+
+
+class Planner:
+    def __init__(self, inp: EditInput, cfg: dict | None = None):
+        self.inp, self.cfg = inp, cfg or load_config()
+        self.m = inp.moment
+        self.src = {s.id: s for s in inp.sources}
+        self.shots_of: dict[str, list[Shot]] = {}
+        for sh in sorted(inp.shots, key=lambda x: (x.source_id, x.start_t)):
+            self.shots_of.setdefault(sh.source_id, []).append(sh)
+        # the director's cuts: boundaries between consecutive shots of an edited source
+        self.regie: dict[str, list[float]] = {
+            sid: [sh.start_t for sh in shots[1:]] for sid, shots in self.shots_of.items()
+            if sid in self.src and self.src[sid].edited}
+        self.all_regie = sorted(t for ts in self.regie.values() for t in ts)
+
+    # ------------------------------------------------------------ step 1
+    def coverage(self) -> tuple[float, float]:
+        audio = self.src.get(self.inp.audio_source_id)
+        video = [s for s in self.inp.sources if s.has_video and s.archive]
+        if audio is None or not audio.archive or not video:
+            raise EditError("nu există arhivă cu sunet și imagine pentru această fază")
+        lo = max(min(a for a, _ in audio.archive), min(min(a for a, _ in s.archive) for s in video))
+        hi = min(max(b for _, b in audio.archive), max(max(b for _, b in s.archive) for s in video))
+        if hi - lo < 1.0:
+            raise EditError("arhiva nu acoperă faza")
+        return lo, hi
+
+    def rhythmic(self, lo: float, hi: float) -> bool:
+        r, a, b = self.inp.rhythm, self.m["start_t"], self.m["end_t"]
+        if r.tempo is None:
+            return False
+        beats = [x for x in r.beats if a - 2 <= x <= b + 2]
+        downs = [x for x in r.downbeats if lo - TOL <= x <= hi + TOL]
+        quiet = sum(max(0.0, min(b, e) - max(a, s)) for s, e in r.no_rhythm)
+        return len(beats) >= 8 and len(downs) >= 2 and quiet < 0.5 * (b - a)
+
+    def bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
+        m, rules = self.m, self.inp.rules
+        max_len = float(rules["max_len_s"])
+        peak = m["peak_t"]
+        if not rhythmic:
+            a = max(lo, m["start_t"])
+            b = min(hi, m["end_t"], a + max_len)
+            return a, b
+        downs = [d for d in self.inp.rhythm.downbeats if lo - 1e-6 <= d <= hi + 1e-6]
+        before = [d for d in downs if d <= m["start_t"] + TOL and peak - d <= max_len - 1]
+        if before:
+            # the latest downbeat that does not open on a flash of the director's previous shot
+            gap = self.cfg["regie_gap_s"]
+            pick = [d for d in before[::-1][:3] if not _between(self.all_regie, d, d + gap)]
+            a = (pick or before[::-1])[0]
+        else:  # the moment starts at the edge of the recording: the clip is shorter
+            after = [d for d in downs if d < peak - 1]
+            a = after[0] if after else max(lo, m["start_t"])
+        ends = [d for d in downs if d > max(peak, a) + 1 and d - a <= max_len + TOL]
+        good = [d for d in ends if d >= m["end_t"] - TOL]
+        if good:
+            gap = self.cfg["regie_gap_s"]
+            pick = [d for d in good[:3] if not _between(self.all_regie, d - gap, d)]
+            b = (pick or good)[0]
+        elif ends and (ends[-1] >= hi - 4.0 or a + max_len - ends[-1] < 4.0):
+            b = ends[-1]  # the recording ends first, or the longest length is reached
+        else:  # the beats stop before the reaction ends: keep the reaction, off the bar
+            b = min(hi, m["end_t"], a + max_len)
+        return a, b
+
+    # ------------------------------------------------------------ step 2
+    def grid(self, a: float, b: float, rhythmic: bool) -> tuple[list[float], list[bool], float]:
+        """(slot boundaries, is a bar start, slot length in s)."""
+        r = self.inp.rhythm
+        if rhythmic:
+            beats = sorted(x for x in r.beats if a + TOL < x < b - TOL)
+            pts = [a] + beats + [b]
+            gaps = sorted(y - x for x, y in zip(pts, pts[1:]))
+            # the tracker's tempo (slope of the beat times); the median gap is on its 20 ms grid
+            period = 60.0 / r.tempo if r.tempo else gaps[len(gaps) // 2]
+            bpm = 60.0 / period
+            while bpm > 160:  # every other beat, counted from the downbeat the clip starts on
+                pts = pts[:-1][::2] + [b] if len(pts) > 2 else pts
+                bpm, period = bpm / 2, period * 2
+            while bpm < 80:
+                pts = [x for p, q in zip(pts, pts[1:]) for x in (p, (p + q) / 2)] + [b]
+                bpm, period = bpm * 2, period / 2
+            pts = self._merge_tiny(pts, 0.4 * period)
+            return pts, [_on(r.downbeats, p) for p in pts], period
+        # without rhythm: one-second slots, ends snapped to shot boundaries
+        bounds = sorted(t for t in self.all_regie if a + 0.5 <= t <= b - 0.5)
+        pts, k = [a], 1
+        while a + k < b - 0.5:  # whole seconds from the clip start, or the shot boundary near one
+            t = a + k
+            j = bisect.bisect_left(bounds, t - 0.5)
+            if j < len(bounds) and abs(bounds[j] - t) <= 0.5:
+                t = bounds[j]
+            if t - pts[-1] >= 0.5:
+                pts.append(t)
+            k += 1
+        pts.append(b)
+        pts = self._merge_tiny(pts, 0.5)
+        return pts, [True] * len(pts), 1.0
+
+    @staticmethod
+    def _merge_tiny(pts: list[float], least: float) -> list[float]:
+        out = [pts[0]]
+        for p in pts[1:-1]:
+            if p - out[-1] >= least:
+                out.append(p)
+        if len(out) > 1 and pts[-1] - out[-1] < least:
+            out.pop()
+        return out + [pts[-1]]
+
+    # ------------------------------------------------------------ step 3
+    def shot_at(self, sid: str, a: float, b: float) -> Shot | None:
+        best, ov = None, 0.0
+        for sh in self.shots_of.get(sid, []):
+            o = min(b, sh.end_t) - max(a, sh.start_t)
+            if o > ov:
+                best, ov = sh, o
+        return best
+
+    def candidates(self, a: float, b: float) -> list[Cand]:
+        tracks = [Cand(key=s.id, src=s) for s in sorted(self.inp.sources, key=lambda s: s.id)
+                  if s.has_video]
+        if not self.inp.rules.get("borrowed_shots"):
+            return tracks
+        cfg, peak = self.cfg, self.m["peak_t"]
+        margin = cfg["borrow_margin_s"]
+        pool = []
+        for sh in self.inp.shots:
+            s = self.src.get(sh.source_id)
+            if s is None or not s.has_video or sh.angle not in BORROWABLE or not self._synced(s):
+                continue
+            if sh.end_t > a - 1e-6 and sh.start_t < b + 1e-6:
+                continue  # inside the clip: that is not borrowing
+            usable = sh.end_t - sh.start_t - 2 * margin
+            mid = (sh.start_t + sh.end_t) / 2
+            if usable < 1.0 or abs(mid - peak) > cfg["borrow_reach_s"]:
+                continue
+            if not s.covers(sh.start_t + margin, sh.end_t - margin):
+                continue
+            pool.append((BORROWABLE.index(sh.angle), round(abs(mid - peak), 3), sh.id, sh, usable))
+        pool.sort(key=lambda x: x[:3])
+        # the nearest of each kind in turn (crowd, wide, aerial, crowd, ...), so a long
+        # wide shot is still there when every crowd shot is too short for the gap
+        by_kind = [[x for x in pool if x[0] == k] for k in range(len(BORROWABLE))]
+        picked = []
+        while len(picked) < cfg["borrow_max"] and any(by_kind):
+            for group in by_kind:
+                if group and len(picked) < cfg["borrow_max"]:
+                    picked.append(group.pop(0))
+        return tracks + [Cand(key=f"borrow:{sh.id}", src=self.src[sh.source_id], shot=sh,
+                              usable=u, distance=d) for _, d, _, sh, u in picked]
+
+    @staticmethod
+    def _synced(s: SourceInfo) -> bool:
+        return s.reference or s.sync_state == "locked"
+
+    def look(self, cand: Cand, a: float, b: float) -> tuple[str, float, str] | None:
+        """(angle, angle confidence, shot id) of the candidate's picture in [a, b], or
+        None when it has none there (no archive, or a non-scene shot in it)."""
+        if cand.borrowed:
+            return cand.shot.angle, cand.shot.confidence, cand.shot.id
+        s = cand.src
+        if not s.covers(a, b):
+            return None
+        if not s.edited:
+            angle = s.angle if s.angle in EDITABLE else None
+            return (angle, 1.0, s.id) if angle else None
+        for sh in self.shots_of.get(s.id, []):
+            if sh.angle not in EDITABLE and min(b, sh.end_t) - max(a, sh.start_t) > SAME_CUT:
+                return None  # a black frame or a card inside the slot
+        sh = self.shot_at(s.id, a, b)
+        if sh is None or sh.angle not in EDITABLE:
+            return None
+        return sh.angle, sh.confidence, sh.id
+
+    # ------------------------------------------------------------ costs
+    def roles(self, pts: list[float]) -> list[str]:
+        peak, a = self.m["peak_t"], pts[0]
+        n = len(pts) - 1
+        pk = next((k for k in range(n) if pts[k] <= peak < pts[k + 1]), n - 1)
+        out = []
+        for k in range(n):
+            if k == pk:
+                out.append("peak")
+            elif pk < k <= pk + self.cfg["after_slots"]:
+                out.append("after")
+            elif pts[k] < a + self.cfg["open_s"] - 1e-6:
+                out.append("open")
+            else:
+                out.append("build" if k < pk else "tail")
+        return out
+
+    def slot_terms(self, cand: Cand, angle: str, conf: float, role: str) -> dict[str, float]:
+        cfg = self.cfg
+        s = cand.src
+        if s.reference or not self._synced(s):
+            sync = 0.0 if s.reference else cfg["unsynced"]
+        else:
+            sync = cfg["sync_weight"] * max(0.0, 1 - s.sync_confidence / cfg["sync_good"])
+        return {"role": cfg["role_weight"][role] * cfg["role_angle"][role].get(angle, 0.5),
+                "vis": cfg["visibility_weight"] * (1 - cfg["visibility"].get(angle, 0.5)),
+                "conf": cfg["angle_conf_weight"] * (1 - max(0.0, min(1.0, conf))),
+                "sync": sync}
+
+    def length_cost(self, n: int) -> float:
+        cfg = self.cfg
+        if n < cfg["min_beats"]:
+            return cfg["short_run_per_beat"] * (cfg["min_beats"] - n)
+        return cfg["long_run_per_beat"] * max(0, n - cfg["max_beats"])
+
+    # ------------------------------------------------------------ step 4
+    def plan(self) -> c.Edit:
+        lo, hi = self.coverage()
+        rhythmic = self.rhythmic(lo, hi)
+        a, b = self.bounds(lo, hi, rhythmic)
+        pts, on_bar, period = self.grid(a, b, rhythmic)
+        cands = self.candidates(a, b)
+        view = [[self.look(cd, pts[k], pts[k + 1]) for k in range(len(pts) - 1)] for cd in cands]
+        covered = [any(row[k] is not None for row in view) for k in range(len(pts) - 1)]
+        if not all(covered):
+            pts, on_bar, view = self._trim(pts, on_bar, view, covered)
+        try:
+            return self._solve(pts, on_bar, period, rhythmic, cands, view)
+        except EditError:
+            if not any(cd.borrowed for cd in cands):
+                raise
+        # the inserts cannot bridge a stretch without live picture: keep the live stretch
+        live = [any(v is not None for cd, row in zip(cands, view) if not cd.borrowed
+                    for v in (row[k],)) for k in range(len(pts) - 1)]
+        pts, on_bar, view = self._trim(pts, on_bar, view, live)
+        return self._solve(pts, on_bar, period, rhythmic, cands, view)
+
+    def _trim(self, pts, on_bar, view, covered):
+        """A stretch with no usable picture (a card, a black frame, a hole in the
+        capture): the clip keeps the covered stretch around the peak, cut on a bar."""
+        peak = self.m["peak_t"]
+        pk = next((k for k in range(len(covered)) if pts[k] <= peak < pts[k + 1]), None)
+        if pk is None or not covered[pk]:
+            raise EditError("nicio imagine nu acoperă vârful fazei")
+        s0, s1 = pk, pk + 1
+        while s0 > 0 and covered[s0 - 1]:
+            s0 -= 1
+        while s1 < len(covered) and covered[s1]:
+            s1 += 1
+        bars0 = [k for k in range(s0, pk + 1) if on_bar[k]]
+        bars1 = [k for k in range(pk + 1, s1 + 1) if on_bar[k]]
+        s0 = bars0[0] if bars0 and s0 > 0 else s0
+        s1 = bars1[-1] if bars1 and s1 < len(covered) else s1
+        return pts[s0:s1 + 1], on_bar[s0:s1 + 1], [row[s0:s1] for row in view]
+
+    def _solve(self, pts, on_bar, period, rhythmic, cands, view) -> c.Edit:
+        n = len(pts) - 1
+        roles = self.roles(pts)
+        cfg = self.cfg
+        cap = cfg["max_beats"] + 1
+        a, b = pts[0], pts[-1]
+        terms = [[None if v is None else self.slot_terms(cd, v[0], v[1], roles[k])
+                  for k, v in enumerate(row)] for cd, row in zip(cands, view)]
+        cost = [[INF if t is None else sum(t.values()) for t in row] for row in terms]
+        bidx = {i: j for j, i in enumerate(i for i, cd in enumerate(cands) if cd.borrowed)}
+
+        def cut_ok(i: int, j: int, k: int) -> bool:
+            t = pts[k]
+            gap = cfg["regie_gap_s"]
+            for cd in (cands[i], cands[j]):
+                if not cd.borrowed and cd.src.edited and _near(self.regie.get(cd.src.id, []), t, gap):
+                    return False
+            return True
+
+        def edge(i: int, t: float, inward: float) -> float:
+            cd = cands[i]
+            if cd.borrowed or not cd.src.edited:
+                return 0.0
+            lo_, hi_ = sorted((t, t + inward))
+            return 1.0 if _between(self.regie.get(cd.src.id, []), lo_, hi_) else 0.0
+
+        # dp state: (candidate, run length in slots (capped), borrowed used) -> (cost, back)
+        layers: list[dict] = []
+        cur: dict = {}
+        for i, cd in enumerate(cands):
+            if cost[i][0] == INF or (cd.borrowed and pts[1] - pts[0] > cd.usable):
+                continue
+            extra = edge(i, pts[0], cfg["regie_gap_s"])
+            if cd.borrowed:
+                extra += cfg["borrow"] + cfg["borrow_per_s"] * cd.distance
+            mask = (1 << bidx[i]) if cd.borrowed else 0
+            cur[(i, 1, mask)] = (cost[i][0] + extra, None)
+        layers.append(cur)
+        for k in range(1, n):
+            nxt: dict = {}
+
+            def offer(key, val, back):
+                if val < nxt.get(key, (INF,))[0]:
+                    nxt[key] = (val, back)
+
+            for (i, run, mask), (val, _) in cur.items():
+                cd = cands[i]
+                # go on with the same picture
+                if cost[i][k] < INF:
+                    if cd.borrowed:
+                        ok = run + 1 <= cfg["max_beats"] and pts[k + 1] - pts[k - run] <= cd.usable
+                        run2 = run + 1
+                    else:
+                        ok = True
+                        same_shot = view[i][k][2] == view[i][k - 1][2]
+                        run2 = min(run + 1, cap) if same_shot else 1  # the director cut: a new shot
+                    if ok:
+                        extra = cfg["long_run_per_beat"] if run2 > cfg["max_beats"] else 0.0
+                        if not cd.borrowed and run2 == 1:
+                            extra += self.length_cost(run)  # the director's cut ends a run too
+                        offer((i, run2, mask), val + cost[i][k] + extra, (i, run, mask))
+                # one of our cuts, to another picture
+                for j, cj in enumerate(cands):
+                    if j == i or cost[j][k] == INF or not cut_ok(i, j, k):
+                        continue
+                    if cj.borrowed and (cd.borrowed or (mask >> bidx[j]) & 1):
+                        continue  # an insert goes back to the live picture before the next one
+                    if cj.borrowed and pts[k + 1] - pts[k] > cj.usable:
+                        continue
+                    extra = self.length_cost(run)
+                    if view[j][k][0] == view[i][k - 1][0]:
+                        extra += cfg["repeat_angle"]
+                    if not on_bar[k]:
+                        extra += cfg["off_bar_cut"]
+                    mask2 = mask
+                    if cj.borrowed:
+                        extra += cfg["borrow"] + cfg["borrow_per_s"] * cj.distance
+                        mask2 |= 1 << bidx[j]
+                    offer((j, 1, mask2), val + cost[j][k] + extra, (i, run, mask))
+            cur = nxt
+            layers.append(cur)
+        best, best_key = INF, None
+        for key, (val, _) in cur.items():
+            i, run, _ = key
+            total = val + self.length_cost(run) + edge(i, pts[n], -cfg["regie_gap_s"])
+            if total < best:
+                best, best_key = total, key
+        if best_key is None:
+            raise EditError("nicio imagine nu acoperă tot clipul")
+        path = [best_key]
+        for k in range(n - 1, 0, -1):
+            path.append(layers[k][path[-1]][1])
+        path.reverse()
+        chosen = [key[0] for key in path]
+        self.pts, self.rhythmic_ = pts, rhythmic
+        return self._edit(pts, period, rhythmic, cands, chosen, view, roles)
+
+    # ------------------------------------------------------------ step 5: the cuts and reasons
+    def _edit(self, pts, period, rhythmic, cands, chosen, view, roles) -> c.Edit:
+        runs: list[tuple[int, int, int]] = []  # (candidate, first slot, last slot + 1)
+        for k, i in enumerate(chosen):
+            if runs and runs[-1][0] == i:
+                runs[-1] = (i, runs[-1][1], k + 1)
+            else:
+                runs.append((i, k, k + 1))
+        # pieces: (candidate, start, end, angle, slot from, slot to, director's cut at start)
+        pieces: list[list] = []
+        for i, k0, k1 in runs:
+            cd = cands[i]
+            if cd.borrowed:
+                pieces.append([i, pts[k0], pts[k1], cd.shot.angle, k0, k1, False])
+                continue
+            start, kf = pts[k0], k0  # a run on a director-cut source holds the director's cuts
+            for k in range(k0 + 1, k1):
+                if view[i][k][2] != view[i][k - 1][2]:
+                    cut_t = self._regie_cut_in(cd.src.id, pts[k - 1], pts[k + 1]) or pts[k]
+                    pieces.append([i, start, cut_t, view[i][k - 1][0], kf, k, start != pts[k0]])
+                    start, kf = cut_t, k
+            pieces.append([i, start, pts[k1], view[i][k1 - 1][0], kf, k1, start != pts[k0]])
+        # one rounded boundary list: neighbouring cuts share their boundary exactly;
+        # a piece shorter than one output frame goes to its neighbour
+        for p in pieces:
+            p[1], p[2] = round(p[1], 3), round(p[2], 3)
+        kept: list[list] = []
+        for p in pieces:
+            if p[2] - p[1] < 1 / 30:
+                if kept:
+                    kept[-1][2] = p[2]
+                else:
+                    pieces[pieces.index(p) + 1][1] = p[1]
+                continue
+            kept.append(p)
+        cuts, prev_angle = [], None
+        for p in kept:
+            i, s0, e0, angle, kf, kt, by_director = p
+            cd = cands[i]
+            if by_director:
+                role = self._top_role(roles, kf, kt)
+                reason = (self._role_text(role, WORD.get(angle, "imaginea")) + f"; tăietura regiei la "
+                          f"{mmss(s0)}" if role in ("peak", "after")
+                          else f"transmisia: regia trece pe {SHORT.get(angle, 'altă imagine')} la {mmss(s0)}")
+            else:
+                reason = self._reason(cands, i, kf, kt, view, roles, prev_angle, chosen)
+                if not rhythmic and kf > 0 and _on_exact(self.all_regie, pts[kf]):
+                    reason += "; fără ritm, tăietura cade pe granița secvenței"
+            pic = None
+            if cd.borrowed:
+                pic = round(cd.shot.start_t + (cd.shot.end_t - cd.shot.start_t - (e0 - s0)) / 2, 3)
+            cuts.append(c.Cut(
+                source_id=cd.src.id, start_t=s0, end_t=e0, angle=angle,
+                beats=round((e0 - s0) / period, 2), borrowed=cd.borrowed,
+                crop=[c.CropKey(t=s0, cx=0.5, cy=0.5, w=round(crop_width(cd.src), 4))],
+                visibility=self.cfg["visibility"].get(angle, 0.5), reason=reason,
+                picture_start_t=pic, offset_s=round(cd.src.offset_s, 4)))
+            prev_angle = angle
+        return c.Edit(id=self.inp.edit_id, moment_id=self.m["id"], profile_id=self.inp.profile_id,
+                      tempo_bpm=round(60.0 / period, 1) if rhythmic else None,
+                      clip_start_t=cuts[0].start_t, clip_end_t=cuts[-1].end_t,
+                      audio_source_id=self.inp.audio_source_id, cuts=cuts)
+
+    @staticmethod
+    def _top_role(roles: list[str], k0: int, k1: int) -> str:
+        return min((roles[k] for k in range(k0, max(k1, k0 + 1))),
+                   key=["peak", "after", "open", "build", "tail"].index)
+
+    def _regie_cut_in(self, sid: str, a: float, b: float) -> float | None:
+        ts = [t for t in self.regie.get(sid, []) if a < t < b]
+        return ts[0] if ts else None
+
+    def _reason(self, cands, i, k0, k1, view, roles, prev_angle, chosen) -> str:
+        """The cost term that decided this piece against the best alternative."""
+        cfg, cd = self.cfg, cands[i]
+        angle = view[i][k0][0]
+        role = self._top_role(roles, k0, k1)
+        if cd.borrowed:
+            return self._role_text(role, f"{SHORT[angle]} din "
+                                         f"{clock_text(cd.shot.start_t, self.inp.started_at)}, împrumutat")
+        when = self._role_text(role, WORD.get(angle, "imaginea"))
+
+        def parts(j: int) -> dict[str, float] | None:
+            out = {"role": 0.0, "vis": 0.0, "conf": 0.0, "sync": 0.0}
+            for k in range(k0, k1):
+                v = view[j][k]
+                if v is None:
+                    return None
+                for name, x in self.slot_terms(cands[j], v[0], v[1], roles[k]).items():
+                    out[name] += x
+            out["repeat"] = cfg["repeat_angle"] if prev_angle and view[j][k0][0] == prev_angle else 0.0
+            cj = cands[j]
+            out["borrow"] = (cfg["borrow"] + cfg["borrow_per_s"] * cj.distance) if cj.borrowed else 0.0
+            if cj.borrowed and (k1 - k0 > cfg["max_beats"]
+                                or self.pts[k1] - self.pts[k0] > cj.usable):
+                return None
+            return out
+
+        mine = parts(i)
+        before = chosen[k0 - 1] if k0 > 0 else None
+        alts = [(sum(p.values()), j, p) for j in range(len(cands))
+                if j not in (i, before) and (p := parts(j)) is not None]
+        if not alts:
+            return f"{when}; e singura imagine de aici"
+        _, j, alt = min(alts, key=lambda x: (x[0], x[1]))
+        term = max(alt, key=lambda name: (alt[name] - mine[name], name))
+        if alt[term] - mine[term] <= 1e-9:
+            term = "role"
+        extra = {"vis": "se vede cel mai bine în cadrul vertical",
+                 "repeat": f"schimbă unghiul după {WORD.get(prev_angle, 'cadrul dinainte')}",
+                 "sync": f"sursa „{cd.src.name}” e sincronizată sigur pe sunet",
+                 "conf": "unghiul se recunoaște sigur aici",
+                 "borrow": "fără împrumut: imaginea din aceeași clipă"}.get(term)
+        return when if extra is None else f"{when}; {extra}"
+
+    def _role_text(self, role: str, phrase: str) -> str:
+        if role == "open":
+            return f"deschiderea: {phrase}"
+        if role == "peak":
+            return f"vârful, chiar când {CAUSE.get(self.m.get('kind', ''), 'vine vârful')}: {phrase}"
+        if role == "after":
+            return f"la o bătaie după vârf, sala răspunde: {phrase}"
+        if role == "build":
+            return f"înaintea vârfului: {phrase}"
+        return f"finalul, cât se liniștește sala: {phrase}"
+
+
+def crop_width(src: SourceInfo) -> float:
+    """Width of a centred 9:16 crop, as a fraction of the source's width."""
+    if not src.width or not src.height:
+        return 0.3164
+    return min(1.0, src.height * 9 / 16 / src.width)
+
+
+def plan(inp: EditInput, cfg: dict | None = None) -> c.Edit:
+    return Planner(inp, cfg).plan()
+
+
+def regie_cuts(inp: EditInput) -> dict[str, list[float]]:
+    """The director's cuts of every edited source (for checks)."""
+    return Planner(inp).regie
