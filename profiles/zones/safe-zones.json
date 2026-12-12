@@ -1,6 +1,6 @@
 {
   "format": "grefier-safe-zones/1",
-  "note": "Reserved zones of the 9:16 phone frame (1080 x 1920), written by block B3. Each value is a fraction of the frame: top/bottom of the height, left/right of the width. Text, the name band and the AI mark must stay out of them. A10 reads `union` (a clip goes to both platforms). This file sits in profiles/zones/ because engine.core.fixtures loads every profiles/*.json as a Profile (extra keys forbidden, and test_fixtures asserts style is None until A10); A10 can copy `union` into style.safe_zones.",
+  "note": "Reserved zones of the 9:16 phone frame (1080 x 1920), written by block B3. Each value is a fraction of the frame: top/bottom of the height, left/right of the width. Text, the name band and the AI mark must stay out of them. `verified` is true only when every side was confirmed on an official platform page; `verified_sides` lists the sides that were. A10 reads `union` (a clip goes to both platforms). This file sits in profiles/zones/ because engine.core.fixtures loads every profiles/*.json as a Profile (extra keys forbidden, and test_fixtures asserts style is None until A10); A10 can copy `union` into style.safe_zones.",
   "frame": {"width": 1080, "height": 1920},
   "platforms": {
     "tiktok": {
@@ -11,6 +11,7 @@
       "right_column": {"right": 0.278, "from_top": 0.4375},
       "pixels": "240 top, 660 bottom, 120 each side; from y = 840 down the like/comment/share column widens the right margin to 300",
       "verified": false,
+      "verified_sides": [],
       "source": {
         "official": "https://ads.tiktok.com/help/article/tiktok-reservation-topview?lang=en",
         "official_says": "No margins on the page: it points to a downloadable zip of safe-zone templates (feed stage stricter than open screen; 'may not cover all devices'). The zip was not opened.",
@@ -29,7 +30,8 @@
       "left": 0.06,
       "right": 0.06,
       "pixels": "269 top, 672 bottom, 65 each side",
-      "verified": "partial: bottom only",
+      "verified": false,
+      "verified_sides": ["bottom"],
       "source": {
         "official": "https://developers.facebook.com/documentation/ads-commerce/marketing-api/creative/reels-ads",
         "official_says": "Keep the bottom 35% of your 9:16 creative free of text, logos, and other key elements. No top or side values.",

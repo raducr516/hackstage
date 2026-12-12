@@ -29,12 +29,21 @@ The sheet is plain text, one item per line, times as `s`, `m:ss` or `m:ss.s`:
 
 Angle words: larg/wide, mediu/medium, apropiat/closeup, public/crowd,
 aerian/aerial, altceva/other. A phase line is `start peak end kind
-[strength 1-3] [note]`. A cut line is `time angle [camN] [note]`.
+[strength 1-3] [note]` (a number right after the kind is always read as the
+strength, so a note cannot start with a number). A cut line is
+`time angle [camN] [note]`. A section title is a "#" line whose whole text is
+one of the words above; any other "#" line is a comment.
+
+`check` separates errors (the file is wrong, measure_shots must not use it) from
+warnings (unusual but allowed by the contract: a shot under 0.25 s, overlapping
+phases). `from-sheet` never writes the output file when there is an error.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -49,23 +58,45 @@ ANGLE_WORDS = {
 SECTIONS = {"cuts": "cuts", "taieturi": "cuts", "tăieturi": "cuts",
             "phases": "phases", "faze": "phases",
             "peaks": "peaks", "varfuri": "peaks", "vârfuri": "peaks"}
-MIN_SHOT_S = 0.25  # shorter than six frames: almost surely a typo
+MIN_SHOT_S = 0.25  # shorter than six frames: allowed (CONTRACT section 9), but worth a look
 
 
 def _num(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
-def check(doc: dict) -> list[str]:
-    """All problems found, in Romanian, empty when the file is good."""
+def review(doc) -> tuple[list[str], list[str]]:
+    """(errors, warnings), in Romanian. No errors: measure_shots can use the file."""
     if not isinstance(doc, dict):
-        return ["fișierul nu e un obiect JSON"]
+        return ["fișierul nu e un obiect JSON"], []
     fmt = doc.get("format")
+    warn: list[str] = []
     if fmt == TRUTH:
-        return _check_truth(doc)
+        return _check_truth(doc, warn), warn
     if fmt == REPLAYED:
-        return _check_replayed(doc)
-    return [f"`format` trebuie să fie `{TRUTH}` sau `{REPLAYED}`, nu {fmt!r}"]
+        return _check_replayed(doc), warn
+    return [f"`format` trebuie să fie `{TRUTH}` sau `{REPLAYED}`, nu {fmt!r}"], warn
+
+
+def check(doc) -> list[str]:
+    """All errors found, empty when the file is good (warnings apart)."""
+    return review(doc)[0]
+
+
+def _list(doc: dict, key: str, err: list[str]) -> list:
+    v = doc.get(key)
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        err.append(f"`{key}` trebuie să fie o listă")
+        return []
+    return v
+
+
+def _text(obj: dict, keys, where: str, err: list[str]) -> None:
+    for k in keys:
+        if k in obj and not isinstance(obj[k], str):
+            err.append(f"{where}: `{k}` trebuie să fie text")
 
 
 def _check_head(doc: dict) -> tuple[list[str], float | None]:
@@ -83,8 +114,9 @@ def _in(t, dur) -> bool:
     return _num(t) and t >= 0 and (dur is None or t <= dur)
 
 
-def _check_truth(doc: dict) -> list[str]:
+def _check_truth(doc: dict, warn: list[str]) -> list[str]:
     err, dur = _check_head(doc)
+    _text(doc, ("made_by", "note", "tempo_note"), "fișierul", err)
     shots = doc.get("shots")
     if not isinstance(shots, list) or not shots:
         return err + ["`shots` trebuie să fie o listă cu cel puțin o secvență"]
@@ -105,26 +137,46 @@ def _check_truth(doc: dict) -> list[str]:
         if prev is not None and t <= prev:
             err.append(f"{where}: începe la {t} s, nu după secvența dinainte ({prev} s)")
         elif prev is not None and t - prev < MIN_SHOT_S:
-            err.append(f"{where}: e la {t - prev:.3f} s după cea dinainte, sub {MIN_SHOT_S} s")
-        if s.get("angle") not in ANGLES:
-            err.append(f"{where}: unghiul {s.get('angle')!r} nu e unul din {sorted(ANGLES)}")
+            warn.append(f"{where}: e la {t - prev:.3f} s după cea dinainte, sub {MIN_SHOT_S} s "
+                        "(se poate, dar verificați)")
+        angle = s.get("angle")
+        if not isinstance(angle, str) or angle not in ANGLES:
+            err.append(f"{where}: unghiul {angle!r} nu e unul din {sorted(ANGLES)}")
+        _text(s, ("source", "note"), where, err)
         prev = t
     if "tempo_bpm" in doc and not (_num(doc["tempo_bpm"]) and 40 <= doc["tempo_bpm"] <= 250):
         err.append("`tempo_bpm` trebuie să fie între 40 și 250")
-    for i, p in enumerate(doc.get("phases") or [], 1):
+    prev_p = None  # the phase before, when it was well formed
+    for i, p in enumerate(_list(doc, "phases", err), 1):
         where = f"faza {i}"
         if not isinstance(p, dict) or not all(_in(p.get(k), dur) for k in ("start_s", "peak_s", "end_s")):
             err.append(f"{where}: `start_s`, `peak_s`, `end_s` trebuie să fie în filmare")
             continue
         if not p["start_s"] <= p["peak_s"] <= p["end_s"] or p["start_s"] == p["end_s"]:
             err.append(f"{where}: trebuie început ≤ vârf ≤ sfârșit, cu început < sfârșit")
-        if not isinstance(p.get("kind"), str) or not p["kind"]:
+        if not isinstance(p.get("kind"), str) or not p["kind"].strip():
             err.append(f"{where}: `kind` lipsește (de exemplu drop, refren, urale)")
-        if "strength" in p and p["strength"] not in (1, 2, 3):
-            err.append(f"{where}: `strength` e 1, 2 sau 3")
-    for i, p in enumerate(doc.get("crowd_peaks") or [], 1):
+        st = p.get("strength")
+        if "strength" in p and not (isinstance(st, int) and not isinstance(st, bool) and st in (1, 2, 3)):
+            err.append(f"{where}: `strength` e 1, 2 sau 3, nu {st!r}")
+        _text(p, ("note",), where, err)
+        if prev_p is not None:
+            if p["start_s"] < prev_p["start_s"]:
+                err.append(f"{where}: începe la {p['start_s']} s, înaintea fazei dinainte "
+                           f"({prev_p['start_s']} s); scrieți fazele în ordine")
+            elif p["start_s"] < prev_p["end_s"]:
+                warn.append(f"{where}: se suprapune cu faza dinainte (începe la {p['start_s']} s, "
+                            f"aceea se termină la {prev_p['end_s']} s)")
+        prev_p = p
+    prev_t = None
+    for i, p in enumerate(_list(doc, "crowd_peaks", err), 1):
         if not isinstance(p, dict) or not _in(p.get("t_s"), dur):
             err.append(f"vârful {i}: `t_s` trebuie să fie în filmare")
+            continue
+        _text(p, ("note",), f"vârful {i}", err)
+        if prev_t is not None and p["t_s"] <= prev_t:
+            err.append(f"vârful {i}: e la {p['t_s']} s, nu după vârful dinainte ({prev_t} s)")
+        prev_t = p["t_s"]
     return err
 
 
@@ -159,7 +211,21 @@ def parse_time(s: str) -> float:
     m = re.fullmatch(r"(?:(\d+):)?(\d+(?:[.,]\d+)?)", s.strip())
     if not m:
         raise ValueError(f"timp de neînțeles: {s!r} (scrieți 75, 1:15 sau 1:15.5)")
-    return round(int(m.group(1) or 0) * 60 + float(m.group(2).replace(",", ".")), 3)
+    sec = float(m.group(2).replace(",", "."))
+    if m.group(1) is not None and sec >= 60:
+        raise ValueError(f"timp de neînțeles: {s!r} (după minute, secundele sunt sub 60)")
+    return round(int(m.group(1) or 0) * 60 + sec, 3)
+
+
+def _number(s: str) -> float:
+    if not re.fullmatch(r"\d+(?:[.,]\d+)?", s):
+        raise ValueError(f"număr de neînțeles: {s!r}")
+    return float(s.replace(",", "."))
+
+
+def _section(line: str) -> str | None:
+    """The section a "#" line opens, or None for a comment."""
+    return SECTIONS.get(" ".join(line.lstrip("#").split()).lower())
 
 
 def from_sheet(text: str, video: str, duration_s: float, made_by: str = "") -> dict:
@@ -174,13 +240,11 @@ def from_sheet(text: str, video: str, duration_s: float, made_by: str = "") -> d
             continue
         try:
             if line.startswith("#"):
-                word = line.lstrip("#").strip().split(" ")[0].lower()
-                if word in SECTIONS:
-                    section = SECTIONS[word]
+                section = _section(line) or section
                 continue  # any other "#" line is a comment
             parts = line.split()
             if parts[0].lower() == "tempo":
-                doc["tempo_bpm"] = float(parts[1].replace(",", "."))
+                doc["tempo_bpm"] = _number(parts[1])
                 if len(parts) > 2:
                     doc["tempo_note"] = " ".join(parts[2:])
             elif section == "cuts":
@@ -200,7 +264,9 @@ def from_sheet(text: str, video: str, duration_s: float, made_by: str = "") -> d
                 ph = {"start_s": parse_time(parts[0]), "peak_s": parse_time(parts[1]),
                       "end_s": parse_time(parts[2]), "kind": parts[3]}
                 rest = parts[4:]
-                if rest and rest[0] in ("1", "2", "3"):
+                if rest and re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", rest[0]):
+                    if rest[0] not in ("1", "2", "3"):
+                        raise ValueError(f"tăria e 1, 2 sau 3, nu {rest[0]}")
                     ph["strength"] = int(rest.pop(0))
                 if rest:
                     ph["note"] = " ".join(rest)
@@ -236,34 +302,62 @@ def main(argv=None) -> int:
     if a.cmd == "check":
         bad = 0
         for p in a.files:
+            warns: list[str] = []
             try:
-                errs = check(json.loads(Path(p).expanduser().read_text(encoding="utf-8")))
-            except (OSError, json.JSONDecodeError) as e:
+                errs, warns = review(load(p))
+            except (OSError, ValueError) as e:
                 errs = [f"nu se poate citi: {e}"]
-            print(f"{p}: {'bun' if not errs else f'{len(errs)} probleme'}")
+            print(f"{p}: {_verdict(errs, warns)}")
             for e in errs:
                 print(f"  - {e}")
+            for w in warns:
+                print(f"  - avertisment: {w}")
             bad += bool(errs)
         return 1 if bad else 0
 
     try:
         doc = from_sheet(Path(a.sheet).expanduser().read_text(encoding="utf-8"),
                          a.video, a.duration, a.made_by)
-    except ValueError as e:
+    except (OSError, ValueError) as e:
         print(f"{a.sheet}: {e}", file=sys.stderr)
         return 1
-    errs = check(doc)
-    out = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
-    if a.out:
-        Path(a.out).expanduser().write_text(out, encoding="utf-8")
-    else:
-        sys.stdout.write(out)
+    errs, warns = review(doc)
     for e in errs:
         print(f"  - {e}", file=sys.stderr)
-    if a.out:
-        print(f"{a.out}: {len(doc['shots'])} secvențe, {len(doc.get('phases', []))} faze, "
-              f"{'bun' if not errs else f'{len(errs)} probleme'}", file=sys.stderr)
-    return 1 if errs else 0
+    for w in warns:
+        print(f"  - avertisment: {w}", file=sys.stderr)
+    summary = (f"{len(doc['shots'])} secvențe, {len(doc.get('phases', []))} faze, "
+               f"{_verdict(errs, warns)}")
+    if errs:
+        kept = f"; {a.out} NU a fost scris (rămâne cum era)" if a.out else ""
+        print(f"{a.sheet}: {summary}{kept}", file=sys.stderr)
+        return 1
+    out = json.dumps(doc, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    if not a.out:
+        sys.stdout.write(out)
+        return 0
+    dest = Path(a.out).expanduser()
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.write_text(out, encoding="utf-8")
+    os.replace(tmp, dest)  # all or nothing: a crash never leaves half a file
+    print(f"{a.out}: {summary}", file=sys.stderr)
+    return 0
+
+
+def _verdict(errs, warns) -> str:
+    if errs:
+        return f"{len(errs)} probleme"
+    return f"bun, {len(warns)} avertismente" if warns else "bun"
+
+
+def _no_constant(name: str):
+    raise ValueError(f"{name} nu e un număr permis")
+
+
+def load(path) -> dict:
+    """A JSON file, refusing NaN and Infinity (Python's json accepts them)."""
+    return json.loads(Path(path).expanduser().read_text(encoding="utf-8"),
+                      parse_constant=_no_constant)
 
 
 if __name__ == "__main__":
