@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Pornește motorul Grefier. Deocamdată: serverul în „mod exemplu”.
+# Portul: GREFIER_PORT (implicit 8701 pentru copia A).
+set -euo pipefail
+cd "$(dirname "$0")"
+PORT="${GREFIER_PORT:-8701}"
+HOST="${GREFIER_HOST:-127.0.0.1}"
+if [ ! -x .venv/bin/python ]; then
+  "${UV:-$HOME/.local/bin/uv}" sync
+fi
+echo "Grefier: mod exemplu pe http://$HOST:$PORT (sănătate: /api/health)"
+exec .venv/bin/python -m uvicorn engine.server.app:app --host "$HOST" --port "$PORT"

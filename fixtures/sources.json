@@ -1,0 +1,76 @@
+[
+  {
+    "id": "src-wide",
+    "name": "Cameră largă",
+    "input_kind": "file",
+    "uri": "~/hackstage-date/proba-3min/wide.mp4",
+    "angle": "wide",
+    "rights": "own",
+    "start_position_s": 0.0,
+    "offset_s": 0.0,
+    "sync_confidence": 1.0,
+    "sync_state": "locked",
+    "avoid_regions": [],
+    "capture_state": "running",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.0,
+    "has_audio": true,
+    "message": ""
+  },
+  {
+    "id": "src-close",
+    "name": "Cameră scenă",
+    "input_kind": "file",
+    "uri": "~/hackstage-date/proba-3min/close.mp4",
+    "angle": "closeup",
+    "rights": "written_consent",
+    "start_position_s": 0.0,
+    "offset_s": 1.37,
+    "sync_confidence": 0.92,
+    "sync_state": "locked",
+    "avoid_regions": [],
+    "capture_state": "running",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.0,
+    "has_audio": true,
+    "message": ""
+  },
+  {
+    "id": "src-tv",
+    "name": "Transmisie organizator",
+    "input_kind": "stream_url",
+    "uri": "http://127.0.0.1:9000/live/program.m3u8",
+    "angle": "broadcast",
+    "rights": "organizer_preview",
+    "start_position_s": 12.0,
+    "offset_s": -0.48,
+    "sync_confidence": 0.41,
+    "sync_state": "searching",
+    "avoid_regions": [
+      {
+        "kind": "promo_band",
+        "x": 0.0,
+        "y": 0.86,
+        "w": 1.0,
+        "h": 0.14,
+        "label": "banda promoțională"
+      },
+      {
+        "kind": "logo",
+        "x": 0.86,
+        "y": 0.04,
+        "w": 0.11,
+        "h": 0.08,
+        "label": "logo"
+      }
+    ],
+    "capture_state": "running",
+    "width": 1920,
+    "height": 1080,
+    "fps": 25.0,
+    "has_audio": true,
+    "message": ""
+  }
+]

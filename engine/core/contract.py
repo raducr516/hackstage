@@ -1,0 +1,512 @@
+"""The contract between engine modules and the interface.
+
+CONTRACT.md describes these models in words; this file is the source of truth
+for field names and types. Every fixture in fixtures/ validates against it.
+
+Time convention: every `*_t` field is show-clock time in seconds (float).
+show_t = source_t + source.offset_s. Wall-clock fields (`*_at`) are ISO-8601
+strings with timezone.
+"""
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+CONTRACT_VERSION = "0.1.0"
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", use_enum_values=True)
+
+
+# ---------------------------------------------------------------- enums
+
+
+class InputKind(str, Enum):
+    file = "file"
+    device = "device"
+    stream_url = "stream_url"
+
+
+class Angle(str, Enum):
+    wide = "wide"
+    medium = "medium"
+    closeup = "closeup"
+    crowd = "crowd"
+    broadcast = "broadcast"  # „transmisie”: a source that is already edited
+    unknown = "unknown"
+
+
+class Rights(str, Enum):
+    own = "own"  # „al nostru”
+    written_consent = "written_consent"  # „cu acord scris”
+    organizer_preview = "organizer_preview"  # „material organizator: doar previzualizare”
+
+
+class SyncState(str, Enum):
+    searching = "searching"  # „caută”
+    locked = "locked"  # „prinsă”
+    lost = "lost"  # „pierdută”
+
+
+class CaptureState(str, Enum):
+    idle = "idle"
+    starting = "starting"
+    running = "running"
+    ended = "ended"  # source file reached its end
+    failed = "failed"
+    refused = "refused"  # rejected at start (VFR, AV1, no audio...)
+
+
+class RegionKind(str, Enum):
+    promo_band = "promo_band"
+    logo = "logo"
+    other = "other"
+
+
+class JournalKind(str, Enum):
+    sound = "sound"  # „sunet”: crowd, applause, cheering
+    music = "music"  # „muzică”: beats, drops, tempo
+    scene = "scene"  # „scenă”: shots, people, light
+    speech = "speech"  # „vorbă”
+    marker = "marker"  # „marcaj”: the „Asta!” button
+    system = "system"  # „sistem”: process events, gaps, errors
+
+
+class MomentStatus(str, Enum):
+    detected = "detected"  # „detectată”
+    pending = "pending"  # „în așteptare”
+    ready = "ready"  # „gata”
+    edited = "edited"  # „montată”
+    expired = "expired"  # „expirată”
+    dropped = "dropped"  # „lăsată”
+
+
+class MomentOrigin(str, Enum):
+    editor = "editor"  # Redactorul (Claude)
+    local = "local"  # local scoring
+    marker = "marker"  # „Asta!” from the phone
+    chat = "chat"
+
+
+class ClipStatus(str, Enum):
+    rendering = "rendering"  # „se randează”
+    ready = "ready"  # „gata”
+    review = "review"  # „de văzut”
+    approved = "approved"  # „aprobat”
+    rejected = "rejected"  # „respins”
+    sent = "sent"  # „trimis”
+
+
+class ProcessName(str, Enum):
+    capture = "capture"
+    analysis = "analysis"
+    brain = "brain"
+    render = "render"
+    server = "server"
+
+
+class ProcessState(str, Enum):
+    idle = "idle"
+    running = "running"
+    stopped = "stopped"
+    failed = "failed"
+
+
+class ClockMode(str, Enum):
+    example = "example"  # replaying fixtures
+    live = "live"
+
+
+class EditorMode(str, Enum):
+    local = "local"  # local scoring only, no API calls (D8 without „da”)
+    recorded = "recorded"  # recorded answers
+    live = "live"  # real API calls
+
+
+# ---------------------------------------------------------------- shared pieces
+
+
+class Region(Model):
+    """Rectangle in normalised source coordinates (0..1, origin top-left)."""
+
+    kind: RegionKind
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+    label: str = ""
+
+
+class Interval(Model):
+    start_t: float
+    end_t: float
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.end_t < self.start_t:
+            raise ValueError("end_t < start_t")
+        return self
+
+
+# ---------------------------------------------------------------- core objects
+
+
+class Source(Model):
+    id: str
+    name: str
+    input_kind: InputKind
+    uri: str
+    angle: Angle
+    rights: Rights
+    start_position_s: float = Field(ge=0, description="where playback starts in the source")
+    offset_s: float = Field(description="show_t = source_t + offset_s")
+    sync_confidence: float = Field(ge=0, le=1)
+    sync_state: SyncState
+    avoid_regions: list[Region] = []
+    capture_state: CaptureState
+    width: int | None = None
+    height: int | None = None
+    fps: float | None = None
+    has_audio: bool = True
+    message: str = ""  # Romanian, shown when refused or failed
+
+
+class Segment(Model):
+    source_id: str
+    index: int = Field(ge=0)
+    start_t: float
+    end_t: float
+    file: str
+
+
+class Shot(Interval):
+    """A coverage interval of one source, the unit the edit chooses from."""
+
+    id: str
+    source_id: str
+    angle: Angle
+    confidence: float = Field(ge=0, le=1)
+    thumbnail: str | None = None
+
+
+class JournalLine(Model):
+    """Append-only. `seq` grows strictly."""
+
+    seq: int = Field(ge=0)
+    t: float
+    kind: JournalKind
+    source_id: str | None = None
+    angle: Angle | None = None
+    text: str  # short, Romanian
+    values: dict[str, float] = {}
+    confidence: float = Field(ge=0, le=1)
+
+
+class ScoreParts(Model):
+    """Plan 6.5: 25 + 25 + 20 + 15 + 15 = 100."""
+
+    hook: float = Field(ge=0, le=25)  # primele două secunde
+    strength: float = Field(ge=0, le=25)  # forța momentului
+    clarity: float = Field(ge=0, le=20)  # se înțelege fără context
+    reaction: float = Field(ge=0, le=15)  # reacția sălii
+    quality: float = Field(ge=0, le=15)  # imagine și sunet
+
+    @property
+    def total(self) -> float:
+        return self.hook + self.strength + self.clarity + self.reaction + self.quality
+
+
+class Moment(Model):
+    id: str
+    kind: str  # e.g. drop, singalong, crowd_roar, speech, marker
+    start_t: float
+    peak_t: float
+    end_t: float
+    status: MomentStatus
+    subject: str = ""
+    score: ScoreParts
+    score_total: float = Field(ge=0, le=100)
+    confidence: float = Field(ge=0, le=1)
+    reason: str  # one sentence, Romanian
+    top_text: str = ""
+    post_text: str = ""
+    safety_flags: list[str] = []
+    origin: MomentOrigin
+    created_at: str
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if not (self.start_t <= self.peak_t <= self.end_t):
+            raise ValueError("need start_t <= peak_t <= end_t")
+        if abs(self.score.total - self.score_total) > 0.01:
+            raise ValueError("score_total must equal the sum of score parts")
+        return self
+
+
+class ScoreWeights(Model):
+    hook: float = 25
+    strength: float = 25
+    clarity: float = 20
+    reaction: float = 15
+    quality: float = 15
+
+
+class ProfileRules(Model):
+    weights: ScoreWeights
+    ready_min_score: float = 70
+    ready_min_confidence: float = 0.6
+    edit_min_score: float = 50
+    min_len_s: float
+    max_len_s: float
+    target_len_s: float
+    borrowed_shots: bool
+
+    @model_validator(mode="after")
+    def _lengths(self):
+        if not (self.min_len_s <= self.target_len_s <= self.max_len_s):
+            raise ValueError("need min_len_s <= target_len_s <= max_len_s")
+        return self
+
+
+class Profile(Model):
+    id: str
+    name: str
+    rules: ProfileRules
+    style: dict[str, Any] | None = None  # filled in by block A10
+
+
+class CropKey(Model):
+    """Crop centre and width in normalised source coordinates at show time t."""
+
+    t: float
+    cx: float = Field(ge=0, le=1)
+    cy: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+
+
+class Cut(Interval):
+    source_id: str
+    angle: Angle
+    beats: float = Field(ge=0)
+    borrowed: bool = False  # taken from outside the moment window
+    crop: list[CropKey] = []
+    visibility: float = Field(ge=0, le=1, description="how visible the subject is")
+    reason: str = ""
+
+
+class Edit(Model):
+    """„Montajul”."""
+
+    id: str
+    moment_id: str
+    profile_id: str
+    tempo_bpm: float | None = None  # None = no rhythm, cuts on seconds
+    clip_start_t: float
+    clip_end_t: float
+    audio_source_id: str
+    cuts: list[Cut]
+
+    @model_validator(mode="after")
+    def _cuts_cover(self):
+        if self.clip_end_t <= self.clip_start_t:
+            raise ValueError("empty clip")
+        if self.cuts:
+            if abs(self.cuts[0].start_t - self.clip_start_t) > 0.05:
+                raise ValueError("first cut must start at clip_start_t")
+            if abs(self.cuts[-1].end_t - self.clip_end_t) > 0.05:
+                raise ValueError("last cut must end at clip_end_t")
+            for a, b in zip(self.cuts, self.cuts[1:]):
+                if abs(a.end_t - b.start_t) > 0.05:
+                    raise ValueError("cuts must be contiguous")
+        return self
+
+
+class ClipFiles(Model):
+    clean: str | None = None  # without the text layer
+    final: str | None = None
+    poster: str | None = None
+
+
+class ClipTexts(Model):
+    top_text: str = ""
+    post_text: str = ""
+    name_band: str = ""
+
+
+class Clip(Model):
+    id: str
+    moment_id: str
+    edit_id: str
+    profile_id: str
+    style_id: str
+    files: ClipFiles
+    status: ClipStatus
+    rights: Rights
+    texts: ClipTexts
+    duration_s: float = Field(gt=0)
+    width: int = 1080
+    height: int = 1920
+    timings_s: dict[str, float] = {}  # e.g. cut, reframe, text, total, latency
+    created_at: str
+
+
+# ---------------------------------------------------------------- data for the interface
+
+
+class Beats(Model):
+    source_id: str
+    window: Interval
+    tempo_bpm: float | None
+    beats: list[float]
+    downbeats: list[float] = []
+    no_rhythm: list[Interval] = []
+
+
+class SignalSeries(Model):
+    name: str  # e.g. loudness, crowd, cheer, motion, light, potential
+    unit: str = ""
+    t0: float
+    dt: float = Field(gt=0)
+    values: list[float]
+
+
+class Signals(Model):
+    series: list[SignalSeries]  # „potential” is the moment-potential curve
+
+
+class ChatRequest(Model):
+    id: str
+    text: str
+    clip_id: str | None = None
+    moment_id: str | None = None
+    created_at: str
+
+
+class ChatReply(Model):
+    request_id: str
+    text: str
+    action: Literal["recut", "restyle", "retext", "new_moment", "none"]
+    clip_id: str | None = None  # resulting clip, if any
+    status: Literal["working", "done", "failed"]
+    created_at: str
+
+
+class Chat(Model):
+    requests: list[ChatRequest] = []
+    replies: list[ChatReply] = []
+
+
+class Cost(Model):
+    mode: EditorMode
+    spent_usd: float = Field(ge=0)
+    spent_last_hour_usd: float = Field(ge=0)
+    cap_total_usd: float = Field(ge=0)
+    cap_hour_usd: float = Field(ge=0)
+    calls: int = Field(ge=0)
+
+
+class ProcessStatus(Model):
+    name: ProcessName
+    state: ProcessState
+    pid: int | None = None
+    heartbeat_at: str | None = None
+    lag_s: float | None = None
+    message: str = ""
+
+
+class Figures(Model):
+    """„Cifrele serii”."""
+
+    sources: int = 0
+    shots: int = 0
+    journal_lines: int = 0
+    moments: int = 0
+    clips_ready: int = 0
+    clips_review: int = 0
+    clips_approved: int = 0
+    journal_lag_s: float | None = None
+    median_clip_latency_s: float | None = None
+    median_render_s: float | None = None
+
+
+class ShowClock(Model):
+    mode: ClockMode
+    now_t: float
+    speed: float = Field(gt=0)  # 1 or 4
+    started_at: str
+
+
+class State(Model):
+    """Everything the interface needs, as returned by GET /api/state."""
+
+    contract_version: str
+    clock: ShowClock
+    sources: list[Source]
+    segments: list[Segment] = []
+    shots: list[Shot]
+    journal: list[JournalLine]
+    moments: list[Moment]
+    edits: list[Edit]
+    clips: list[Clip]
+    profiles: list[Profile]
+    beats: list[Beats]
+    signals: Signals
+    chat: Chat
+    cost: Cost
+    processes: list[ProcessStatus]
+    figures: Figures
+
+
+# ---------------------------------------------------------------- WebSocket and errors
+
+EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
+    "hello": State,  # first message on connect: full snapshot
+    "clock": ShowClock,
+    "source.updated": Source,
+    "segment.added": Segment,
+    "shot.added": Shot,
+    "journal.appended": JournalLine,
+    "moment.created": Moment,
+    "moment.updated": Moment,
+    "edit.created": Edit,
+    "clip.created": Clip,
+    "clip.updated": Clip,
+    "beats.updated": Beats,
+    "signals.appended": Signals,
+    "chat.reply": ChatReply,
+    "cost.updated": Cost,
+    "process.updated": ProcessStatus,
+    "figures.updated": Figures,
+    "error": None,  # data is ErrorBody
+}
+
+EventType = Literal[
+    "hello", "clock", "source.updated", "segment.added", "shot.added",
+    "journal.appended", "moment.created", "moment.updated", "edit.created",
+    "clip.created", "clip.updated", "beats.updated", "signals.appended",
+    "chat.reply", "cost.updated", "process.updated", "figures.updated", "error",
+]
+
+
+class ErrorBody(Model):
+    code: str  # machine code, snake_case english
+    message: str  # Romanian, shown to the user
+    details: dict[str, Any] = {}
+
+
+class ErrorResponse(Model):
+    error: ErrorBody
+
+
+class Event(Model):
+    type: EventType
+    seq: int = Field(ge=0)
+    t: float  # show clock when emitted
+    data: dict[str, Any]
+
+    def payload(self) -> BaseModel:
+        cls = EVENT_PAYLOADS[self.type] or ErrorBody
+        return cls.model_validate(self.data)

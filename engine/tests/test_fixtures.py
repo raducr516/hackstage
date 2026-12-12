@@ -1,0 +1,81 @@
+"""Fixtures must validate against the contract, so they never fall behind it."""
+import json
+from pathlib import Path
+
+import pytest
+
+from engine.core import contract as c
+from engine.core.fixtures import FIXTURE_MODELS, load_state, load_events, load_profiles
+
+ROOT = Path(__file__).resolve().parents[2]
+FIX = ROOT / "fixtures"
+
+EXPECTED_COUNTS = {
+    "sources": 3, "shots": 12, "journal": 40, "moments": 2, "edits": 1, "clips": 3,
+}
+
+
+@pytest.mark.parametrize("name", sorted(FIXTURE_MODELS))
+def test_fixture_file_validates(name):
+    model, many = FIXTURE_MODELS[name]
+    data = json.loads((FIX / f"{name}.json").read_text())
+    items = data if many else [data]
+    assert items, name
+    for item in items:
+        model.model_validate(item)
+
+
+def test_counts_match_card():
+    for name, n in EXPECTED_COUNTS.items():
+        assert len(json.loads((FIX / f"{name}.json").read_text())) == n, name
+    edit = json.loads((FIX / "edits.json").read_text())[0]
+    assert len(edit["cuts"]) == 8
+
+
+def test_no_unlisted_fixture_files():
+    on_disk = {p.stem for p in FIX.glob("*.json")}
+    assert on_disk == set(FIXTURE_MODELS)
+
+
+def test_cross_references():
+    s = load_state()
+    src = {x.id for x in s.sources}
+    assert {x.source_id for x in s.shots} <= src
+    assert {x.source_id for x in s.journal if x.source_id} <= src
+    seqs = [x.seq for x in s.journal]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs), "journal only grows"
+    moments = {m.id for m in s.moments}
+    edits = {e.id for e in s.edits}
+    profiles = {p.id for p in s.profiles}
+    for e in s.edits:
+        assert e.moment_id in moments and e.profile_id in profiles
+        assert {cut.source_id for cut in e.cuts} <= src
+    for clip in s.clips:
+        assert clip.moment_id in moments and clip.edit_id in edits
+        assert clip.profile_id in profiles
+        assert 10 <= clip.duration_s <= 35
+        assert (clip.width, clip.height) == (1080, 1920)
+
+
+def test_example_state_runs_local_only():
+    assert load_state().cost.mode == c.EditorMode.local.value
+
+
+def test_events_validate_and_are_ordered():
+    events = load_events()
+    assert events[0].type == "hello"
+    assert [e.seq for e in events] == list(range(len(events)))
+    for e in events:
+        e.payload()
+    assert {e.type for e in events} >= {"journal.appended", "moment.created", "clip.created"}
+
+
+def test_profiles_label_and_ugc():
+    profiles = {p.id: p for p in load_profiles()}
+    assert set(profiles) == {"label", "ugc"}
+    assert (profiles["label"].rules.min_len_s, profiles["label"].rules.max_len_s) == (15, 35)
+    assert (profiles["ugc"].rules.min_len_s, profiles["ugc"].rules.max_len_s) == (10, 25)
+    for p in profiles.values():
+        w = p.rules.weights
+        assert w.hook + w.strength + w.clarity + w.reaction + w.quality == 100
+        assert p.style is None  # style is added by block A10

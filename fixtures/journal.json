@@ -1,0 +1,467 @@
+[
+  {
+    "seq": 0,
+    "t": 0.0,
+    "kind": "system",
+    "source_id": null,
+    "angle": null,
+    "text": "Seara a pornit: 3 surse",
+    "values": {},
+    "confidence": 1.0
+  },
+  {
+    "seq": 1,
+    "t": 0.5,
+    "kind": "system",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Captura pornită: Cameră largă",
+    "values": {},
+    "confidence": 1.0
+  },
+  {
+    "seq": 2,
+    "t": 0.6,
+    "kind": "system",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "text": "Captura pornită: Cameră scenă",
+    "values": {},
+    "confidence": 1.0
+  },
+  {
+    "seq": 3,
+    "t": 0.7,
+    "kind": "system",
+    "source_id": "src-tv",
+    "angle": "broadcast",
+    "text": "Captura pornită: Transmisie organizator",
+    "values": {},
+    "confidence": 1.0
+  },
+  {
+    "seq": 4,
+    "t": 3.2,
+    "kind": "speech",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Artistul salută publicul",
+    "values": {
+      "words": 6.0
+    },
+    "confidence": 0.74
+  },
+  {
+    "seq": 5,
+    "t": 6.0,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Aplauze",
+    "values": {
+      "applause": 0.81
+    },
+    "confidence": 0.8
+  },
+  {
+    "seq": 6,
+    "t": 9.4,
+    "kind": "speech",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "„Ce faceți, București?”",
+    "values": {
+      "words": 3.0
+    },
+    "confidence": 0.69
+  },
+  {
+    "seq": 7,
+    "t": 11.0,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Urale",
+    "values": {
+      "cheer": 0.77
+    },
+    "confidence": 0.76
+  },
+  {
+    "seq": 8,
+    "t": 12.0,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Fără ritm între 0 și 12 s",
+    "values": {},
+    "confidence": 0.85
+  },
+  {
+    "seq": 9,
+    "t": 12.4,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Începe piesa, 128 BPM",
+    "values": {
+      "bpm": 128.0
+    },
+    "confidence": 0.92
+  },
+  {
+    "seq": 10,
+    "t": 14.1,
+    "kind": "system",
+    "source_id": "src-close",
+    "angle": null,
+    "text": "Sincronizare prinsă: +1,37 s",
+    "values": {
+      "offset_s": 1.37
+    },
+    "confidence": 0.92
+  },
+  {
+    "seq": 11,
+    "t": 18.0,
+    "kind": "scene",
+    "source_id": "src-tv",
+    "angle": "crowd",
+    "text": "Cadru pe public",
+    "values": {
+      "people": 41.0
+    },
+    "confidence": 0.82
+  },
+  {
+    "seq": 12,
+    "t": 22.0,
+    "kind": "scene",
+    "source_id": "src-close",
+    "angle": "medium",
+    "text": "Plan mediu pe solist",
+    "values": {
+      "people": 2.0
+    },
+    "confidence": 0.71
+  },
+  {
+    "seq": 13,
+    "t": 25.5,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Publicul cântă",
+    "values": {
+      "singing": 0.58
+    },
+    "confidence": 0.61
+  },
+  {
+    "seq": 14,
+    "t": 30.0,
+    "kind": "scene",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Cadru larg pe scenă",
+    "values": {
+      "people": 5.0
+    },
+    "confidence": 0.9
+  },
+  {
+    "seq": 15,
+    "t": 34.8,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Refren",
+    "values": {
+      "loudness": -9.2
+    },
+    "confidence": 0.73
+  },
+  {
+    "seq": 16,
+    "t": 41.0,
+    "kind": "scene",
+    "source_id": "src-tv",
+    "angle": "crowd",
+    "text": "Mâini sus în public",
+    "values": {
+      "motion": 0.66
+    },
+    "confidence": 0.7
+  },
+  {
+    "seq": 17,
+    "t": 47.0,
+    "kind": "scene",
+    "source_id": "src-tv",
+    "angle": "broadcast",
+    "text": "Transmisia schimbă cadrul",
+    "values": {},
+    "confidence": 0.74
+  },
+  {
+    "seq": 18,
+    "t": 52.3,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Aplauze scurte",
+    "values": {
+      "applause": 0.44
+    },
+    "confidence": 0.55
+  },
+  {
+    "seq": 19,
+    "t": 58.0,
+    "kind": "scene",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "text": "Prim-plan pe solist",
+    "values": {
+      "people": 1.0
+    },
+    "confidence": 0.88
+  },
+  {
+    "seq": 20,
+    "t": 63.7,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Strofă, energie scăzută",
+    "values": {
+      "loudness": -16.4
+    },
+    "confidence": 0.68
+  },
+  {
+    "seq": 21,
+    "t": 70.2,
+    "kind": "scene",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Lumini stroboscopice: ignorate la tăieturi",
+    "values": {
+      "flash": 0.93
+    },
+    "confidence": 0.88
+  },
+  {
+    "seq": 22,
+    "t": 74.0,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Crește tensiunea înainte de drop",
+    "values": {
+      "rise": 0.71
+    },
+    "confidence": 0.77
+  },
+  {
+    "seq": 23,
+    "t": 78.0,
+    "kind": "scene",
+    "source_id": "src-wide",
+    "angle": "crowd",
+    "text": "Publicul sare",
+    "values": {
+      "motion": 0.84
+    },
+    "confidence": 0.79
+  },
+  {
+    "seq": 24,
+    "t": 84.5,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Urale puternice",
+    "values": {
+      "cheer": 0.91
+    },
+    "confidence": 0.89
+  },
+  {
+    "seq": 25,
+    "t": 88.0,
+    "kind": "marker",
+    "source_id": null,
+    "angle": null,
+    "text": "Asta! de pe telefon",
+    "values": {},
+    "confidence": 1.0
+  },
+  {
+    "seq": 26,
+    "t": 92.0,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Drop",
+    "values": {
+      "loudness": -5.1,
+      "onset": 0.97
+    },
+    "confidence": 0.94
+  },
+  {
+    "seq": 27,
+    "t": 92.4,
+    "kind": "scene",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "text": "Confetti pe scenă",
+    "values": {
+      "light": 0.88
+    },
+    "confidence": 0.81
+  },
+  {
+    "seq": 28,
+    "t": 95.0,
+    "kind": "scene",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "text": "Solistul sare pe marginea scenei",
+    "values": {
+      "people": 1.0
+    },
+    "confidence": 0.86
+  },
+  {
+    "seq": 29,
+    "t": 99.0,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Publicul strigă refrenul",
+    "values": {
+      "singing": 0.83
+    },
+    "confidence": 0.8
+  },
+  {
+    "seq": 30,
+    "t": 104.0,
+    "kind": "system",
+    "source_id": null,
+    "angle": null,
+    "text": "Fază detectată: drop la 1:32",
+    "values": {
+      "score": 84.0
+    },
+    "confidence": 0.78
+  },
+  {
+    "seq": 31,
+    "t": 110.0,
+    "kind": "system",
+    "source_id": null,
+    "angle": null,
+    "text": "Montaj gata: 8 tăieturi, 30 s",
+    "values": {
+      "cuts": 8.0
+    },
+    "confidence": 1.0
+  },
+  {
+    "seq": 32,
+    "t": 118.0,
+    "kind": "system",
+    "source_id": null,
+    "angle": null,
+    "text": "Clip randat în 21,4 s",
+    "values": {
+      "render_s": 21.4
+    },
+    "confidence": 1.0
+  },
+  {
+    "seq": 33,
+    "t": 120.0,
+    "kind": "scene",
+    "source_id": "src-wide",
+    "angle": "crowd",
+    "text": "Telefoane ridicate în public",
+    "values": {
+      "people": 60.0
+    },
+    "confidence": 0.79
+  },
+  {
+    "seq": 34,
+    "t": 126.4,
+    "kind": "music",
+    "source_id": "src-wide",
+    "angle": null,
+    "text": "Pauză scurtă, fără ritm",
+    "values": {},
+    "confidence": 0.81
+  },
+  {
+    "seq": 35,
+    "t": 132.0,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Publicul începe să cânte",
+    "values": {
+      "singing": 0.72
+    },
+    "confidence": 0.74
+  },
+  {
+    "seq": 36,
+    "t": 141.0,
+    "kind": "sound",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "Cântat în cor, vârf",
+    "values": {
+      "singing": 0.88
+    },
+    "confidence": 0.82
+  },
+  {
+    "seq": 37,
+    "t": 150.0,
+    "kind": "system",
+    "source_id": null,
+    "angle": null,
+    "text": "Fază în așteptare: cor la 2:21",
+    "values": {
+      "score": 68.0
+    },
+    "confidence": 0.55
+  },
+  {
+    "seq": 38,
+    "t": 163.0,
+    "kind": "system",
+    "source_id": "src-tv",
+    "angle": null,
+    "text": "Sincronizare transmisie: caută",
+    "values": {
+      "confidence": 0.41
+    },
+    "confidence": 0.41
+  },
+  {
+    "seq": 39,
+    "t": 176.0,
+    "kind": "speech",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "text": "„Mulțumim!”",
+    "values": {
+      "words": 1.0
+    },
+    "confidence": 0.77
+  }
+]

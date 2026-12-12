@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Testul scurt (plan 7.4). În A0: testele motorului, apoi pornește serverul
+# pe un port liber și verifică starea de sănătate, starea și WebSocket-ul.
+set -euo pipefail
+cd "$(dirname "$0")"
+PY=.venv/bin/python
+"$PY" -m pytest -q
+"$PY" -m tools.smoke_server

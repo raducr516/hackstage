@@ -1,0 +1,37 @@
+[
+  {
+    "source_id": "src-wide",
+    "index": 0,
+    "start_t": 0.0,
+    "end_t": 2.0,
+    "file": "data/archive/src-wide/seg_00000.ts"
+  },
+  {
+    "source_id": "src-wide",
+    "index": 1,
+    "start_t": 2.0,
+    "end_t": 4.0,
+    "file": "data/archive/src-wide/seg_00001.ts"
+  },
+  {
+    "source_id": "src-wide",
+    "index": 2,
+    "start_t": 4.0,
+    "end_t": 6.0,
+    "file": "data/archive/src-wide/seg_00002.ts"
+  },
+  {
+    "source_id": "src-wide",
+    "index": 3,
+    "start_t": 6.0,
+    "end_t": 8.0,
+    "file": "data/archive/src-wide/seg_00003.ts"
+  },
+  {
+    "source_id": "src-wide",
+    "index": 4,
+    "start_t": 8.0,
+    "end_t": 10.0,
+    "file": "data/archive/src-wide/seg_00004.ts"
+  }
+]

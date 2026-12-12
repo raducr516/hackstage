@@ -1,0 +1,33 @@
+# date locale ale fiecărei copii
+data/
+.superpowers/
+# secrete
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# medii și dependențe
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+dist/
+# video și audio
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.m4v
+*.m3u8
+*.wav
+*.mp3
+*.aac
+*.m4a
+*.flac
+*.ogg
+*.opus
+.DS_Store

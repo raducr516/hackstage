@@ -1,0 +1,124 @@
+# Contractul Grefier
+
+Versiunea `0.1.0` (blocul A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+
+Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
+
+## 1. Timpul
+
+- **Ceasul serii** (`*_t`): secunde, număr zecimal, de la începutul serii. Toate obiectele folosesc acest ceas.
+- **Convenția de semn:** `timpul serii = timpul sursei + offset_s`. O sursă căreia îi lipsesc primele 1,37 secunde are `offset_s = +1.37`.
+- **Ceasul de perete** (`*_at`): text ISO-8601 cu fus orar, de exemplu `2026-12-12T21:31:44+02:00`.
+- `clock.speed` e 1 sau 4. Duratele din plan se măsoară pe ceasul serii; doar limitele de rețea sunt în timp real.
+- Interfața afișează orele ca `21:39:52` și zecimalele cu virgulă. JSON-ul folosește punct.
+
+## 2. Valori de stare (cod → text în interfață)
+
+| Câmp | Valori |
+|---|---|
+| `Source.input_kind` | `file` fișier · `device` dispozitiv · `stream_url` adresă de flux |
+| `angle` | `wide` larg · `medium` mediu · `closeup` prim-plan · `crowd` public · `broadcast` transmisie · `unknown` necunoscut |
+| `rights` | `own` „al nostru” · `written_consent` „cu acord scris” · `organizer_preview` „material organizator: doar previzualizare” |
+| `Source.sync_state` | `searching` caută · `locked` prinsă · `lost` pierdută |
+| `Source.capture_state` | `idle` · `starting` · `running` · `ended` · `failed` · `refused` (refuzată la pornire; motivul în `message`) |
+| `Region.kind` | `promo_band` banda promoțională · `logo` · `other` |
+| `JournalLine.kind` | `sound` sunet · `music` muzică · `scene` scenă · `speech` vorbă · `marker` marcaj · `system` sistem |
+| `Moment.status` | `detected` detectată · `pending` în așteptare · `ready` gata · `edited` montată · `expired` expirată · `dropped` lăsată |
+| `Moment.origin` | `editor` Redactor · `local` · `marker` marcaj · `chat` |
+| `Clip.status` | `rendering` se randează · `ready` gata · `review` de văzut · `approved` aprobat · `rejected` respins · `sent` trimis |
+| `Cost.mode` | `local` scor local, fără apeluri · `recorded` răspunsuri înregistrate · `live` apeluri reale |
+| `ProcessStatus.name` | `capture` · `analysis` · `brain` · `render` · `server` |
+| `ProcessStatus.state` | `idle` · `running` · `stopped` · `failed` |
+
+Eticheta `organizer_preview` blochează descărcarea și partajarea; clipul primește colțul „folosit doar la HACKSTAGE”.
+
+## 3. Obiectele
+
+Câmpurile marcate „?” pot fi `null` sau lipsi.
+
+**Region** (dreptunghi în coordonate normalizate 0..1, origine sus-stânga): `kind, x, y, w, h, label`.
+
+**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (0..1), `sync_state, avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message`.
+
+**Segment** (bucată din arhivă, ~2 s, decodabilă singură): `source_id, index, start_t, end_t, file`.
+
+**Shot** (secvența: interval de acoperire din care alege montajul): `id, source_id, start_t, end_t, angle, confidence, thumbnail?`.
+
+**JournalLine** (jurnalul doar crește; `seq` strict crescător): `seq, t, kind, source_id?, angle?, text` (scurt, în română), `values` (dicționar nume → număr), `confidence`.
+
+**ScoreParts**: `hook` (0-25, primele două secunde), `strength` (0-25, forța momentului), `clarity` (0-20, se înțelege fără context), `reaction` (0-15, reacția sălii), `quality` (0-15, imagine și sunet).
+
+**Moment** (faza): `id` (stabil), `kind` (text liber: `drop`, `singalong`, `crowd_roar`, `speech`, `marker`…), `start_t ≤ peak_t ≤ end_t`, `status, subject, score: ScoreParts, score_total` (= suma părților), `confidence, reason` (o propoziție), `top_text, post_text, safety_flags[str], origin, created_at`.
+Reguli: scor ≥ 70 și încredere ≥ 0,6 → clipul intră „gata”; altfel „de văzut”. Scor < 50 → nu se montează. Pragurile exacte vin din profil.
+
+**Profile**: `id` (`label`, `ugc`), `name, rules, style?`.
+`rules`: `weights` (ponderile celor cinci părți, suma 100), `ready_min_score` 70, `ready_min_confidence` 0,6, `edit_min_score` 50, `min_len_s, max_len_s, target_len_s, borrowed_shots`. `style` e `null` până la blocul A10. Schimbarea stilului reface doar stratul de text; schimbarea regulilor reface montajul. Fișierele stau în `profiles/`.
+
+**CropKey**: `t, cx, cy, w` (centrul și lățimea decupajului 9:16, normalizate la sursă).
+
+**Cut** (un cadru din montaj): `source_id, start_t, end_t, angle, beats` (durata în bătăi), `borrowed, crop[CropKey], visibility` (0..1, cât de bine se vede subiectul), `reason`.
+
+**Edit** (montajul): `id, moment_id, profile_id, tempo_bpm?` (`null` = fără ritm, se taie pe secunde), `clip_start_t, clip_end_t, audio_source_id, cuts[Cut]`. Cadrele sunt lipite cap la cap și acoperă exact `[clip_start_t, clip_end_t]`.
+
+**Clip**: `id, moment_id, edit_id, profile_id, style_id, files {clean?, final?, poster?}, status, rights, texts {top_text, post_text, name_band}, duration_s, width` 1080, `height` 1920, `timings_s` (de ex. `cut`, `reframe`, `text`, `total`, `latency`), `created_at`.
+Căile din `files` sunt URL-uri relative la server (`/media/clips/<id>/final.mp4`). În modul exemplu fișierele nu există încă; interfața arată posterul lipsă ca loc gol.
+
+## 4. Datele pentru interfață
+
+- **Beats**: `source_id, window {start_t, end_t}, tempo_bpm?, beats[t], downbeats[t], no_rhythm[{start_t, end_t}]`.
+- **Signals**: `series[SignalSeries]`, fiecare cu `name, unit, t0, dt, values[]`; valoarea i e la `t0 + i·dt`. Nume folosite: `loudness` (LUFS), `crowd`, `motion`, `light`, `potential` (curba de potențial, 0..1). Pot apărea și altele.
+- **Chat**: `requests[{id, text, clip_id?, moment_id?, created_at}]`, `replies[{request_id, text, action, clip_id?, status, created_at}]`; `action` ∈ `recut, restyle, retext, new_moment, none`, `status` ∈ `working, done, failed`.
+- **Cost**: `mode, spent_usd, spent_last_hour_usd, cap_total_usd` (60), `cap_hour_usd` (6), `calls`.
+- **ProcessStatus**: `name, state, pid?, heartbeat_at?, lag_s?, message`.
+- **Figures** (cifrele serii): `sources, shots, journal_lines, moments, clips_ready, clips_review, clips_approved, journal_lag_s?, median_clip_latency_s?, median_render_s?`.
+- **ShowClock**: `mode` (`example` sau `live`), `now_t, speed, started_at`.
+
+**State** (tot ce îi trebuie interfeței): `contract_version, clock, sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures`.
+
+## 5. HTTP
+
+Serverul copiei A ascultă pe `http://127.0.0.1:8701` (portul e în `STATE-A.md`; se schimbă cu `GREFIER_PORT`). CORS e deschis pentru dezvoltare.
+
+| Cerere | Răspuns |
+|---|---|
+| `GET /api/health` | `{ok, mode, contract_version, now_t}` |
+| `GET /api/state` | `State` întreg |
+| `GET /api/<nume>` | o singură parte din `State`: `sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures, clock` |
+
+Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaugă în blocurile care le implementează și intră atunci în acest tabel.
+
+## 6. WebSocket
+
+`ws://127.0.0.1:8701/ws`. Fiecare mesaj e un **Event**: `{type, seq, t, data}`. `seq` crește de la 0 pe fiecare conexiune; `t` e ceasul serii la emitere.
+
+Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Apoi vin schimbările:
+
+| `type` | `data` |
+|---|---|
+| `clock` | ShowClock |
+| `source.updated` | Source (înlocuiește sursa cu același `id`) |
+| `segment.added` | Segment |
+| `shot.added` | Shot |
+| `journal.appended` | JournalLine |
+| `moment.created`, `moment.updated` | Moment (înlocuiește după `id`) |
+| `edit.created` | Edit |
+| `clip.created`, `clip.updated` | Clip (înlocuiește după `id`) |
+| `beats.updated` | Beats (înlocuiește după `source_id`) |
+| `signals.appended` | Signals (în exemplu: seriile întregi; în live: doar valorile noi, continuate de la `t0`) |
+| `chat.reply` | ChatReply |
+| `cost.updated` | Cost |
+| `process.updated` | ProcessStatus (înlocuiește după `name`) |
+| `figures.updated` | Figures |
+| `error` | ErrorBody |
+
+În modul exemplu serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. La reconectare, interfața primește din nou `hello` și își reface starea din el.
+
+## 7. Erorile
+
+Orice eroare HTTP are corpul `{"error": {"code", "message", "details"}}`. `code` e în engleză (`not_found`, `invalid_request`, `http_405`…), `message` e în română și se poate arăta direct. Pe WebSocket, aceeași formă vine ca `data` într-un eveniment `error`.
+
+## 8. Exemplele
+
+`fixtures/` conține o seară de 3 minute pe ceasul serii (0..180 s): 3 surse (una cu decalaj +1,37 s, una de transmisie care încă își caută sincronizarea și are banda promoțională și logo de evitat), 5 segmente, 12 secvențe, 40 de linii de jurnal, 2 faze (un drop la 92 s, montat, și un cor la 141 s, în așteptare), un montaj cu 8 cadre pe 128 BPM, 3 clipuri (gata, de văzut, se randează), plus bătăi, semnale, chat, cost, procese, cifre, ceas și `events.json` pentru reluarea pe WebSocket. Profilurile sunt în `profiles/`.
+
+Se refac cu `.venv/bin/python -m tools.make_fixtures`. Nu se editează de mână: se schimbă generatorul.

@@ -1,0 +1,12 @@
+{
+  "sources": 3,
+  "shots": 12,
+  "journal_lines": 40,
+  "moments": 2,
+  "clips_ready": 1,
+  "clips_review": 1,
+  "clips_approved": 0,
+  "journal_lag_s": 6.2,
+  "median_clip_latency_s": 47.8,
+  "median_render_s": 21.4
+}

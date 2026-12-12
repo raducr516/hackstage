@@ -1,0 +1,21 @@
+{
+  "id": "ugc",
+  "name": "UGC",
+  "rules": {
+    "weights": {
+      "hook": 30.0,
+      "strength": 25.0,
+      "clarity": 15.0,
+      "reaction": 20.0,
+      "quality": 10.0
+    },
+    "ready_min_score": 70.0,
+    "ready_min_confidence": 0.6,
+    "edit_min_score": 50.0,
+    "min_len_s": 10.0,
+    "max_len_s": 25.0,
+    "target_len_s": 15.0,
+    "borrowed_shots": true
+  },
+  "style": null
+}

@@ -1,0 +1,110 @@
+[
+  {
+    "start_t": 0.0,
+    "end_t": 30.0,
+    "id": "shot-00",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "confidence": 0.91,
+    "thumbnail": "/media/thumbs/shot-00.jpg"
+  },
+  {
+    "start_t": 0.0,
+    "end_t": 22.0,
+    "id": "shot-01",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "confidence": 0.84,
+    "thumbnail": "/media/thumbs/shot-01.jpg"
+  },
+  {
+    "start_t": 0.0,
+    "end_t": 18.0,
+    "id": "shot-02",
+    "source_id": "src-tv",
+    "angle": "broadcast",
+    "confidence": 0.77,
+    "thumbnail": "/media/thumbs/shot-02.jpg"
+  },
+  {
+    "start_t": 22.0,
+    "end_t": 58.0,
+    "id": "shot-03",
+    "source_id": "src-close",
+    "angle": "medium",
+    "confidence": 0.71,
+    "thumbnail": "/media/thumbs/shot-03.jpg"
+  },
+  {
+    "start_t": 18.0,
+    "end_t": 47.0,
+    "id": "shot-04",
+    "source_id": "src-tv",
+    "angle": "crowd",
+    "confidence": 0.82,
+    "thumbnail": "/media/thumbs/shot-04.jpg"
+  },
+  {
+    "start_t": 30.0,
+    "end_t": 78.0,
+    "id": "shot-05",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "confidence": 0.93,
+    "thumbnail": "/media/thumbs/shot-05.jpg"
+  },
+  {
+    "start_t": 58.0,
+    "end_t": 95.0,
+    "id": "shot-06",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "confidence": 0.88,
+    "thumbnail": "/media/thumbs/shot-06.jpg"
+  },
+  {
+    "start_t": 47.0,
+    "end_t": 96.0,
+    "id": "shot-07",
+    "source_id": "src-tv",
+    "angle": "broadcast",
+    "confidence": 0.74,
+    "thumbnail": "/media/thumbs/shot-07.jpg"
+  },
+  {
+    "start_t": 78.0,
+    "end_t": 120.0,
+    "id": "shot-08",
+    "source_id": "src-wide",
+    "angle": "crowd",
+    "confidence": 0.79,
+    "thumbnail": "/media/thumbs/shot-08.jpg"
+  },
+  {
+    "start_t": 95.0,
+    "end_t": 140.0,
+    "id": "shot-09",
+    "source_id": "src-close",
+    "angle": "closeup",
+    "confidence": 0.86,
+    "thumbnail": "/media/thumbs/shot-09.jpg"
+  },
+  {
+    "start_t": 96.0,
+    "end_t": 180.0,
+    "id": "shot-10",
+    "source_id": "src-tv",
+    "angle": "broadcast",
+    "confidence": 0.7,
+    "thumbnail": "/media/thumbs/shot-10.jpg"
+  },
+  {
+    "start_t": 120.0,
+    "end_t": 180.0,
+    "id": "shot-11",
+    "source_id": "src-wide",
+    "angle": "wide",
+    "confidence": 0.9,
+    "thumbnail": "/media/thumbs/shot-11.jpg"
+  }
+]
