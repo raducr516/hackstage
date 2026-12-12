@@ -1,6 +1,6 @@
 # Filmările de test
 
-Filmările nu stau în git, fiindcă sunt mari (fiecare cameră are în jur de 150 MB). Stau în două arhive atașate depozitului, la **Releases → „Filmările de test”**. Ele aparțin autorilor lor și sunt puse acolo doar pentru testarea aplicației.
+Filmările nu stau în git, fiindcă sunt mari (fiecare cameră are în jur de 150 MB). Stau în două arhive atașate depozitului, la **Releases → „Filmările de test”**. **Sursa filmărilor: cinestudy.** Cinestudy permite oricui să le folosească, cu menționarea sursei atunci când sunt publicate. Aici sunt puse doar pentru testarea aplicației.
 
 | Arhiva | Ce conține | La ce folosește |
 |---|---|---|

@@ -143,7 +143,7 @@ Filmările de lucru, probele și etichetele lor de drepturi sunt documentate în
 
 1. **CLIP ViT-L/14**: licența ponderilor nu este declarată în metadatele Hugging Face (câmpul `license` lipsește); MIT-ul codului OpenAI nu acoperă automat ponderile. De lămurit sau de înlocuit înainte de predare.
 2. **`ffmpeg-full` pe laptopul lui Cristi**: versiunea și opțiunile de compilare (`--enable-nonfree`) nu sunt verificate de pe acest laptop (de verificat cu `ffmpeg -version`; nu distribuim binarul).
-3. **Sursa și acordul scris pentru `cinestudy`**: marcate „de completat de Cristi” în [`docs/date.md`](docs/date.md).
+3. **Sursa filmărilor `cinestudy`**: cinestudy permite oricui să le folosească, cu menționarea sursei dacă sunt publicate (spus de Cristi pe 12 dec; trecut în [`docs/date.md`](docs/date.md)). Durata exactă și frecvența mixului rămân de completat acolo.
 4. **Atribuire AI parțial neconfirmabilă**: B0 (model nenotat), firul Codex „B10 detectare înaintea orarului” (neverificat dacă a produs cod în commiturile B10) și B11 (`b3cf792`, fără `Co-Authored-By`; titlul menționează „Opus”, dar configurarea curentă a firului în Cloudroom este Gemini 4 Neon).
 5. **Integrarea `origin/work-a` (`e9f5c6d`)**: adaugă `anthropic>=2.20.0` (neinstalat pe `work-b`); licența și dependențele tranzitive se verifică în `.venv` după unire.
 6. **Harta „cele mai reluate momente”**: nu a venit cu filmările; comparația din pagina Cifre nu are încă date reale.

@@ -8,7 +8,7 @@ Scris pe 12 decembrie 2026, la 13:35, din `STATE-A.md`, `presets/` și `docs/`, 
 
 | Fișier (în `~/hackstage-date/`) | Ce e | Sursa | Durată | Rezoluție, ritm | Sunet | Eticheta de drepturi |
 |---|---|---|---|---|---|---|
-| `cinestudy/BYAM cam 1_1.mp4` | „Before You Accuse Me”, camera 1 (larg); la sfârșit are un cartonaș (~234 s) | **de completat de Cristi** (de unde vin, cine a filmat, ce acord scris) | ~240 s, exact: **de completat de Cristi** | H.264 1280×720, 23,976 c/s constant | AAC stereo, același mix ca WAV-ul (corelație 0,987) | `written_consent` („cu acord scris”), hotărât de oameni la 11:27 |
+| `cinestudy/BYAM cam 1_1.mp4` | „Before You Accuse Me”, camera 1 (larg); la sfârșit are un cartonaș (~234 s) | filmări cinestudy; după spusele lui Cristi (12 dec, 21:25), cinestudy permite oricui să le folosească, cu menționarea sursei dacă sunt publicate | ~240 s, exact: **de completat de Cristi** | H.264 1280×720, 23,976 c/s constant | AAC stereo, același mix ca WAV-ul (corelație 0,987) | `written_consent` („cu acord scris”), hotărât de oameni la 11:27 |
 | `cinestudy/BYAM cam 2_1.mp4` | BYAM, camera 2 (apropiat) | idem | ~240 s | H.264 1280×720, 23,976 c/s | AAC stereo, mixul | `written_consent` |
 | `cinestudy/BYAM cam 3_1.mp4` | BYAM, camera 3 (apropiat) | idem | ~240 s | H.264 1280×720, 23,976 c/s | AAC stereo, mixul | `written_consent` |
 | `cinestudy/BYAM cam 4_1.mp4` | BYAM, camera 4 (apropiat / larg) | idem | ~240 s | H.264 1280×720, 23,976 c/s | AAC stereo, mixul | `written_consent` |
