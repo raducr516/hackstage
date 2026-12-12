@@ -335,7 +335,7 @@ def chat() -> c.Chat:
 
 def cost() -> c.Cost:
     return c.Cost(mode="local", spent_usd=1.6123, spent_last_hour_usd=0.4021,
-                  cap_total_usd=60, cap_hour_usd=6, calls=5, requests_total=41,
+                  cap_total_usd=90, cap_hour_usd=90, calls=5, requests_total=41,
                   evening_spent_usd=0.1312, evening_by_use={"vision": 0.0652, "judge": 0.066})
 
 
