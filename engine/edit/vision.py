@@ -1,7 +1,16 @@
 """What every camera shows, asked of Claude before a moment is planned (block A9T,
 decision of the people at 16:55, D8 "da").
 
-One request per moment. For a handful of instants across the moment's window
+AQ (19:20): the table is dense. An instant about every second across the
+window (at most 24), up to 3 enlarged faces per frame, a closed state per
+performer and instant (singing, mouth closed, head down, turned away, unknown)
+and per camera and instant what it shows (a face and whose, both performers,
+hands on an instrument, nothing usable; whether the face is seen). The moment is
+asked in a few requests of `chunk` instants sent at once, each with the same
+reference picture, so the letters agree. The stored answer keeps the A9T shape
+too (`derive`), which the planner and the judge read.
+
+Before AQ: one request per moment. For a handful of instants across the moment's window
 (every `every_s`, at most `max_instants`), every synced camera sends a small
 frame and enlarged crops of the faces found in it (YuNet on the full-size
 archive frame: a mouth cannot be read at thumbnail size). Every picture is
@@ -52,11 +61,14 @@ from engine.core.claude import FALLBACK_BETA
 
 CLAIM_S = 60.0               # a claim older than this is taken over (its process died)
 SHOWS = ["singer", "other_performer", "both", "hands_on_instrument", "nothing_usable"]
+KINDS = ["face", "both", "hands_on_instrument", "nothing_usable"]  # AQ: what a frame shows, asked
+STATES = ["singing", "mouth_closed", "head_down", "turned_away", "unknown"]  # AQ: per performer
+NOT_SINGING = ("mouth_closed", "head_down", "turned_away")
 THIRDS = ["left", "centre", "right", "none"]
 PERFORMERS = ["A", "B", "C", "D"]
 FULL_W, FULL_H = 1280, 720   # frames are read at this size (YuNet's input, A9)
-SMALL_W = 480                # the whole frame sent at this width
-FACE_PX = 224                # an enlarged face crop
+SMALL_W = 384                # the whole frame sent at this width (AQ: 480 -> 384, many more frames)
+FACE_PX = 192                # an enlarged face crop (AQ: 224 -> 192)
 HOLD_S = 4.5                 # an instant without an answer keeps the singer named this near
 
 SCHEMA_TABLE = """
@@ -68,26 +80,34 @@ CREATE TABLE IF NOT EXISTS vision (     -- A9T: Claude's table of the cameras, o
 );
 """
 
-SYSTEM = """You help an automatic video editor cut a short vertical clip from a live music performance filmed by several synced cameras.
+SYSTEM = """You help an automatic video editor cut a short vertical clip from a live music performance filmed by one or more synced cameras.
 
-You receive, for a few instants of the same short moment, one small frame from every camera, each followed by enlarged crops of the faces found in it. Every picture is labelled with its camera and instant. Look closely at the mouths in the face crops: a person singing has the mouth open in shapes that change from instant to instant; a microphone in front of a mouth hides it.
+First you receive a reference picture: one camera's frame with the faces found in it enlarged. The performers are named by letter from left to right as they stand in that reference picture (face 1 = A, face 2 = B, ...). Keep these letters for the same people in every camera; a performer not in the reference gets the next free letter.
 
-Answer only what the pictures show. When you cannot tell who sings at an instant, say "unknown"; never guess.
+Then, for consecutive instants about a second apart, you receive one small frame from every camera, each followed by enlarged crops of the faces found in it. Every picture is labelled with its camera and instant. Look closely at the mouths in the face crops, in every camera that shows a face: a person singing has the mouth open at the microphone, in shapes that change from instant to instant; a microphone in front of a mouth can hide it in one camera while another camera shows it clearly.
 
-1. performers: name each distinct performer you see across all cameras with a letter (A, B, ...) and a short visual description in Romanian (hair, hat, shirt), for example "bărbatul cu părul lung și cămașa albă cu dungi". The same person keeps the same letter in every camera.
-2. instants: for each instant, who sings: the performer's letter, "nobody" if nobody is singing, or "unknown".
-3. views: for each camera and instant:
-   - shows: "singer" (the person singing at that instant is the main subject), "other_performer" (the main subject is a performer who is not singing), "both" (the singer and the other performers are all visible and recognisable), "hands_on_instrument" (a close detail of hands playing, no face as subject), "nothing_usable" (blurred, black, a card, only a shirt or the top of a head, nobody).
-   - people: the letters of the performers whose face is visible.
-   - face_whole: if a vertical 9:16 window, as tall as the frame, were cut around the main subject's face, would the face be whole: both eyes and from the eyebrows to the chin, not cut by any edge of the frame? Hair cut at the top is fine. false when no face is visible.
-   - singer_third: on which third of the frame (left, centre, right) the singing person's face is, or "none" if the singer is not visible in this frame.
-   - singer_face: the number of the enlarged face crop of this camera and instant that shows the singer (1, 2, ...), or 0 if none of them does."""
+Answer only what the pictures show; never guess.
+
+1. performers: every performer's letter and a short visual description in Romanian (hair, hat, shirt), for example "bărbatul cu părul lung și cămașa albă cu dungi".
+2. states: for every instant and every performer, one of:
+   - "singing": the mouth is open at a microphone, singing;
+   - "mouth_closed": the face is seen and the mouth is closed (playing, listening);
+   - "head_down": the head is bowed, the face hidden by the head or the hair;
+   - "turned_away": the face is turned away from every camera;
+   - "unknown": no camera shows enough of this performer's face at this instant to tell.
+3. views: for every camera and instant, what the frame shows:
+   - shows: "face" (one performer's face is the main subject: a close or medium shot), "both" (two or more performers in the frame, the wide view of the stage), "hands_on_instrument" (a close detail of hands playing an instrument, no face as subject), "nothing_usable" (blurred, black, a card, only a shirt or the top of a head, nobody);
+   - who: the letters of the performers this frame shows (for hands: whose hands, if you can tell, else empty);
+   - face_visible: true when the face of the main subject (for "both": of at least one performer) is seen with its eyes, not hidden by hair, not bowed down, not turned away; false otherwise;
+   - face_whole: if a vertical 9:16 window, as tall as the frame, were cut around the main subject's face, would the face be whole: both eyes and from the eyebrows to the chin, not cut by any edge of the frame? Hair cut at the top is fine. false when no face is visible;
+   - crops: for every enlarged face crop of this camera and instant, in order, the letter of the performer it shows, or "none" (not a performer, or cannot tell)."""
 
 
 def config() -> dict:
     from engine.edit.plan import load_config
     return {**{"enabled": True, "model": claude.MODEL, "effort": claude.EFFORT, "timeout_s": 30.0,
-               "every_s": 2.0, "max_instants": 9, "faces_per_frame": 2, "max_tokens": 16000},
+               "every_s": 1.0, "max_instants": 24, "faces_per_frame": 3, "max_tokens": 16000,
+               "chunk": 5, "parallel": 5},
             **(load_config().get("vision") or {}),
             "model": claude.MODEL, "effort": claude.EFFORT}  # AW: one place for both
 
@@ -163,6 +183,41 @@ def grab_full(conn: sqlite3.Connection, root: Path, source: c.Source, times: lis
     return {t: fr for t, fr in got if fr is not None}
 
 
+def grab_batch(conn: sqlite3.Connection, root: Path, source: c.Source, times: list[float]
+               ) -> dict[float, np.ndarray]:
+    """AQ: the same frames in one ffmpeg run per camera: the archive segments over
+    the window read as one stream, and one frame kept at each show time (the frame
+    whose time is within half a frame of it). When the count does not come out
+    right (a hole, another frame rate), the one-run-per-time way above."""
+    from engine.capture.media import ffmpeg_bin
+    if not times:
+        return {}
+    fps = float(getattr(source, "fps", None) or 0) or 24000 / 1001
+    half = 0.5 / fps
+    st = [t - source.offset_s for t in times]
+    rows = conn.execute(
+        "SELECT file, source_start, source_end FROM segments WHERE source_id=? AND track='archive' "
+        "AND source_end > ? AND source_start < ? ORDER BY idx", (source.id, min(st) - 0.1, max(st) + 0.1)
+    ).fetchall()
+    if not rows or any(b["source_start"] > a["source_end"] + 0.05 for a, b in zip(rows, rows[1:])):
+        return grab_full(conn, root, source, times)
+    files = "|".join(str((Path(root) / r["file"]).resolve()) for r in rows)
+    pick = "+".join(f"between(t,{x - half:.4f},{x + half - 1e-4:.4f})" for x in st)
+    size = FULL_W * FULL_H * 3
+    cmd = [ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "error", "-copyts",
+           "-i", f"concat:{files}", "-an",
+           "-vf", f"select='{pick}',scale={FULL_W}:{FULL_H},format=rgb24",
+           "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    try:
+        run = subprocess.run(cmd, capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return grab_full(conn, root, source, times)
+    if run.returncode != 0 or len(run.stdout) != size * len(times):
+        return grab_full(conn, root, source, times)
+    return {t: np.frombuffer(run.stdout, dtype=np.uint8, count=size, offset=k * size).reshape(FULL_H, FULL_W, 3)
+            for k, t in enumerate(times)}
+
+
 def faces_of(frame: np.ndarray, most: int) -> list[tuple[float, float, float, float]]:
     """The largest faces (YuNet), as (x0, y0, x1, y1) normalised, left to right."""
     from engine.signals import people as pp
@@ -198,81 +253,108 @@ def face_crop(frame: np.ndarray, box) -> np.ndarray:
     return cv2.resize(frame[t:u, a:b], (FACE_PX, FACE_PX), interpolation=cv2.INTER_CUBIC)
 
 
+def _labelled(text: str, img: np.ndarray, quality: int = 80) -> list[dict]:
+    return [{"type": "text", "text": text},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": jpeg(img, quality)}}]
+
+
 def pictures(conn: sqlite3.Connection, root: Path, sources: list[c.Source], times: list[float],
-             faces_per_frame: int) -> tuple[list[dict], dict]:
-    """The request's content blocks (labels and images) and what was sent
-    (camera -> instant index -> face boxes), for the answer's reading."""
+             faces_per_frame: int) -> tuple[list[list[dict]], dict, list[dict]]:
+    """AQ: the pictures of every instant (one list of content blocks per instant:
+    every camera's small frame and its enlarged faces, labelled), what was sent
+    (camera -> instant index -> face boxes), and the reference blocks: the frame
+    with the most faces (ties: the earliest, then the first camera), its faces
+    enlarged; the performers are lettered left to right as they stand there, so
+    the requests of one moment, sent in parallel, use the same letters."""
     import cv2
-    blocks: list[dict] = []
+    per: list[list[dict]] = [[] for _ in times]
     sent: dict = {}
-    frames = {s.id: grab_full(conn, root, s, times) for s in sources}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:  # AQ: one run per camera, the cameras at once
+        frames = dict(zip([s.id for s in sources],
+                          pool.map(lambda s: grab_batch(conn, root, s, times), sources)))
+    best = None  # (faces, -i, -camera order), camera, i, frame, boxes
     for i, t in enumerate(times):
-        for s in sources:
+        for n, s in enumerate(sources):
             fr = frames[s.id].get(t)
             if fr is None:
                 continue
             small = cv2.resize(fr, (SMALL_W, int(SMALL_W * FULL_H / FULL_W)), interpolation=cv2.INTER_AREA)
             boxes = faces_of(fr, faces_per_frame)
             sent.setdefault(s.id, {})[i] = boxes
-            blocks.append({"type": "text", "text": f"camera {s.id} (\"{s.name}\"), instant {i} "
-                                                    f"(t = {t:.1f} s): the whole frame"})
-            blocks.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                       "data": jpeg(small)}})
+            key = (len(boxes), -i, -n)
+            if best is None or key > best[0]:
+                best = (key, s, i, fr, boxes)
+            per[i] += _labelled(f"camera {s.id} (\"{s.name}\"), instant {i} (t = {t:.1f} s): "
+                                f"the whole frame, {len(boxes)} enlarged face crop(s) follow", small)
             for k, box in enumerate(boxes):
                 x = (box[0] + box[2]) / 2
-                blocks.append({"type": "text", "text": f"camera {s.id}, instant {i}: face {k + 1} of "
-                                                        f"{len(boxes)} from the left, enlarged (its centre "
-                                                        f"at {x * 100:.0f} % of the frame's width)"})
-                blocks.append({"type": "image", "source": {"type": "base64",
-                                                           "media_type": "image/jpeg",
-                                                           "data": jpeg(face_crop(fr, box), 85)}})
-    return blocks, sent
+                per[i] += _labelled(f"camera {s.id}, instant {i}: crop {k + 1} of {len(boxes)} from the "
+                                    f"left (its centre at {x * 100:.0f} % of the frame's width)",
+                                    face_crop(fr, box), 85)
+    ref: list[dict] = []
+    if best is not None:
+        _, s, i, fr, boxes = best
+        small = cv2.resize(fr, (SMALL_W, int(SMALL_W * FULL_H / FULL_W)), interpolation=cv2.INTER_AREA)
+        ref += _labelled(f"REFERENCE picture: camera {s.id}, instant {i}. Its {len(boxes)} face(s), left "
+                         f"to right, are performers " + ", ".join(PERFORMERS[:len(boxes)] or ["(none found: "
+                         "letter the performers left to right as they stand here)"]) + ".", small)
+        for k, box in enumerate(boxes[:len(PERFORMERS)]):
+            ref += _labelled(f"REFERENCE: performer {PERFORMERS[k]}", face_crop(fr, box), 85)
+    return per, sent, ref
 
 
 # ---------------------------------------------------------------- the request
 
 
-def answer_schema(cameras: list[str], n: int) -> dict:
+def answer_schema(cameras: list[str], idx: list[int]) -> dict:
+    """AQ: per performer and instant a closed state; per camera and instant what it shows."""
     return {
         "type": "object", "additionalProperties": False,
-        "required": ["performers", "instants", "views"],
+        "required": ["performers", "states", "views"],
         "properties": {
             "performers": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False, "required": ["id", "looks"],
                 "properties": {"id": {"type": "string", "enum": PERFORMERS},
                                "looks": {"type": "string"}}}},
-            "instants": {"type": "array", "items": {
-                "type": "object", "additionalProperties": False, "required": ["i", "singer"],
-                "properties": {"i": {"type": "integer", "enum": list(range(n))},
-                               "singer": {"type": "string",
-                                          "enum": PERFORMERS + ["nobody", "unknown"]}}}},
+            "states": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False, "required": ["i", "performer", "state"],
+                "properties": {"i": {"type": "integer", "enum": idx},
+                               "performer": {"type": "string", "enum": PERFORMERS},
+                               "state": {"type": "string", "enum": STATES}}}},
             "views": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False,
-                "required": ["camera", "i", "shows", "people", "face_whole", "singer_third",
-                             "singer_face"],
+                "required": ["camera", "i", "shows", "who", "face_visible", "face_whole", "crops"],
                 "properties": {
                     "camera": {"type": "string", "enum": cameras},
-                    "i": {"type": "integer", "enum": list(range(n))},
-                    "shows": {"type": "string", "enum": SHOWS},
-                    "people": {"type": "array", "items": {"type": "string", "enum": PERFORMERS}},
+                    "i": {"type": "integer", "enum": idx},
+                    "shows": {"type": "string", "enum": KINDS},
+                    "who": {"type": "array", "items": {"type": "string", "enum": PERFORMERS}},
+                    "face_visible": {"type": "boolean"},
                     "face_whole": {"type": "boolean"},
-                    "singer_third": {"type": "string", "enum": THIRDS},
-                    "singer_face": {"type": "integer", "enum": [0, 1, 2, 3]}}}},
+                    "crops": {"type": "array", "items": {"type": "string", "enum": PERFORMERS + ["none"]}}}}},
         },
     }
 
 
-def build_request(blocks: list[dict], cameras: list[str], times: list[float], cfg: dict) -> dict:
-    intro = (f"The moment has {len(times)} instants (0 to {len(times) - 1}) and "
-             f"{len(cameras)} camera(s): {', '.join(cameras)}. Answer for every camera and every "
-             "instant you were shown.")
+def build_request(ref: list[dict], per: list[list[dict]], cameras: list[str], times: list[float],
+                  idx: list[int], cfg: dict) -> dict:
+    """One request for the instants `idx` of the moment (AQ: a moment is asked in a
+    few parallel requests of `chunk` instants; the reference picture is the same in
+    every one)."""
+    intro = (f"The moment's instants here: {', '.join(str(i) for i in idx)} "
+             f"(t = {', '.join(f'{times[i]:.1f}' for i in idx)} s), about a second apart, and "
+             f"{len(cameras)} camera(s): {', '.join(cameras)}. Answer a state for every performer at "
+             "every instant, and a view for every camera at every instant you were shown.")
+    blocks = [b for i in idx for b in per[i]]
     return {
         "model": cfg["model"],
         "max_tokens": int(cfg["max_tokens"]),
         "system": SYSTEM,
-        "messages": [{"role": "user", "content": [{"type": "text", "text": intro}, *blocks]}],
+        "messages": [{"role": "user", "content": [{"type": "text", "text": intro}, *ref, *blocks]}],
         "output_config": {"effort": cfg["effort"],
-                          "format": {"type": "json_schema", "schema": answer_schema(cameras, len(times))}},
+                          "format": {"type": "json_schema", "schema": answer_schema(cameras, idx)}},
         "betas": [FALLBACK_BETA],
         "fallbacks": "default",
     }
@@ -286,39 +368,104 @@ class VisionError(Exception):
     """No usable answer (Romanian message)."""
 
 
-def check(answer: dict, cameras: list[str], n: int) -> dict:
-    """The whole answer, checked before anything is stored (review A9T no. 3):
-    every view, instant and performer must carry every field with an allowed
-    value; one that does not makes the answer unusable (the local measure decides)."""
+def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
+    """The whole answer of one request, checked before anything is stored (review
+    A9T no. 3): every view, state and performer must carry every field with an
+    allowed value; one that does not makes the answer unusable."""
     if not isinstance(answer, dict):
         raise VisionError("răspunsul nu e un obiect")
-    perf = answer.get("performers")
-    inst = answer.get("instants")
-    views = answer.get("views")
-    if not isinstance(perf, list) or not isinstance(inst, list) or not isinstance(views, list):
-        raise VisionError("răspunsului îi lipsește o parte (interpreți, clipe sau camere)")
+    perf, states, views = answer.get("performers"), answer.get("states"), answer.get("views")
+    if not isinstance(perf, list) or not isinstance(states, list) or not isinstance(views, list):
+        raise VisionError("răspunsului îi lipsește o parte (interpreți, stări sau camere)")
     for p in perf:
         if not (isinstance(p, dict) and p.get("id") in PERFORMERS and isinstance(p.get("looks"), str)):
             raise VisionError("un interpret din răspuns nu are literă sau descriere")
-    for x in inst:
-        if not (isinstance(x, dict) and isinstance(x.get("i"), int) and 0 <= x["i"] < n
-                and x.get("singer") in PERFORMERS + ["nobody", "unknown"]):
-            raise VisionError("o clipă din răspuns nu are cine cântă")
+    for x in states:
+        if not (isinstance(x, dict) and x.get("i") in idx and x.get("performer") in PERFORMERS
+                and x.get("state") in STATES):
+            raise VisionError("o stare din răspuns nu e întreagă")
     good = []
     for v in views:
         if not isinstance(v, dict):
             raise VisionError("o cameră din răspuns nu e descrisă")
-        if v.get("camera") not in cameras or not isinstance(v.get("i"), int) or not 0 <= v["i"] < n:
+        if v.get("camera") not in cameras or v.get("i") not in idx:
             continue  # a camera or instant that was not asked is left out
-        if (v.get("shows") not in SHOWS or not isinstance(v.get("people"), list)
-                or any(p not in PERFORMERS for p in v["people"])
-                or not isinstance(v.get("face_whole"), bool) or v.get("singer_third") not in THIRDS
-                or not isinstance(v.get("singer_face"), int)):
+        if (v.get("shows") not in KINDS or not isinstance(v.get("who"), list)
+                or any(p not in PERFORMERS for p in v["who"])
+                or not isinstance(v.get("face_visible"), bool) or not isinstance(v.get("face_whole"), bool)
+                or not isinstance(v.get("crops"), list) or any(p not in PERFORMERS + ["none"] for p in v["crops"])):
             raise VisionError(f"camera {v.get('camera')} la clipa {v.get('i')} nu are toate câmpurile")
         good.append(v)
     if not good:
         raise VisionError("răspunsul nu descrie nicio cameră")
-    return {"performers": perf, "instants": inst, "views": good}
+    return {"performers": perf, "states": states, "views": good}
+
+
+def singers(states: list[dict], n: int) -> list[dict]:
+    """AQ: who sings at each of n instants, from the states: the performer seen
+    singing (two: the first letter, both kept in `all_singing`); "nobody" when every
+    performer seen in the moment (a known state at least once: a letter given to a
+    hand or a blur is not a performer) is seen not singing at that instant (mouth
+    closed, head down, turned away); otherwise "unknown"."""
+    by_i: dict[int, dict[str, str]] = {}
+    for x in states:
+        by_i.setdefault(x["i"], {})[x["performer"]] = x["state"]
+    seen = sorted({x["performer"] for x in states if x["state"] != "unknown"})
+    out = []
+    for i in range(n):
+        st = by_i.get(i, {})
+        singing = sorted(p for p, v in st.items() if v == "singing")
+        if singing:
+            w = singing[0]
+        elif seen and all(st.get(p) in NOT_SINGING for p in seen):
+            w = "nobody"
+        else:
+            w = "unknown"
+        out.append({"i": i, "singer": w, "all_singing": singing})
+    return out
+
+
+def derive(parts: list[dict], times: list[float], faces: dict) -> dict:
+    """AQ: the answers of a moment's requests joined into the stored table, in the
+    shape the planner and the judge read since A9T (`instants`: who sings at every
+    instant; `views`: shows singer / other_performer / both / hands / nothing,
+    people, face_whole, singer_third, singer_face), plus the new facts kept as
+    they came (`states`; per view `kind`, `who`, `face_visible`, `crops`).
+    An instant's singer: the performer seen singing (two: the one seen singing in
+    more cameras' crops, then the first letter); "nobody" when every performer
+    named in the moment is seen not singing (mouth closed, head down, turned
+    away); otherwise "unknown"."""
+    looks: dict[str, str] = {}
+    for part in parts:
+        for p in part["performers"]:
+            looks.setdefault(p["id"], p["looks"])
+    states = [x for part in parts for x in part["states"]]
+    instants_ = singers(states, len(times))
+    views = []
+    for part in parts:
+        for v in part["views"]:
+            w = instants_[v["i"]]["singer"]
+            kind, who = v["shows"], list(v["who"])
+            if kind == "face":
+                shows = "singer" if w in who else "other_performer"
+            else:
+                shows = kind
+            boxes = ((faces.get(v["camera"]) or {}).get(v["i"]) or
+                     (faces.get(v["camera"]) or {}).get(str(v["i"])) or [])
+            crops = list(v["crops"])[:len(boxes)]
+            k = next((n + 1 for n, p in enumerate(crops) if p == w), 0) if w in PERFORMERS else 0
+            third = "none"
+            if k:
+                x = (boxes[k - 1][0] + boxes[k - 1][2]) / 2
+                third = "left" if x < 1 / 3 else "right" if x > 2 / 3 else "centre"
+            elif w in who and kind == "face":
+                third = "centre"
+            views.append({"camera": v["camera"], "i": v["i"], "shows": shows,
+                          "people": who if kind in ("face", "both") else [],
+                          "face_whole": v["face_whole"], "singer_third": third, "singer_face": k,
+                          "kind": kind, "who": who, "face_visible": v["face_visible"], "crops": crops})
+    perf = [{"id": p, "looks": looks.get(p, "")} for p in sorted(looks)]
+    return {"performers": perf, "instants": instants_, "views": views, "states": states}
 
 
 # ---------------------------------------------------------------- per moment
@@ -396,23 +543,40 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
         return None
     times = instants(a, b, float(cfg["every_s"]), int(cfg["max_instants"]))
     t0 = time.monotonic()
-    reply = None
+    replies: list = []
     try:
-        blocks, sent = pictures(conn, root, cams, times, int(cfg["faces_per_frame"]))
+        per, sent, ref = pictures(conn, root, cams, times, int(cfg["faces_per_frame"]))
         if not sent:
             raise VisionError("nicio cameră nu are imagine în fereastra fazei")
         ids = [s.id for s in cams if s.id in sent]
-        req = build_request(blocks, ids, times, cfg)
+        # AQ: one request per `chunk` instants, all sent at once (the same reference
+        # picture in each), so a dense table still comes back in about one request's time
+        size = max(1, int(cfg.get("chunk", len(times))))
+        chunks = [list(range(k, min(k + size, len(times)))) for k in range(0, len(times), size)]
         t_req = time.monotonic()
-        try:
-            reply = claude.request("vision", req, float(cfg["timeout_s"]), ref=moment_id,
-                                   evening=evening_of(conn))
-        except claude.ClaudeError as exc:
-            raise VisionError(str(exc)) from None
-        table = check(reply.answer, ids, len(times))
+
+        def ask(idx):
+            req = build_request(ref, per, ids, times, idx, cfg)
+            try:
+                reply = claude.request("vision", req, float(cfg["timeout_s"]), ref=moment_id,
+                                       evening=evening_of(conn))
+            except claude.ClaudeError as exc:
+                return None, None, str(exc)
+            try:
+                return reply, check(reply.answer, ids, idx), None
+            except VisionError as exc:
+                claude.reject(reply, str(exc))  # its cost stays counted
+                return reply, None, str(exc)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel", 4)))) as pool:
+            got = list(pool.map(ask, chunks))
+        replies = [r for r, _, _ in got if r is not None]
+        parts = [t for _, t, _ in got if t is not None]
+        errors = [e for _, _, e in got if e]
+        if not parts:
+            raise VisionError(errors[0] if errors else "niciun răspuns")
+        table = derive(parts, times, sent)
     except VisionError as exc:
-        if reply is not None:
-            claude.reject(reply, str(exc))  # its cost stays counted
         release(conn, moment_id)
         if note:
             note(f"Camerele fazei {moment_id} nu au putut fi privite de Claude ({exc}); "
@@ -425,18 +589,24 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
                  f"({type(exc).__name__}: {exc}); decide măsura locală.")
         return None
     secs = time.monotonic() - t0
-    usage = reply.usage
+    usage: dict = {}
+    for r in replies:
+        for k, v in (r.usage or {}).items():
+            usage[k] = usage.get(k, 0) + int(v or 0)
+    images = sum(1 for blocks in per for x in blocks if x["type"] == "image")
     data = {"moment_id": moment_id, "evening": evening_of(conn), "times": times, "cameras": ids,
             "faces": sent, **table, "model": cfg["model"], "effort": cfg["effort"], "usage": usage,
-            "cost_usd": reply.cost_usd, "seconds": round(secs, 2),
+            "cost_usd": round(sum(r.cost_usd for r in replies), 5), "seconds": round(secs, 2),
             "request_s": round(time.monotonic() - t_req, 2),
-            "images": sum(1 for x in blocks if x["type"] == "image")}
+            "requests": len(chunks), "failed_requests": len(errors),
+            "request_latency_s": [round(r.latency_s, 2) for r in replies],
+            "images": images + len([x for x in ref if x["type"] == "image"]) * len(chunks)}
     data = json.loads(json.dumps(data, ensure_ascii=False))  # as it is read back (string keys)
     _record(conn, moment_id, data)
     if note:
         n_in = usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
-        note(f"Claude a privit camerele fazei {moment_id}: {data['images']} imagini, "
-             f"{n_in} + {usage.get('output_tokens', 0)} tokeni, "
+        note(f"Claude a privit camerele fazei {moment_id}: {data['images']} imagini în "
+             f"{len(chunks)} cereri, {n_in} + {usage.get('output_tokens', 0)} tokeni, "
              f"{data['cost_usd']:.3f} $, {secs:.1f} s; ".replace(".", ",") + describe(data) + ".")
     return data
 
@@ -471,26 +641,36 @@ class Table:
         self.times = data["times"]
         self.looks = {p["id"]: p["looks"] for p in data.get("performers", [])}
         said = {x["i"]: x["singer"] for x in data.get("instants", [])}
+        if data.get("states"):  # AQ: the stored states are the facts; the singer is read from them
+            said = {x["i"]: x["singer"] for x in singers(data["states"], len(self.times))}
+        # AQ: a dense table (an instant about every second, with a state per performer)
+        # is read as it is; the A9T one (every ~2 s) is held over a phrase as before
+        steps = [b - a for a, b in zip(self.times, self.times[1:])]
+        self.step = (sorted(steps)[len(steps) // 2] if steps else 2.0)
+        self.dense = "states" in data and self.step <= 1.5
+        hold = 1.5 if self.dense else HOLD_S
         # held over a phrase: an instant where Claude could not tell (a breath between
         # lines, a bowed head) keeps the singer named at the nearest instant within
-        # HOLD_S; "nobody" stays nobody
+        # `hold`; "nobody" stays nobody
         self.said = said
         self.singer = {}
         for i, t in enumerate(self.times):
             w = said.get(i, "unknown")
             if w == "unknown":
                 named = [(abs(self.times[j] - t), j) for j, x in said.items()
-                         if x in PERFORMERS and abs(self.times[j] - t) <= HOLD_S]
+                         if x in PERFORMERS and abs(self.times[j] - t) <= hold]
                 if named:
                     w = said[min(named)[1]]
             self.singer[i] = w
         self.view: dict[tuple[str, int], dict] = {(v["camera"], v["i"]): v for v in data.get("views", [])}
         self.cameras = set(data.get("cameras", []))
         self.faces = data.get("faces") or {}
+        self.states = data.get("states") or []
 
     def near(self, a: float, b: float) -> list[int]:
-        """The instants inside [a - 1, b + 1], else the nearest one."""
-        got = [i for i, t in enumerate(self.times) if a - 1.0 <= t <= b + 1.0]
+        """The instants inside [a - 1, b + 1] (dense: [a - 0.3, b + 0.3]), else the nearest one."""
+        m = 0.3 if self.dense else 1.0
+        got = [i for i, t in enumerate(self.times) if a - m <= t <= b + m]
         if got:
             return got
         mid = (a + b) / 2
@@ -504,6 +684,8 @@ class Table:
         among the instants in it), "nobody" or "unknown"."""
         said = [self.singer.get(i, "unknown") for i in self.near(a, b)]
         named = [w for w in said if w in PERFORMERS]
+        if self.dense and named and len(named) * 2 < len(said) and said.count("nobody") > len(named):
+            return "nobody"  # AQ: a sung instant or two at the edge of a quiet bar
         if named:
             return max(set(named), key=lambda w: (named.count(w), w))
         if said and said.count("nobody") * 2 > len(said):
@@ -567,3 +749,77 @@ class Table:
         # the held singer in the picture counts, even at an instant between two lines
         good = sum(1 for v in vs if v["shows"] in ("singer", "both") or who in v.get("people", []))
         return good * 2 >= len(vs)
+
+    # ------------------------------------------------------------ AQ: the dense table
+
+    def singing_at(self, i: int) -> str:
+        """Who sings at instant i, as said (dense) or held (A9T)."""
+        return self.singer.get(i, "unknown")
+
+    def kind(self, v: dict) -> str:
+        """What a view shows, in the AQ words (face / both / hands / nothing)."""
+        if "kind" in v:
+            return v["kind"]
+        return "face" if v["shows"] in ("singer", "other_performer") else v["shows"]
+
+    def hidden(self, sid: str, a: float, b: float) -> float:
+        """The share of the instants of [a, b] at which this camera's main subject is a
+        face that cannot be seen (bowed, hidden by hair, turned away)."""
+        vs = self.views(sid, a, b)
+        if not vs:
+            return 0.0
+        return sum(1 for v in vs if self.kind(v) == "face" and v.get("face_visible") is False) / len(vs)
+
+    def worth(self, sid: str, a: float, b: float) -> float:
+        """The share of the instants of [a, b] at which this camera shows something to
+        look at: a visible face, hands playing, or the performers together."""
+        vs = self.views(sid, a, b)
+        if not vs:
+            return 0.0
+        def good(v):
+            k = self.kind(v)
+            return k == "hands_on_instrument" or (k in ("face", "both") and v.get("face_visible", True))
+        return sum(1 for v in vs if good(v)) / len(vs)
+
+    def per_instant(self, sid: str, a: float, b: float) -> list[tuple[str, dict]]:
+        """(who sings, the view) at every instant of [a, b] this camera answered."""
+        return [(self.singing_at(i), self.view[(sid, i)]) for i in self.near(a, b) if (sid, i) in self.view]
+
+    def performer_x(self, sid: str, p: str, a: float, b: float) -> float | None:
+        """Where performer p's face is across this camera over [a, b]: the median centre
+        of the face crops Claude named as p (at the nearest instants when none in [a, b])."""
+        def xs(idx):
+            out = []
+            for i in idx:
+                v = self.view.get((sid, i))
+                boxes = (self.faces.get(sid) or {}).get(str(i)) or (self.faces.get(sid) or {}).get(i) or []
+                for k, q in enumerate((v or {}).get("crops") or []):
+                    if q == p and k < len(boxes):
+                        out.append((boxes[k][0] + boxes[k][2]) / 2)
+            return out
+        got = xs(self.near(a, b))
+        if not got:
+            mid = (a + b) / 2
+            got = xs(sorted(range(len(self.times)), key=lambda i: abs(self.times[i] - mid))[:4])
+        return sorted(got)[len(got) // 2] if got else None
+
+    def visible_x(self, sid: str, a: float, b: float) -> float | None:
+        """AQ, while nobody sings: where the performer most seen with the face visible
+        (mouth closed or singing, not bowed or turned away) over [a, b] is in this camera."""
+        idx = set(self.near(a, b))
+        score: dict[str, int] = {}
+        for x in self.states:
+            if x["i"] in idx:
+                score[x["performer"]] = score.get(x["performer"], 0) + (x["state"] in ("singing", "mouth_closed"))
+        for p in sorted(score, key=lambda q: (-score[q], q)):
+            if score[p] == 0:
+                break
+            x = self.performer_x(sid, p, a, b)
+            if x is not None:
+                return x
+        return None
+
+    def bowed_at(self, i: int) -> bool:
+        """Is a performer's head bowed or turned away at instant i?"""
+        return any(x["i"] == i and x["state"] in ("head_down", "turned_away") for x in self.states)
+

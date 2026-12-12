@@ -59,12 +59,15 @@ def proxy_url(source_id: str) -> str:
 # ---------------------------------------------------------------- presets
 
 
+MAX_SOURCES = 8  # AQ: four cameras and the desk mix are five sources (the plan said 1-4)
+
+
 def load_preset(path: Path | str) -> dict:
     """A preset: {name, speed, sources: [{id, name, input_kind, uri, angle,
     rights, start_position_s, offset_s?, avoid_regions?}]}. No video inside."""
     preset = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not 1 <= len(preset.get("sources", [])) <= 4:
-        raise ValueError("un preset are între 1 și 4 surse")
+    if not 1 <= len(preset.get("sources", [])) <= MAX_SOURCES:
+        raise ValueError(f"un preset are între 1 și {MAX_SOURCES} surse")
     return preset
 
 
