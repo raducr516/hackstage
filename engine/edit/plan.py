@@ -1054,7 +1054,9 @@ class Planner:
                     extra = calm["hands_per_slot"] if hands[i][k] and run + 1 > hands_max else 0.0
                     offer((i, min(run + 1, cap + 1), mask, shots), val + cost[i][k] + extra,
                           (i, run, mask, shots))
-                if shots >= max_shots or run < mins:
+                short_ok = (dense and run < mins and change[k - run]
+                            and pts[k] - pts[k - run] >= float(calm.get("last_short_s", 2.0)))
+                if shots >= max_shots or (run < mins and not short_ok):
                     continue
                 for j, cj in enumerate(cands):
                     if j == i or cost[j][k] == INF or not regie_ok(i, j, k):
@@ -1063,7 +1065,10 @@ class Planner:
                         continue
                     if self.same_look(i, j, k, cands, view):
                         continue
-                    extra = run_cost(run) + (calm["off_phrase"] if k % 2 and not change[k] else 0.0)
+                    # (a one-bar shot on a singer's entry may end on any bar: the phrase
+                    # starts with the voice)
+                    extra = (0.0 if short_ok else run_cost(run)) + (
+                        calm["off_phrase"] if k % 2 and not change[k] and not short_ok else 0.0)
                     mask2 = mask
                     if cj.borrowed:
                         extra += cfg["borrow"] + cfg["borrow_per_s"] * cj.distance
@@ -1081,7 +1086,7 @@ class Planner:
             i, run, _, shots = key
             last_short = (dense and shots > 1 and run < mins and change[n - run]
                           and pts[n] - pts[n - run] >= float(calm.get("last_short_s", 2.0)))
-            # AQ: the last shot may be one bar when it starts where the singer changes
+            # AQ: a shot may be one bar when it starts where the singer changes
             total = val + run_cost(run) * (1 if (shots > 1 or n >= mins) and not last_short else 0)
             if shots < int(calm["min_shots"]) and usable >= 2 and not self.inp.forbidden:
                 total += calm["few_shots"]  # AJ: a redo may hold the wide shot over the whole clip

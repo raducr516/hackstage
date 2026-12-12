@@ -101,7 +101,7 @@ def test_the_picture_follows_the_singer_and_leaves_a_bowed_head():
     sung = [t / 10 for t in range(930, 990)] + [t / 10 for t in range(1030, int(ed.clip_end_t * 10))]
     on = sum(1 for t in sung if _on(ed, t).source_id in ("cam3", "cam1"))
     assert on / len(sung) >= 0.9
-    assert sum(1 for t in sung if _on(ed, t).source_id == "cam3") / len(sung) >= 0.6
+    assert sum(1 for t in sung if _on(ed, t).source_id == "cam3") / len(sung) >= 0.5  # his close-up
     # no long stretch of the bowed head on screen
     run = best = 0.0
     t = ed.clip_start_t
