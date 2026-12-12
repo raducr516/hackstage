@@ -475,15 +475,16 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
                 t_s = time.monotonic()
                 subs, _why = ([], "")
                 from engine.core.heartbeat import reduction_level
-                if spoken and reduction_level(conn) >= 2:  # A13: speech recognition is off now
-                    spoken, _why = [], "recunoașterea vorbirii e oprită cât laptopul nu ține pasul"
-                if spoken:  # never a lost clip for the subtitles (A10)
+                heard = spoken
+                if heard and reduction_level(conn) >= 2:  # A13: speech recognition is off now
+                    heard, _why = [], "recunoașterea vorbirii e oprită cât laptopul nu ține pasul"
+                if heard:  # never a lost clip for the subtitles (A10)
                     try:
-                        subs, _why = speech.for_clip(ffmpeg, tmp / "clean.mp4", spoken, duration)
+                        subs, _why = speech.for_clip(ffmpeg, tmp / "clean.mp4", heard, duration)
                     except Exception as exc:  # noqa: BLE001
                         subs, _why = [], f"{type(exc).__name__}: {exc}"
                 layer["subs_why"] = _why
-                layer["subs_s"] = round(time.monotonic() - t_s, 2) if spoken else None
+                layer["subs_s"] = round(time.monotonic() - t_s, 2) if heard else None
                 lay = text_layer.layout(text_layer.style_of(st_id), done, rights, duration, views, subs)
                 took = text_layer.burn(tmp, lay, duration, rate)
                 layer.update(texts=done, info=lay.info, took=took, top=top, subs=subs,

@@ -144,13 +144,14 @@ class ShotsWatcher:
         the open shot closes, the gap stays unanalysed and a system line says so."""
         behind, last = self._behind(src.id, st.next_idx)
         self.lags[src.id] = behind
-        if behind <= JUMP_S or last is None or \
+        # JUMP_S is real seconds: at x4 the analysis may be 60 s of show behind
+        if behind <= JUMP_S * max(1.0, self.ev.speed()) or last is None or \
                 getattr(src.capture_state, "value", src.capture_state) != "running":
             return st  # only while the capture runs
         to = self.ev.conn.execute(
             "SELECT idx, start_t FROM segments WHERE source_id=? AND track='proxy' AND idx>=? "
             "AND start_t >= ? ORDER BY idx LIMIT 1",
-            (src.id, st.next_idx, float(last["end_t"]) - KEEP_S)).fetchone()
+            (src.id, st.next_idx, float(last["end_t"]) - KEEP_S - 0.1)).fetchone()
         if to is None or to["idx"] <= st.next_idx:
             return st
         frm = self.ev.conn.execute("SELECT start_t FROM segments WHERE source_id=? AND track='proxy' "

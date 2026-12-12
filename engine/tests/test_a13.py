@@ -324,3 +324,23 @@ def test_figures_count_lost_capture_and_missing_segments(tmp_path):
     assert capture_losses(ev.conn) == (2.5, 1)
     f = compute(ev.conn)
     assert f["missing_segments"] == 1 and f["clips"] == 0 and f["clips_per_hour"] is None
+
+
+def test_the_sound_analysis_jumps_to_the_present_when_far_behind(tmp_path, monkeypatch):
+    """Segment ends do not fall on whole seconds (92.0096 s): the jump must still find
+    the segment to resume from."""
+    from engine.capture.evening import make_source
+    from engine.signals.live import AudioWatcher
+    ev = Evening(tmp_path / "ev")
+    src = make_source({"id": "mix", "uri": "mix.wav", "offset_s": 0.0})
+    src.capture_state, src.sync_reference, src.sync_state = "running", True, "locked"
+    ev.save_source(src, media="audio")
+    for i in range(47):
+        a = 2.0 * i + 0.0096
+        ev.conn.execute("INSERT INTO segments(source_id, track, idx, source_start, source_end, start_t, "
+                        "end_t, file) VALUES ('mix','audio',?,?,?,?,?,'x')", (i, a, a + 2.0, a, a + 2.0))
+    monkeypatch.setattr(ev, "now_t", lambda: 200.0)
+    w = AudioWatcher(ev, None, None, use_models=False)
+    w.analyzer, w.ref_id, w.next_idx = object(), "mix", 10
+    assert w._catch_up(ev.source("mix")) is True and w.next_idx == 46
+    assert any("Analiza sunetului rămăsese" in x for x in _journal(ev))

@@ -139,11 +139,13 @@ class AudioWatcher:
         # replay without a running clock, is not "late")
         self.lag = 0.0 if last is None or nxt is None else max(
             0.0, min(last["end_t"], self.ev.now_t()) - nxt["start_t"])
-        if self.lag <= JUMP_S or getattr(ref.capture_state, "value", ref.capture_state) != "running":
+        # JUMP_S is real seconds: at x4 the analysis may be 60 s of show behind
+        if self.lag <= JUMP_S * max(1.0, self.ev.speed()) or \
+                getattr(ref.capture_state, "value", ref.capture_state) != "running":
             return False  # only while the capture runs: what is recorded already waits its turn
         to = conn.execute("SELECT idx, start_t FROM segments WHERE source_id=? AND track='audio' "
                           "AND idx>? AND start_t >= ? ORDER BY idx LIMIT 1",
-                          (ref.id, self.next_idx, float(last["end_t"]) - KEEP_S)).fetchone()
+                          (ref.id, self.next_idx, float(last["end_t"]) - KEEP_S - 0.1)).fetchone()
         if to is None:
             return False
         a = f"{float(nxt['start_t']):.1f}".replace(".", ",")

@@ -149,7 +149,7 @@ class Supervisor:
         beats = hb.rows(self.ev.conn)
         lags = [float(beats[n]["lag_s"]) for n in ("shots", "audio")
                 if n in beats and beats[n]["state"] == "running" and beats[n]["lag_s"] is not None]
-        lag = max(lags) if lags else 0.0
+        lag = (max(lags) if lags else 0.0) / max(1.0, self.ev.speed())  # real seconds
         level = hb.reduction_level(self.ev.conn)
         if not hasattr(self, "_high_since"):
             self._high_since = self._low_since = None
