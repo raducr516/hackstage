@@ -57,7 +57,7 @@ Filmările sunt redate ca și cum ar fi în direct, la viteză reală. Clipurile
 
 ## 4. Cu Claude sau fără
 
-Fără nicio cheie, aplicația lucrează doar cu măsurătorile ei locale: clipurile ies, dar camerele nu sunt privite de Claude, clipul nu primește „ultimul cuvânt”, iar textul de sus e cel local.
+Fără nicio cheie, aplicația lucrează doar cu măsurătorile ei locale: clipurile ies, dar camerele nu sunt privite de Claude, clipul nu primește „ultimul cuvânt”, iar textul de sus e cel local. Clipurile sunt mai slabe așa. Când aplicația nu e sigură cine cântă, arată cadrul cu toți interpreții în loc de prim-planul unuia singur, iar cadrul acela iese mic pe ecranul vertical.
 
 Pentru varianta completă, pune în rădăcina depozitului un fișier `.env` (e ignorat de git):
 
@@ -77,7 +77,21 @@ Modelul folosit e Claude Opus 5.5. O seară de patru minute cu patru camere a co
 
 Unealta convertește orice format (inclusiv HEVC de pe telefon), verifică fișierele și scrie lista serii. Camerele se aliniază singure pe sunet, deci toate fișierele trebuie să conțină sunetul aceleiași înregistrări.
 
+Cât merge seara, o filmare se poate adăuga și din interfață, cu „Adaugă o cameră”: aplicația o convertește dacă e nevoie, o aliniază pe sunetul serii și o folosește la clipurile următoare. O cameră se scoate tot de acolo.
+
+## 6. Re-tăieri prin chat
+
+Pe pagina de telefon (butonul „Telefon” din bara de sus, apoi codul QR) se poate cere în cuvinte un clip nou dintr-unul existent: „fă-l mai scurt”, „începe cu două secunde mai devreme”, „mai mult din cadrul larg”, „pune stilul UGC”. Clipul nou apare în coadă în câteva secunde, iar originalul rămâne. Cererile simple merg fără cheie; cele formulate liber trec prin Claude.
+
+## 7. O seară lungă
+
+```sh
+GREFIER_DATA=$PWD/data/proba-lunga ./run presets/proba-lunga.json
+```
+
+Înlănțuie cele două piese și le reia până trec 62 de minute, la viteză reală. Cere ambele arhive. Cifrele serii se scot cu `.venv/bin/python -m tools.figures --data data/proba-lunga`.
+
 Limite cunoscute acum:
 
-- adăugarea și scoaterea unei camere din interfață sunt în lucru; până atunci se face cu comanda de mai sus;
-- o filmare scurtă, în care niciun moment nu iese în evidență, poate să nu scoată niciun clip automat.
+- dintr-o filmare scurtă, în care niciun moment nu iese în evidență, iese un singur clip, făcut din porțiunea cea mai puternică;
+- o cameră al cărei flux moare în timpul serii rămâne căzută; aplicația merge mai departe cu celelalte.
