@@ -165,11 +165,21 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edi
     by_id = {s.id: s for s in ev.sources()}
     try:
         a, b = Planner(inp).window()
+        # A9T: Claude's table of the cameras (stored with the moment; one request per moment)
+        from engine.edit import vision
+        seen = vision.look(ev.conn, ev.root, moment_id,
+                           [by_id[s.id] for s in inp.sources if s.has_video and s.id in by_id],
+                           a, b, note=lambda text: _note(ev, text))
+        inp.vision = vision.Table(seen) if seen else None
+        if timings is not None and seen:
+            timings["vision"] = seen.get("seconds")
+        t0 = time.monotonic()  # the reframing's own time, without the request
         inp.people = {}
         for s in inp.sources:
             if s.has_video and s.id in by_id:
                 inp.people[s.id] = people_mod.people(ev.conn, ev.root, by_id[s.id], a - 0.5, b + 0.5,
-                                                     offset_s=s.offset_s, step=PLAN_STEP_S)
+                                                     offset_s=s.offset_s, step=PLAN_STEP_S,
+                                                     note=lambda text: _note(ev, text))
     except EditError:
         raise
     except Exception as exc:  # noqa: BLE001  no people: centred crops, the edit goes on
@@ -210,6 +220,7 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
     A9, step 1: 5 per second on the clip's window), on the cut's own picture."""
     from engine.edit.plan import crop_keys, load_config
     from engine.edit import reframe as rf
+    from engine.core import contract as c
     cfg = load_config().get("reframe")
     info = {s.id: s for s in inp.sources}
     cuts = []
@@ -224,11 +235,37 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
             cuts.append(x)
             continue
         ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
-                                x.end_t + shift + 0.2, offset_s=s.offset_s)
+                                x.end_t + shift + 0.2, offset_s=s.offset_s,
+                                note=lambda text: _note(ev, text))
         vocal = [t for t in ppl if any(a <= t <= b for a, b in (inp.vocal or []))]
-        fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
-                            cfg, hint.get("subject_cx"), shift, vocal)
+        move = hint.get("move")
+        if move is not None:  # A9T: a piece of a held shot with the virtual camera moving
+            tight = rf.frame_piece(ppl, x.start_t, x.end_t, hint["tight_angle"], hint["zoom_to"],
+                                   s.width, s.height, cfg, hint.get("subject_cx_tight"), 0.0, vocal)
+            if move == "tight":
+                fr = tight
+            else:
+                wide = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], 1.0, s.width, s.height,
+                                      cfg, hint.get("subject_cx"), 0.0, vocal)
+                f0, f1 = (wide, tight) if move == "push_in" else (tight, wide)
+                keys = rf.blend(f0, f1, x.start_t, x.end_t)
+                vis = [v for v in (wide.visibility, tight.visibility) if v is not None]
+                hint["measured"] = bool(vis)
+                cuts.append(x.model_copy(update={
+                    "crop": [c.CropKey(t=t, cx=cx, cy=cy, w=w) for t, cx, cy, w in keys],
+                    "visibility": round(min(vis), 3) if vis else x.visibility}))
+                continue
+        else:
+            fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
+                                cfg, hint.get("subject_cx"), shift, vocal)
         vis = round(fr.visibility, 3) if fr.visibility is not None else x.visibility
+        vt = inp.vision
+        if vt is not None and x.source_id in vt.cameras:
+            told = vt.face_whole(x.source_id, x.start_t, x.end_t)
+            if vt.shows(x.source_id, x.start_t, x.end_t) == "hands_on_instrument":
+                vis = max(vis or 0.0, 0.9)  # A9T: hands on an instrument, a good short shot
+            elif told is not None and hint["angle"] in ("closeup", "medium"):
+                vis = round(max(vis or 0.0, told), 3)  # A9T: Claude saw the face whole (or not)
         hint["measured"] = fr.visibility is not None
         cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
     return edit.model_copy(update={"cuts": cuts})

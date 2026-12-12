@@ -97,10 +97,44 @@
     "head_margin": 0.04,
     "centre_band": 0.6
   },
-  "_performer": "A9, regula oamenilor: cât se aude o voce, imaginea nu trebuie să fie tot timpul pe cel care cântă, dar nu stă pe cel care nu cântă. idle = prețul pe bătaie al unui cadru apropiat pe o față cu gura închisă cât se cântă; not_singer = prețul pe bătaie al unui cadru în care nu se vede cine cântă (un detaliu, o față nevăzută). Cine cântă: gura deschisă, măsurată pe fața găsită (YuNet) în fiecare cadru detectat, cât AST aude voce.",
+  "_performer": "A9, regula oamenilor: cât se aude o voce, imaginea nu trebuie să fie tot timpul pe cel care cântă, dar nu stă pe cel care nu cântă. idle = prețul pe bătaie al unui cadru apropiat pe o față cu gura închisă cât se cântă; not_singer = prețul pe bătaie al unui cadru în care nu se vede cine cântă (un detaliu, o față nevăzută). Cine cântă: gura deschisă, măsurată pe fața găsită (YuNet) în fiecare cadru detectat, cât AST aude voce. A9T: cu tabelul lui Claude (vision), hands = prețul pe bătaie al unui detaliu de mâini pe instrument (un cadru bun, scurt); unknown_tight = prețul unui cadru strâns cât nu se știe cine cântă (se preferă o încadrare care îi ține pe amândoi). wide_when_known = prețul pe bătaie al planului larg cât se știe cine cântă (prim-planul lui e mai bun).",
   "performer": {
     "idle": 2.5,
     "not_singer": 0.6,
-    "vocal_min": 0.07
+    "vocal_min": 0.07,
+    "hands": 0.3,
+    "unknown_tight": 0.8,
+    "wide_when_known": 0.4
+  },
+  "_vision": "A9T, decizia oamenilor de la 16:55: înainte de montajul unei faze, Claude (prin API) privește camerele: la fiecare every_s secunde (cel mult max_instants clipe) un cadru mic din fiecare cameră și fețele mărite (cel mult faces_per_frame). O singură cerere pe fază, păstrată cu faza. enabled=false (sau GREFIER_VISION=0) o oprește; fără cheie, cu GREFIER_NO_CALLS, peste plafon, la timeout_s sau la refuz decide măsura locală.",
+  "vision": {
+    "enabled": true,
+    "model": "claude-opus-5-5",
+    "effort": "low",
+    "timeout_s": 40.0,
+    "every_s": 2.0,
+    "max_instants": 9,
+    "faces_per_frame": 2,
+    "max_tokens": 16000
+  },
+  "_calm": "A9T, tăieturi line (gustul oamenilor de la 15:50; ce fac montatorii de concerte cu mai multe camere): un slot e o măsură, un cadru ține cel puțin min_slots măsuri, un clip are cel mult max_shots cadre (Label 4, UGC 6) și cel puțin min_shots când are două camere bune; tăietura cade pe începutul unei măsuri pare de la începutul clipului (sfârșitul unei fraze; altfel off_phrase); deschiderea e pe planul larg când există (altfel open_not_wide); nu se taie niciodată între două încadrări care seamănă (aceeași cameră, sau aceeași mărime pe aceiași oameni). Camera virtuală nu mai e un cadru separat: în interiorul unui cadru ținut, decupajul se strânge sau se lărgește încet (move_s, cel puțin 2 s). Fără ritm, sloturi de free_slot_s secunde. enabled=false întoarce montajul pe bătăi din A7.",
+  "calm": {
+    "enabled": true,
+    "min_slots": 2,
+    "max_slots": 6,
+    "short_per_slot": 20.0,
+    "long_per_slot": 0.4,
+    "max_shots": {
+      "label": 4,
+      "ugc": 6
+    },
+    "min_shots": 2,
+    "few_shots": 3.0,
+    "off_phrase": 0.6,
+    "free_slot_s": 2.0,
+    "open_not_wide": 3.0,
+    "move_s": 2.4,
+    "move_min_s": 2.0,
+    "push_in": true
   }
 }

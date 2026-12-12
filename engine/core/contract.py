@@ -350,6 +350,22 @@ class Cut(Interval):
     # straight lines between keys; `w` is constant within a cut.
     virtual: bool = False
     zoom: float = Field(default=1.0, ge=1.0, le=4.0)
+    # 0.12.0 (A9T, calmer cuts): `shot` numbers the shots of the clip (from 1); the
+    # pieces of one held shot share it, and between them nothing is cut: the virtual
+    # camera moves instead (`move`: a slow push-in or pull-out of at least two
+    # seconds, `crop[].w` changes along it). `transition` is how the shot starts:
+    # a straight cut, or a short dissolve of `transition_frames` output frames on a
+    # slow passage.
+    shot: int | None = None
+    move: Literal["push_in", "pull_out"] | None = None
+    transition: Literal["cut", "dissolve"] = "cut"
+    transition_frames: int = Field(default=0, ge=0, le=30)
+    # 0.12.0 (A9T, the wider framing): the face cannot be held whole in the 9:16
+    # window and nothing can replace the shot: a wider window of the same frame (crop
+    # `w` up to 1, the full width, full height) is shown over a blurred and darkened
+    # copy of that frame filling the 9:16 picture; `widened_reason` says why
+    widened: bool = False
+    widened_reason: str = ""
 
 
 EDIT_EPS = 0.001  # s: cut boundaries are shared exactly (rounded to the millisecond)

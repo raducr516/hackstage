@@ -61,6 +61,8 @@ class CutPlan:
     first_frame: int    # k_i
     crop: tuple[int, int, int, int] | None  # w, h, x, y in source pixels (the first key)
     move: tuple[str, str] | None = None     # A9: x and y expressions in t when the crop moves
+    zoom: tuple[str, str, str] | None = None  # A9T: zoompan z, x, y when the crop's size moves
+    upscale: int = 3                        # A9T: the stage before zoompan, enlarged (smooth moves)
 
 
 def crop_box(key: c.CropKey | None, width: int | None, height: int | None
@@ -108,6 +110,48 @@ def crop_track(keys: list[c.CropKey], width: int | None, height: int | None, sho
     return box, (expr(xs, width - w), expr(ys, height - h))
 
 
+def _lin(vals: list[float], ts: list[float], var: str) -> str:
+    """A piecewise-linear function of `var` through (ts[j], vals[j]), as a flat sum."""
+    terms = [f"{vals[0]:.4f}"]
+    for j in range(len(vals) - 1):
+        d = ts[j + 1] - ts[j]
+        if d <= 1e-6 or abs(vals[j + 1] - vals[j]) < 1e-6:
+            continue
+        terms.append(f"{(vals[j + 1] - vals[j]) / d:+.6f}*clip({var}-{ts[j]:.4f},0,{d:.4f})")
+    return "(" + "".join(terms) + ")"
+
+
+def zoom_track(keys: list[c.CropKey], width: int, height: int, show0: float, up: int = 3
+               ) -> tuple[tuple[int, int, int, int], tuple[str, str], tuple[str, str, str]]:
+    """A9T: a crop whose size changes (a push-in or pull-out inside a held shot). Stage
+    one crops the largest window of the move, following its centre (expressions of
+    `t`); stage two, enlarged `up` times (sub-pixel steps), is zoompan: zoom =
+    largest / current width, the current window placed inside the first one
+    (expressions of the output frame number `on`, at 30 frames per second)."""
+    W, H = float(width), float(height)
+    big = max(keys, key=lambda k: k.w)
+    box = crop_box(big, width, height)
+    w0, h0 = box[0], box[1]
+    ts = [k.t - show0 for k in keys]
+    cxs = [k.cx * W for k in keys]
+    cys = [k.cy * H for k in keys]
+    wps = [k.w * W for k in keys]
+
+    def stage1(var: str) -> tuple[str, str]:
+        x0 = f"clip({_lin(cxs, ts, var)}-{w0 / 2:.2f},0,{W - w0:.0f})"
+        y0 = f"clip({_lin(cys, ts, var)}-{h0 / 2:.2f},0,{H - h0:.0f})"
+        return x0, y0
+    x1, y1 = stage1("t")
+    T = f"(on/{OUT_FPS})"
+    X0, Y0 = stage1(T)
+    wv = _lin(wps, ts, T)
+    hv = f"({wv}*{h0 / w0:.6f})"
+    z = f"{w0:.0f}/{wv}"
+    x = f"{up}*clip({_lin(cxs, ts, T)}-{wv}/2-{X0},0,{w0:.0f}-{wv})"
+    y = f"{up}*clip({_lin(cys, ts, T)}-{hv}/2-{Y0},0,{h0:.0f}-{hv})"
+    return box, (x1, y1), (z, x, y)
+
+
 def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
               sources: dict[str, c.Source]) -> tuple[list[CutPlan], Span, list[int]]:
     ks = frame_bounds(edit)
@@ -124,8 +168,12 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
         move = (x.picture_start_t if x.picture_start_t is not None else x.start_t) - x.start_t
         span = covered_span(conn, root, src, show + move, show + move + n / OUT_FPS,
                             x.start_t + move, x.end_t + move)
-        box, motion = crop_track(x.crop, src.width, src.height, show)
-        cuts.append(CutPlan(src, span, n, ks[i], box, motion))
+        if src.width and src.height and len({round(k.w, 4) for k in x.crop}) > 1:
+            box, motion, zoom = zoom_track(x.crop, src.width, src.height, show)
+            cuts.append(CutPlan(src, span, n, ks[i], box, motion, zoom))
+        else:
+            box, motion = crop_track(x.crop, src.width, src.height, show)
+            cuts.append(CutPlan(src, span, n, ks[i], box, motion))
     audio = sources.get(edit.audio_source_id)
     if audio is None:
         raise ClipError(f"Sursa de sunet „{edit.audio_source_id}” nu e în seară.")
@@ -168,11 +216,19 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
         else:
             crop = (f"crop={cp.crop[0]}:{cp.crop[1]}:{cp.crop[2]}:{cp.crop[3]}" if cp.crop
                     else "crop=trunc(ih*9/16/2)*2:ih")
+        if cp.zoom:  # A9T: the crop's size moves (a slow push-in or pull-out)
+            w0, h0 = cp.crop[0], cp.crop[1]
+            up = cp.upscale
+            look = (f"crop=w={w0}:h={h0}:x='{cp.move[0]}':y='{cp.move[1]}':exact=1,"
+                    f"scale={w0 * up}:{h0 * up}:flags=lanczos,"
+                    f"zoompan=z='{cp.zoom[0]}':x='{cp.zoom[1]}':y='{cp.zoom[2]}':d=1:"
+                    f"s={OUT_W}x{OUT_H}:fps={OUT_FPS}")
+        else:
+            look = f"{crop},scale={OUT_W}:{OUT_H}:flags={_scaler(cp)}"
         parts.append(
             f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
             f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
-            f"trim=end_frame={cp.frames},{crop},"
-            f"scale={OUT_W}:{OUT_H}:flags={_scaler(cp)},"
+            f"trim=end_frame={cp.frames},{look},"
             f"setsar=1,format=yuv420p[v{i}]")
         inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
     a = len(cuts)

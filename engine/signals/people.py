@@ -134,8 +134,12 @@ def face_model():
 def mouth_open(gray: np.ndarray, f: np.ndarray) -> float | None:
     """How open the mouth is: the share of dark pixels (under 45 % of the face's
     median brightness) between the mouth corners. A singing mouth shows its dark
-    inside; a closed one does not. Per frame, so it needs no neighbour frames."""
+    inside; a closed one does not. Per frame, so it needs no neighbour frames.
+    A9T: a hidden mouth is unknown (None), never singing: a face turned away (the
+    corners closer than 27 % of the face's width) or a dark band between the nose
+    and the mouth (a microphone, a moustache) cannot be read."""
     x, y, w, h = (float(v) for v in f[:4])
+    nx, ny = float(f[8]), float(f[9])
     rmx, rmy, lmx, lmy = (float(v) for v in f[10:14])
     mw = abs(lmx - rmx)
     cy = (rmy + lmy) / 2
@@ -143,9 +147,14 @@ def mouth_open(gray: np.ndarray, f: np.ndarray) -> float | None:
     y0, y1 = int(cy - 0.08 * h), int(cy + 0.12 * h)
     patch = gray[max(y0, 0):max(y1, 1), max(x0, 0):max(x1, 1)]
     face = gray[int(y + 0.3 * h):int(y + 0.6 * h), int(x + 0.2 * w):int(x + 0.8 * w)]
-    if patch.size < 4 or face.size < 4:
+    if patch.size < 4 or face.size < 4 or w <= 0 or mw / w < 0.27:
         return None
-    return round(float((patch < 0.45 * float(np.median(face))).mean()), 3)
+    dark = 0.45 * float(np.median(face))
+    lip = gray[max(int(ny + 0.25 * (cy - ny)), 0):max(int(ny + 0.75 * (cy - ny)), 1),
+               max(x0, 0):max(x1, 1)]
+    if lip.size >= 4 and float((lip < dark).mean()) > 0.3:
+        return None
+    return round(float((patch < dark).mean()), 3)
 
 
 def with_faces(frame: np.ndarray, boxes: list[list[float]]) -> list[list[float]]:
@@ -196,11 +205,40 @@ def grid(src_a: float, src_b: float, step: float = STEP_S) -> list[int]:
     return [int(round(k * step * 1000)) for k in range(k0, k1 + 1)]
 
 
+class PeopleError(Exception):
+    """The frames of a source could not be read (Romanian message); nothing is cached."""
+
+
+def _runs(rows, times_ms: list[int]) -> tuple[list[tuple[list, list[int]]], list[int]]:
+    """The wanted times grouped by the contiguous run of proxy segments that covers
+    them (review A9, no. 3: a hole in the small copy must not be filled by ffmpeg
+    with other frames), and the times no segment covers."""
+    runs: list[list] = []
+    for r in rows:
+        if runs and r["source_start"] <= runs[-1][-1]["source_end"] + 0.05:
+            runs[-1].append(r)
+        else:
+            runs.append([r])
+    out, uncovered = [], []
+    for t in times_ms:
+        x = t / 1000
+        k = next((i for i, run in enumerate(runs)
+                  if run[0]["source_start"] - 0.02 <= x <= run[-1]["source_end"] + 0.02), None)
+        if k is None:
+            uncovered.append(t)
+            continue
+        if not out or out[-1][0] is not runs[k]:
+            out.append((runs[k], []))
+        out[-1][1].append(t)
+    return out, uncovered
+
+
 def grab(conn: sqlite3.Connection, root: Path, source: c.Source, times_ms: list[int]
          ) -> dict[int, np.ndarray]:
     """Frames of the small copy at the given source times (nearest frame), one
-    ffmpeg run over the proxy segments that cover them."""
-    from engine.capture.media import ffmpeg_bin
+    ffmpeg run per contiguous run of proxy segments. Review A9, no. 3: a run that
+    fails, or gives fewer frames than asked, raises PeopleError (nothing of it is
+    used or cached); times no segment covers are left out (`people` says so)."""
     if not times_ms:
         return {}
     s, e = times_ms[0] / 1000, times_ms[-1] / 1000
@@ -208,8 +246,16 @@ def grab(conn: sqlite3.Connection, root: Path, source: c.Source, times_ms: list[
         "SELECT idx, source_start, source_end, file FROM segments WHERE source_id=? "
         "AND track='proxy' AND source_end > ? AND source_start < ? ORDER BY idx",
         (source.id, s - 0.5, e + 0.5)).fetchall()
-    if not rows:
-        return {}
+    out: dict[int, np.ndarray] = {}
+    runs, _ = _runs(rows, times_ms)
+    for run, ts in runs:
+        out.update(_grab_run(root, source, run, ts))
+    return out
+
+
+def _grab_run(root: Path, source: c.Source, rows, times_ms: list[int]) -> dict[int, np.ndarray]:
+    from engine.capture.media import ffmpeg_bin
+    e = times_ms[-1] / 1000
     files = "|".join(str((Path(root) / r["file"]).resolve()) for r in rows)
     step = STEP_S
     t0 = times_ms[0] / 1000
@@ -219,9 +265,22 @@ def grab(conn: sqlite3.Connection, root: Path, source: c.Source, times_ms: list[
                   f"fps={1 / step:g}:start_time={t0:.4f}:round=near,"
                   f"scale={FRAME_W}:{FRAME_H},format=rgb24",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-fps_mode", "passthrough", "-"]
-    raw = subprocess.run(cmd, capture_output=True, timeout=120).stdout
+    try:
+        run = subprocess.run(cmd, capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise PeopleError(f"ffmpeg nu a terminat cadrele sursei „{source.name}” "
+                          f"({t0:.1f}–{e:.1f} s din sursă) în 120 s") from None
+    if run.returncode != 0:
+        err = run.stderr.decode(errors="replace").strip()[-200:]
+        raise PeopleError(f"ffmpeg a ieșit cu codul {run.returncode} la cadrele sursei "
+                          f"„{source.name}” ({t0:.1f}–{e:.1f} s din sursă): {err}")
+    raw = run.stdout
     size = FRAME_W * FRAME_H * 3
     n = len(raw) // size
+    expected = int(round((times_ms[-1] - times_ms[0]) / (step * 1000))) + 1
+    if n < expected:
+        raise PeopleError(f"ffmpeg a dat {n} cadre din {expected} pentru sursa „{source.name}” "
+                          f"({t0:.1f}–{e:.1f} s din sursă); detecția de acolo nu se folosește")
     # the output is every 0.2 s from the first time asked; keep the times asked for
     # (a plan asks for one frame a second, the trajectory for all of them)
     want = set(times_ms)
@@ -235,11 +294,14 @@ def grab(conn: sqlite3.Connection, root: Path, source: c.Source, times_ms: list[
 
 
 def people(conn: sqlite3.Connection, root: Path, source: c.Source, a: float, b: float,
-           offset_s: float | None = None, step: float = STEP_S) -> dict[float, list[list[float]]]:
+           offset_s: float | None = None, step: float = STEP_S, note=None
+           ) -> dict[float, list[list[float]]]:
     """The people of `source` on the show-clock window [a, b], at 5 frames per
     second (or every `step`, a multiple of 0.2 s, on the same grid): {show time:
     boxes}. Frames already in `people` are read back; the others are grabbed,
-    detected and stored."""
+    detected and stored. Review A9, no. 3: a failed grab raises PeopleError and
+    caches nothing; times inside the window that no proxy segment covers are
+    left out, and `note(text)` (the journal) is told once."""
     off = source.offset_s if offset_s is None else offset_s
     ensure_table(conn)
     want = grid(a - off, b - off, step)
@@ -248,7 +310,17 @@ def people(conn: sqlite3.Connection, root: Path, source: c.Source, a: float, b: 
         (source.id, want[0] if want else 0, want[-1] if want else -1))} if want else {}
     missing = [t for t in want if t not in have]
     if missing:
-        frames = grab(conn, root, source, missing)
+        rows = conn.execute(
+            "SELECT idx, source_start, source_end, file FROM segments WHERE source_id=? "
+            "AND track='proxy' AND source_end > ? AND source_start < ? ORDER BY idx",
+            (source.id, missing[0] / 1000 - 0.5, missing[-1] / 1000 + 0.5)).fetchall()
+        _, uncovered = _runs(rows, missing)
+        inner = [t for t in uncovered if want[0] + 1000 <= t <= want[-1] - 1000]
+        if inner and note is not None:
+            note(f"„{source.name}”: copia mică lipsește la {inner[0] / 1000 + off:.1f}–"
+                 f"{inner[-1] / 1000 + off:.1f} s; acolo oamenii nu sunt detectați.")
+        missing = [t for t in missing if t not in set(uncovered)]
+        frames = grab(conn, root, source, missing) if missing else {}
         keys = [t for t in missing if t in frames]
         boxes = [with_faces(frames[t], b) for t, b in zip(keys, detect([frames[t] for t in keys]))]
         new = dict(zip(keys, boxes))
