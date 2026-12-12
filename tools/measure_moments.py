@@ -25,6 +25,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# never a paid call from the short test or a measurement, whatever the shell
+# carries (review A6, no. 1): recorded answers, for this process and its children
+from engine.moments.editor import force_offline  # noqa: E402
+
+force_offline()
 DATA = ROOT / "data" / "measure-moments"
 MARKER_LIMIT_S = 10.0
 

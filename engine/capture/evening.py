@@ -310,6 +310,7 @@ class Evening:
         self._spawn_shots()
         self._spawn_audio()
         self._spawn_brain()
+        self._spawn_render()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -342,6 +343,13 @@ class Evening:
         if os.environ.get("GREFIER_BRAIN", "1") != "0":
             import sys
             self._spawn_worker("brain", [sys.executable, "-m", "engine.moments", "watch"])
+
+    def _spawn_render(self) -> None:
+        """Card A8: the render process, the road from an edit to the queue.
+        GREFIER_RENDER=0 leaves it out."""
+        if os.environ.get("GREFIER_RENDER", "1") != "0":
+            import sys
+            self._spawn_worker("render", [sys.executable, "-m", "engine.render", "watch"])
 
     def _spawn_worker(self, name: str, args: list[str]) -> None:
         if not self.running_pids():
@@ -411,6 +419,7 @@ class Evening:
         self._stop_worker("shots")
         self._stop_worker("audio")
         self._stop_worker("brain")
+        self._stop_worker("render")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"

@@ -1,0 +1,7 @@
+{
+  "name": "Proba montată provizorie (BYAM, patru camere montate)",
+  "speed": 1,
+  "sources": [
+    {"id": "proba", "name": "Proba de 3 minute", "input_kind": "file", "uri": "proba-montata-provizorie.mp4", "angle": "broadcast", "rights": "written_consent", "start_position_s": 0, "sync_reference": true}
+  ]
+}

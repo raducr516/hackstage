@@ -102,6 +102,9 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
     spans = conn.execute("SELECT MIN(g.start_t), MAX(g.end_t) FROM segments g JOIN sources s "
                          "ON s.id = g.source_id WHERE g.track='archive' AND s.media='av'").fetchone()
     archive = (spans[0], spans[1]) if spans and spans[0] is not None else None
+    from engine.edit.data import archive_spans, merge_spans
+    picture = merge_spans([sp for sid in av for sp in archive_spans(conn, sid)])
+    sound = archive_spans(conn, ref.id) if ref is not None else []
     markers = [(r["id"], r["t"]) for r in conn.execute(
         "SELECT id, t FROM markers WHERE handled=0 ORDER BY id")]
     preset = db.get_meta(conn, "preset") or {}
@@ -111,7 +114,8 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
              and ev.worker_pid("audio") is None and ev.worker_pid("shots") is None)
     return detect.Snapshot(now_t=ev.now_t(), pot_t0=pot_t0, pot=pot_v, flash=flash, sec_t0=sec_t0,
                            sec=sec, drops=drops, shots=shots, downbeats=downbeats, archive=archive,
-                           baseline=saved or data_len >= 90, markers=markers, ended=ended, cfg=cfg)
+                           baseline=saved or data_len >= 90, markers=markers, ended=ended, cfg=cfg,
+                           picture=picture, sound=sound)
 
 
 # ---------------------------------------------------------------- the brain
@@ -156,6 +160,7 @@ class Brain:
         self.inflight_t = 0.0
         self.snap: detect.Snapshot | None = None
         self.edited: set[str] | None = None  # moments that already have an edit (A7)
+        self.edit_failures: dict[str, tuple[int, float]] = {}  # id -> (tries, show time)
 
     # -------------------------------------------------------- journal and rows
     def _system(self, text: str) -> None:
@@ -171,8 +176,11 @@ class Brain:
             for m in moments:
                 seq += 1
                 row = conn.execute("SELECT data FROM moments WHERE id=?", (m.id,)).fetchone()
-                if row is not None and json.loads(row["data"])["status"] == "edited":
+                old = json.loads(row["data"]) if row is not None else {}
+                if old.get("status") == "edited":
                     m.status = "edited"  # the edit (A7) marked it: the brain keeps that
+                elif old.get("status") == "dropped" and old.get("reason", "").startswith("Clipul nu a ieșit"):
+                    m.status, m.reason = "dropped", old["reason"]  # the render gave up (A8)
                 data = c.Moment(**score.to_contract(m)).model_dump_json()
                 conn.execute("INSERT INTO moments(id, created_seq, updated_seq, data) VALUES (?,?,?,?) "
                              "ON CONFLICT(id) DO UPDATE SET updated_seq=excluded.updated_seq, "
@@ -192,10 +200,14 @@ class Brain:
         return len(changed)
 
     # -------------------------------------------------------- the edit (A7)
-    EDIT_WAIT_MAX_S = 75.0  # show clock after the moment's end: edit with what exists
+    EDIT_RETRY_S = 5.0   # show clock between two tries of a failed edit
+    EDIT_GIVE_UP_S = 180.0  # show clock after the moment's end
+    EDIT_WAIT_MAX_S = 65.0  # show clock after the moment's end: edit with what exists
     # (plan 6.5: the clip within 90 s of the moment's end). At x4 under load the
     # sound process can lag the show clock by more than 30 s; editing earlier
     # would cut the clip at the last committed beat (seen in the short test).
+    # A8: 65, not 75: the render takes ~5 s real, 20 s of show clock at x4, and the
+    # clip must be in the queue within 90 s (measured 94 s on three BYAM cameras at x4).
 
     def _edit_ready(self, snap: detect.Snapshot) -> None:
         """A `ready` moment gets its edit once the beats (they come ~7,5 s late)
@@ -208,13 +220,31 @@ class Brain:
         for m in self.det.moments:
             if m.status != "ready" or m.id in self.edited or not self._edit_due(m, snap):
                 continue
-            self.edited.add(m.id)
+            n, last = self.edit_failures.get(m.id, (0, -1e9))
+            if snap.now_t - last < self.EDIT_RETRY_S and not snap.ended:
+                continue
             try:
                 ed = edit_data.make_edit(self.ev, m.id)
             except EditError as exc:
-                self._system(f"Montajul fazei {m.id} nu s-a putut face: {exc}.")
+                # a moment enters `edited` only once its edit is saved (review A7,
+                # no. 4): a failure is tried again every 5 s while the evening still
+                # brings data (at x4 the shots of three cameras lag by a minute; seen
+                # on BYAM), and when the evening is over or after EDIT_GIVE_UP_S the
+                # moment is dropped with the reason, so it never stays "gata" silently
+                n += 1
+                self.edit_failures[m.id] = (n, snap.now_t)
+                if not snap.ended and snap.now_t - m.end_t < self.EDIT_GIVE_UP_S:
+                    if n == 1:
+                        self._system(f"Montajul fazei {m.id} nu s-a putut face încă: {exc}; "
+                                     "se reîncearcă.")
+                    continue
+                m.status = "dropped"
+                m.reason = f"Montajul nu s-a putut face: {exc}."
+                self._write([m])
+                self._system(f"Montajul fazei {m.id} nu s-a putut face: {exc}; faza e lăsată.")
                 continue
             edit_data.save_edit(self.ev, ed)
+            self.edited.add(m.id)
             m.status = "edited"
             rhythm = (f"pe {ed.tempo_bpm:.1f} BPM".replace(".", ",") if ed.tempo_bpm
                       else "fără ritm, pe secunde")
@@ -272,7 +302,8 @@ class Brain:
 
     def limits(self, snap: detect.Snapshot) -> editor.Limits:
         return editor.Limits(now_t=min(snap.now_t, snap.data_end) if len(snap.pot) else snap.now_t,
-                             archive=snap.archive, min_len_s=self.rules["min_len_s"],
+                             archive=snap.archive, picture=snap.picture, sound=snap.sound,
+                             min_len_s=self.rules["min_len_s"],
                              max_len_s=self.rules["max_len_s"], clips=store_clips(self.ev))
 
     def local_answer(self) -> dict:

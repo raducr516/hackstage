@@ -65,6 +65,10 @@ class Snapshot:
     shots: list[tuple[float, float, str]] = field(default_factory=list)  # (start, end, angle)
     downbeats: np.ndarray = field(default_factory=lambda: np.zeros(0))
     archive: tuple[float, float] | None = None  # show-time span the archive covers
+    # continuous archive coverage on the show clock (review A6, no. 2): the
+    # union of the picture sources, and the sound of the reference alone
+    picture: list[tuple[float, float]] | None = None
+    sound: list[tuple[float, float]] | None = None
     baseline: bool = True                     # the hall's usual level is known
     markers: list[tuple[int, float]] = field(default_factory=list)  # new (id, t)
     ended: bool = False                       # the evening's analysis is over
@@ -109,7 +113,8 @@ class Moment:
     end_t: float
     peak_pot: float = 0.0
     status: str = "detected"
-    episode_t: float = 0.0          # where the curve rose over LOW before the trigger
+    episode_t: float = 0.0          # where the curve rose over LOW before the (first) trigger
+    cover_start: float | None = None  # a merged moment keeps the start of what it joined
     markers: list[int] = field(default_factory=list)
     score: dict = field(default_factory=dict)
     confidence: float = 0.0
@@ -177,7 +182,7 @@ class Detector:
                 self._grow(m, snap, changed)
             elif m.status == "pending":
                 self._wait_reaction(m, snap, changed)
-        self._merge(changed)
+        self._merge(changed, snap)
         return list(changed.values())
 
     def _scan(self, snap: Snapshot, changed: dict) -> None:
@@ -204,14 +209,12 @@ class Detector:
             self.scan_i += 1
 
     def _trigger(self, t: float, snap: Snapshot, changed: dict) -> None:
+        # every trigger gets its own window, from its own episode (review A6, no. 3);
+        # an overlap with an earlier moment is merged afterwards, in `_merge`
         a = self.episode_start if self.episode_start is not None else t - HOLD_S
-        m = self._live_overlapping(a - PRE_MIN_S, t)
-        if m is None:
-            m = Moment(id=self._new_id(), origin="local", trigger_t=t, start_t=a, peak_t=a,
-                       end_t=t, episode_t=a, created_at=self.clock_iso())
-            self.moments.append(m)
-        elif m.status != "detected":
-            m.status = "detected"  # the curve rose again inside it: it grows
+        m = Moment(id=self._new_id(), origin="local", trigger_t=t, start_t=a, peak_t=a,
+                   end_t=t, episode_t=a, created_at=self.clock_iso())
+        self.moments.append(m)
         self.triggers.append((t, m.id))
         self._grow(m, snap, changed, force=True)
 
@@ -252,9 +255,13 @@ class Detector:
         m.peak_t, m.peak_pot = best_t, best_p
         if m.origin == "local" or m.start_t > m.peak_t - PRE_MIN_S + 1e-9:
             m.start_t = self._start_for(m.peak_t, snap)
-        # the end: the curve under LOW after the peak, at most POST_MAX_S after it
-        cap = m.peak_t + POST_MAX_S
-        end, t = None, m.peak_t + DT
+        if m.cover_start is not None:
+            m.start_t = min(m.start_t, m.cover_start)
+        # the end: the curve under LOW after the peak and after the last trigger
+        # (a merged moment ends after its last episode), at most POST_MAX_S after it
+        last = max(m.peak_t, m.trigger_t if m.origin == "local" else m.peak_t)
+        cap = last + POST_MAX_S
+        end, t = None, last + DT
         while t < min(end_data, cap):
             if snap.pot_at(t) < LOW:
                 end = min(t + CALM_TAIL_S, cap)  # after the hall calmed, not at it
@@ -305,18 +312,32 @@ class Detector:
             m.status = "expired"
             changed[m.id] = m
 
-    def _merge(self, changed: dict) -> None:
-        """Two live moments whose windows overlap become one (the older id stays)."""
-        live = sorted((m for m in self.moments if m.status in LIVE), key=lambda m: m.start_t)
-        for a, b in zip(live, live[1:]):
-            if b.status in LIVE and a.status in LIVE and b.start_t < a.end_t:
-                keep, gone = (a, b) if a.id < b.id else (b, a)
-                keep.start_t, keep.end_t = min(a.start_t, b.start_t), max(a.end_t, b.end_t)
-                if gone.peak_pot > keep.peak_pot:
-                    keep.peak_t, keep.peak_pot = gone.peak_t, gone.peak_pot
-                if "marker" in (a.origin, b.origin):
-                    keep.origin = "marker"
-                keep.markers = sorted(set(keep.markers + gone.markers))
-                gone.status = "dropped"
-                gone.reason = f"Unită cu {keep.id}."
-                changed[keep.id], changed[gone.id] = keep, gone
+    def _merge(self, changed: dict, snap: Snapshot) -> None:
+        """Two live moments whose windows overlap become one (the older id stays).
+        The union covers both windows; its peak is the higher one; it grows from
+        the first episode to after the last trigger, and its score and state are
+        decided again on the union (review A6, no. 3)."""
+        while True:
+            live = sorted((m for m in self.moments if m.status in LIVE), key=lambda m: m.start_t)
+            pair = next(((a, b) for a, b in zip(live, live[1:]) if b.start_t < a.end_t), None)
+            if pair is None:
+                return
+            a, b = pair
+            keep, gone = (a, b) if int(a.id.split("-")[-1]) < int(b.id.split("-")[-1]) else (b, a)
+            top = a if a.peak_pot >= b.peak_pot else b
+            still_open = "detected" in (a.status, b.status)
+            keep.cover_start = min(a.start_t, b.start_t)
+            keep.start_t, keep.end_t = keep.cover_start, max(a.end_t, b.end_t)
+            keep.peak_t, keep.peak_pot = top.peak_t, top.peak_pot
+            keep.episode_t = min(a.episode_t, b.episode_t)
+            keep.trigger_t = max(a.trigger_t, b.trigger_t)
+            if "marker" in (a.origin, b.origin):
+                keep.origin = "marker"
+            keep.markers = sorted(set(keep.markers + gone.markers))
+            gone.status = "dropped"
+            gone.reason = f"Unită cu {keep.id}."
+            if still_open:
+                keep.status = "detected"  # it keeps growing, now over the union
+            else:
+                self._decide(keep, snap)
+            changed[keep.id], changed[gone.id] = keep, gone
