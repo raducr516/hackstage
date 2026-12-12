@@ -424,7 +424,7 @@ class Planner:
             return max(here, key=lambda tr: (sum(1 for t in near if t in tr.boxes), tr.area, -tr.id))
         key = cand.src.id
         vt = self.inp.vision
-        if vt is not None and key in vt.cameras:
+        if vt is not None and vt.covers(key, a, b):
             sung = vt.who_sings(a, b) in ("A", "B", "C", "D") or (
                 vt.dense and any(vt.said.get(i) in ("A", "B", "C", "D") for i in vt.near(a, b)))
             # AQ: a wide shot in which someone sings is framed on the singer
@@ -626,7 +626,7 @@ class Planner:
         without the singer (a detail, a face not seen) costs `not_singer`."""
         pc = self.cfg.get("performer") or {}
         vt = self.inp.vision
-        if pc and not cand.borrowed and vt is not None and cand.src.id in vt.cameras:
+        if pc and not cand.borrowed and vt is not None and vt.covers(cand.src.id, a, b):
             return self._performer_seen(vt, cand, angle, a, b, pc)
         if not pc or cand.borrowed or not self.people_of(cand.src.id) or not self.vocal_at(a, b):
             return 0.0
@@ -908,7 +908,7 @@ class Planner:
         if cd.borrowed:
             return float(rc["other"])
         vt = self.inp.vision
-        known = vt is not None and cd.src.id in vt.cameras
+        known = vt is not None and vt.covers(cd.src.id, a, b)
         if cd.virtual:
             return float(rc["virtual"])
         if angle in ("wide", "aerial"):
@@ -1341,7 +1341,7 @@ class Planner:
             return None
         trs = self.tracks_for(src.id)
         vt = self.inp.vision
-        if vt is not None and src.id in vt.cameras:
+        if vt is not None and vt.covers(src.id, a, b):
             if vt.who_sings(a, b) not in ("A", "B", "C", "D"):
                 return None  # nobody named: the framing keeps everyone
             x = vt.singer_x(src.id, a, b)

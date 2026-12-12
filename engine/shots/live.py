@@ -89,12 +89,16 @@ class ShotsWatcher:
         return st
 
     # ------------------------------------------------------------ one pass
-    def step(self) -> int:
-        """Analyse what is new on every source; returns the number of segments read."""
+    def step(self, only: set[str] | None = None) -> int:
+        """Analyse what is new on every source (or only on `only`, A12: a camera
+        added after the evening's shots process ended); returns the number of
+        segments read."""
         rows = {r["id"]: r["media"] for r in self.ev.conn.execute("SELECT id, media FROM sources")}
         total = 0
         for src in self.ev.sources():
             if rows.get(src.id) != "av" or src.capture_state in ("refused",):
+                continue
+            if only is not None and src.id not in only:
                 continue
             st = self._state(src)
             if st.done:

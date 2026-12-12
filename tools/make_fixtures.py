@@ -373,7 +373,7 @@ EVENING_NAME = "Seara de exemplu: trei surse, 3 minute"
 
 
 def uploads() -> list[c.Upload]:
-    """0.12.0, planned (A12): one of each ending, as the dialog and the phone see them."""
+    """0.12.0: one of each ending, as the dialog and the phone see them (A12 fills them in live)."""
     U = c.Upload
     return [
         U(id="upload-0001", origin="desktop", file_name="unghi-balcon.mp4",
@@ -409,7 +409,9 @@ def uploads() -> list[c.Upload]:
 
 
 def upload_events(ups: list[c.Upload]) -> list[c.Event]:
-    """0.12.0, planned (A12): the events of the first and fourth upload, in order."""
+    """0.12.0: the events of the first and fourth upload, in order; 0.15.0 (A12): the
+    refused one dismissed (`upload.removed`) and the added camera removed
+    (`source.removed`, after DELETE /api/sources/<id>)."""
     a, r = ups[0], ups[3]
     seq = []
     def ev(t, typ, m):
@@ -438,6 +440,9 @@ def upload_events(ups: list[c.Upload]) -> list[c.Event]:
     ev(168.0, "upload.progress", c.UploadProgress(
         upload_id=r.id, bytes_received=r.bytes_total, bytes_total=r.bytes_total))
     ev(170.0, "upload.refused", r)
+    # 0.15.0 (A12): the refused upload dismissed, then the added camera removed
+    ev(172.0, "upload.removed", c.UploadRemoved(upload_id=r.id))
+    ev(175.0, "source.removed", c.SourceRemoved(source_id=a.source_id))
     return seq
 
 

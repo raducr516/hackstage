@@ -267,8 +267,9 @@ def test_without_network_the_moment_comes_out_local(tmp_path, monkeypatch):
     assert any("fără rețea" in x and "decizia locală" in x for x in text), text
 
 
-def test_an_answer_with_a_time_in_the_future_is_refused_and_nothing_is_cut(tmp_path):
+def test_an_answer_with_a_time_in_the_future_is_refused_and_nothing_is_cut(tmp_path, monkeypatch):
     from engine.moments import live as brain_live
+    monkeypatch.setenv("GREFIER_LAST_RESORT", "0")  # A12: this ended evening has no moment on purpose
     ev = _evening(tmp_path, crowd=lambda t: 0.0, now=100.0)
     b = brain_live.Brain(ev, mode="recorded")
     b.step()
@@ -361,6 +362,7 @@ def test_asta_through_the_server_gives_a_marker_moment_within_ten_seconds(tmp_pa
     from engine.server.app import create_app
     ev = _evening(tmp_path, crowd=lambda t: 0.0, now=100.0)
     monkeypatch.setenv("GREFIER_DATA", str(ev.root))
+    monkeypatch.setenv("GREFIER_LAST_RESORT", "0")  # A12: only the marker's moment here
     cl = TestClient(create_app("live"))
     b = brain_live.Brain(ev, mode="recorded")
     b.step()

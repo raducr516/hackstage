@@ -24,7 +24,8 @@ saturated red-orange-yellow pixels: flames, torches).
 A separate camera (block A8U, `continuous`): one continuous shot, no
 boundary detection. CLIP looks at one frame every LABEL_EVERY_S seconds and
 labels the last two looks together; the shot changes only when two labels in
-a row differ from its angle and it is at least LABEL_MIN_SHOT_S long (a zoom
+a row differ from its angle and it is at least LABEL_MIN_SHOT_S long, or when
+the run of one same new label has itself lasted LABEL_MIN_SHOT_S (A12; a zoom
 or a mobile camera that turns). That is a quarter of the CLIP work of a
 broadcast, whose cuts must be found twice a second.
 
@@ -187,6 +188,7 @@ class ShotAnalyzer:
         self.continuous = continuous and declared_angle is None
         self.c_recent: list[np.ndarray] = []    # the last two looks of a separate camera
         self.c_diff: list[tuple[float, np.ndarray]] = []  # looks that disagree with the shot
+        self.c_label: str | None = None  # ... all with this same replacement label
         self.regions = list(regions)
         self.threshold, self.min_shot_s = threshold, min_shot_s
         self.k = 0                      # frames seen
@@ -415,9 +417,19 @@ class ShotAnalyzer:
             s.angle, s.confidence = label, conf
             self._announce(up, s, label, conf)
         if label != s.angle:
+            if self.c_diff and label != self.c_label:
+                # review A8U: a run of another replacement label starts; the looks of
+                # the run before it stay in the shot, which is decided up to here
+                self._keep_looks(s)
+                self.resolved_t = t - 1e-6
+            self.c_label = label
             self.c_diff.append((t, e))
             first = self.c_diff[0][0]
-            if len(self.c_diff) >= 2 and first - s.start >= LABEL_MIN_SHOT_S:
+            # the run's real duration (each look stands for LABEL_EVERY_S): a camera
+            # that turns four seconds into a shot changes once the new angle has lasted
+            lasted = t - first + LABEL_EVERY_S
+            if len(self.c_diff) >= 2 and (first - s.start >= LABEL_MIN_SHOT_S
+                                          or lasted >= LABEL_MIN_SHOT_S):
                 moved = self.c_diff
                 self._close(up, first)
                 self._new_shot(first)
@@ -430,14 +442,17 @@ class ShotAnalyzer:
                 self.c_diff = []
                 self.resolved_t = t
         else:
-            for _, x in self.c_diff:  # a look that went astray belongs to the shot after all
-                s.emb_sum = x.copy() if s.emb_sum is None else s.emb_sum + x
-                s.n += 1
-            self.c_diff = []
+            self._keep_looks(s)  # a look that went astray belongs to the shot after all
             s.emb_sum = e.copy() if s.emb_sum is None else s.emb_sum + e
             s.n += 1
             self.resolved_t = t
         self.shot.thumbs = (self.shot.thumbs + [(t, frame)])[-120:]
+
+    def _keep_looks(self, s: Shot) -> None:
+        for _, x in self.c_diff:
+            s.emb_sum = x.copy() if s.emb_sum is None else s.emb_sum + x
+            s.n += 1
+        self.c_diff = []
 
     def _add_sample(self, i: int) -> None:
         s = self.shot

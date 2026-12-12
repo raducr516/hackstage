@@ -123,7 +123,9 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
         raise EditError("seara nu are o sursă de referință pentru sunet")
     shots = [Shot(id=r["id"], source_id=r["source_id"], start_t=r["start_t"], end_t=r["end_t"],
                   angle=r["angle"], confidence=r["confidence"])
-             for r in conn.execute("SELECT * FROM shots ORDER BY source_id, start_t")]
+             for r in conn.execute(  # A12: never a removed source's
+                 "SELECT * FROM shots WHERE source_id IN (SELECT id FROM sources) "
+                 "ORDER BY source_id, start_t")]
     prof = profile_of(conn)
     if profile_id:  # A10: a clip remade for another profile
         prof = {p.id: p for p in load_profiles()}.get(profile_id, prof)

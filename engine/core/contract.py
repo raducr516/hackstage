@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.14.0"
+CONTRACT_VERSION = "0.15.0"
 
 
 class Model(BaseModel):
@@ -623,13 +623,14 @@ class ShowClock(Model):
     name: str | None = None
 
 
-# ---------------------------------------------------------------- uploads (planned, A12)
-# 0.12.0: shapes only. The engine side ("Adaugă un unghi", "Trimite o filmare") comes
-# in block A12; until then the routes do not exist and `State.uploads` stays empty.
+# ---------------------------------------------------------------- uploads (A12)
+# 0.12.0: shapes. 0.15.0 (A12): the engine exists; the desktop button is
+# "Adaugă o cameră", a camera can be removed (DELETE /api/sources/<id>, `source.removed`)
+# and an upload dismissed (DELETE /api/uploads/<id>, `upload.removed`).
 
 
 class UploadOrigin(str, Enum):
-    desktop = "desktop"  # "Adaugă un unghi" in the Montaj workspace
+    desktop = "desktop"  # "Adaugă o cameră" in the Montaj workspace (0.15.0)
     phone = "phone"  # "Trimite o filmare" on the phone page
 
 
@@ -690,6 +691,18 @@ class UploadAccepted(Model):
     max_bytes: int
 
 
+class SourceRemoved(Model):
+    """0.15.0: data of `source.removed` and the answer of DELETE /api/sources/<id>."""
+
+    source_id: str
+
+
+class UploadRemoved(Model):
+    """0.15.0: data of `upload.removed` and the answer of DELETE /api/uploads/<id>."""
+
+    upload_id: str
+
+
 class State(Model):
     """Everything the interface needs, as returned by GET /api/state."""
 
@@ -709,7 +722,7 @@ class State(Model):
     cost: Cost
     processes: list[ProcessStatus]
     figures: Figures
-    uploads: list[Upload] = []  # 0.12.0, planned (A12): empty until the engine exists
+    uploads: list[Upload] = []  # 0.12.0; filled in live since 0.15.0 (A12)
 
 
 # ---------------------------------------------------------------- WebSocket and errors
@@ -741,6 +754,8 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "upload.same_picture": Upload,
     "upload.refused": Upload,
     "clip.judged": ClipJudged,  # 0.13.0 (AW)
+    "source.removed": SourceRemoved,  # 0.15.0 (A12)
+    "upload.removed": UploadRemoved,  # 0.15.0 (A12)
     "error": None,  # data is ErrorBody
 }
 
@@ -752,6 +767,7 @@ EventType = Literal[
     "upload.created", "upload.progress", "upload.updated", "upload.aligned",
     "upload.same_picture", "upload.refused",
     "clip.judged",  # 0.13.0 (AW)
+    "source.removed", "upload.removed",  # 0.15.0 (A12)
 ]
 
 

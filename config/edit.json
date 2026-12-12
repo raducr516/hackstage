@@ -123,7 +123,7 @@
     "max_tokens": 16000,
     "chunk": 5,
     "parallel": 5,
-    "deadline_s": 25.0,
+    "deadline_s": 40.0,
     "_af": "AF: un termen comun pentru tot pasul (secunde reale); bucățile care nu au răspuns până atunci sunt lăsate, iar clipele lor rămân pe măsura locală.",
     "_aq": "AQ: o clipă pe secundă (every_s), cel mult max_instants; cererea se împarte în bucăți de câte `chunk` clipe, trimise deodată (cel mult `parallel`), toate cu aceeași imagine de referință, ca literele interpreților să fie aceleași."
   },

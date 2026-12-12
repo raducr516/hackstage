@@ -40,8 +40,9 @@ MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
 # evening touches only OWNED_BY_EVENING and moves `clips/`.
 MARKER = ".grefier-data"
 KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
-               "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log"}
-OWNED_BY_EVENING = ("sources", "shots")  # capture media and shot thumbnails, made again
+               "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log",
+               "uploads"}
+OWNED_BY_EVENING = ("sources", "shots", "uploads")  # capture media, shot thumbnails, received files (A12)
 
 
 def data_dir() -> Path:
@@ -68,6 +69,10 @@ def load_preset(path: Path | str) -> dict:
     preset = json.loads(Path(path).read_text(encoding="utf-8"))
     if not 1 <= len(preset.get("sources", [])) <= MAX_SOURCES:
         raise ValueError(f"un preset are între 1 și {MAX_SOURCES} surse")
+    ids = [str(s.get("id", "")) for s in preset["sources"]]
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    if dup:  # A1 backlog no. 2: refused before anything starts
+        raise ValueError(f"două surse au același id: {', '.join(dup)}")
     return preset
 
 
@@ -106,6 +111,42 @@ def make_source(spec: dict) -> c.Source:
         avoid_regions=spec.get("avoid_regions", []), capture_state="idle",
         proxy_url=proxy_url(spec["id"]), continuous=bool(spec.get("continuous", False)),
     )
+
+
+def remove_source(ev: "Evening", source_id: str) -> c.Source:
+    """CONTRACT 0.15.0 (A12): a source leaves the evening. Its capture stops, its row
+    goes (its segments and shots stay on disk and in their tables for the clips
+    already made, but nothing reads them for a new edit), a system line goes in the
+    journal and `source.removed` is written. KeyError: no such source; ValueError
+    (Romanian): the last source, or the sound the evening's clock follows."""
+    from engine.capture import uploads as up_store
+    src = ev.source(source_id)
+    if src is None:
+        raise KeyError(source_id)
+    if src.sync_reference:
+        raise ValueError(f"„{src.name}” e sunetul după care merge ceasul serii; nu poate fi scoasă.")
+    if len(ev.sources()) <= 1:
+        raise ValueError(f"„{src.name}” e singura sursă a serii; nu poate fi scoasă.")
+    row = ev.source_row(source_id)
+    if row is not None and row["pid"]:
+        try:
+            os.killpg(int(row["pid"]), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    up_store.ensure_tables(ev.conn)
+    with db.write(ev.conn):
+        ev.conn.execute("DELETE FROM sources WHERE id=?", (source_id,))
+        ev.conn.execute("INSERT INTO events(type, data) VALUES (?, ?)",
+                        ("source.removed", json.dumps({"source_id": source_id})))
+        ev.journal(f"Camera „{src.name}” a fost scoasă din seară; montajele de acum încolo "
+                   "nu o mai folosesc.", source_id)
+        # the upload it came from goes with it
+        for r in ev.conn.execute("SELECT id, data FROM uploads").fetchall():
+            if json.loads(r["data"]).get("source_id") == source_id:
+                ev.conn.execute("DELETE FROM uploads WHERE id=?", (r["id"],))
+                ev.conn.execute("INSERT INTO events(type, data) VALUES (?, ?)",
+                                ("upload.removed", json.dumps({"upload_id": r["id"]})))
+    return src
 
 
 # ---------------------------------------------------------------- state helpers
@@ -439,8 +480,11 @@ class Evening:
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path)
         next_clip = db.get_meta(self.conn, "next_clip")
+        from engine.capture import uploads as up_store
+        up_store.ensure_tables(self.conn)
         with db.write(self.conn):
-            for table in ("sources", "segments", "clips", "journal", "evening", "shots",
+            for table in ("sources", "segments", "clips", "journal", "evening", "shots", "uploads",
+                          "events",
                           "signal_chunks", "beats", "beat_windows", "moments", "markers",
                           "editor_calls", "edits", "people"):
                 self.conn.execute(f"DELETE FROM {table}")
@@ -557,7 +601,8 @@ class Evening:
 
     def segments(self, track: str | None = None, source_id: str | None = None,
                  after_rowid: int = 0) -> list[dict]:
-        q = "SELECT rowid, * FROM segments WHERE rowid > ?"
+        # A12: the segments of a removed source are kept for its clips, never shown
+        q = "SELECT rowid, * FROM segments WHERE rowid > ? AND source_id IN (SELECT id FROM sources)"
         args: list = [after_rowid]
         if track:
             q += " AND track=?"
