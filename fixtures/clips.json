@@ -25,6 +25,7 @@
     "duration_s": 30.0,
     "width": 1080,
     "height": 1920,
+    "fps": 30.0,
     "timings_s": {
       "cut": 12.1,
       "reframe": 5.0,
@@ -107,6 +108,7 @@
     "duration_s": 30.0,
     "width": 1080,
     "height": 1920,
+    "fps": 30.0,
     "timings_s": {
       "text": 5.2,
       "judge": 11.3,
@@ -189,6 +191,7 @@
     "duration_s": 30.0,
     "width": 1080,
     "height": 1920,
+    "fps": 30.0,
     "timings_s": {},
     "created_at": "2026-12-12T21:32:50+02:00",
     "judge": null,

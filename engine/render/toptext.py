@@ -138,14 +138,14 @@ def write(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration:
     try:
         from engine.core import claude
         from engine.core import db
+        ok, why = claude.allowed("editor")
+        if not ok:
+            out["why"] = why
+            return out
         kept = (db.get_meta(conn, "top_texts") or {}).get(moment.get("id", ""))
         if kept and kept.get("evening") == db.get_meta(conn, "started_at") and fit(kept.get("top_text", "")):
             # one request per moment: a redone clip or another profile reuses the text
             out.update(top_text=kept["top_text"], top_origin=kept.get("top_origin", "claude"), reused=True)
-            return out
-        ok, why = claude.allowed("editor")
-        if not ok:
-            out["why"] = why
             return out
         req = build_request(context(conn, moment, preset, duration))
         evening = db.get_meta(conn, "started_at")

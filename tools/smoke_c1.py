@@ -305,7 +305,8 @@ def main() -> int:
         t_clip = time.monotonic() - t_req
         assert ready["status"] == "ready", ready
         problems = verify.check_clip(DATA / "clips" / cid / "final.mp4",
-                                     clip["end_t"] - clip["start_t"], 1080, 1920, 30)
+                                     clip["end_t"] - clip["start_t"], 1080, 1920,
+                                     float(ready.get("fps") or 30))
         assert not problems, problems
 
         # A6: "Asta!" from the phone, through the route the interface calls
@@ -379,9 +380,10 @@ def main() -> int:
             x = auto[e.id]
             folder = DATA / "clips" / x["id"]
             assert x["files"]["clean"] and (folder / "clean.mp4").is_file(), x
-            assert 10.0 - 1 / 30 <= x["duration_s"] <= 35.0 + 1 / 30, x["duration_s"]
-            assert abs(x["duration_s"] - frame_bounds(e)[-1] / 30) <= 1 / 30, (x["duration_s"], e.id)
-            problems = verify.check_clip(folder / "final.mp4", x["duration_s"], 1080, 1920, 30,
+            fr = float(x.get("fps") or 30)  # A10: the clip keeps its sources' rate
+            assert 10.0 - 1 / fr <= x["duration_s"] <= 35.0 + 1 / fr, x["duration_s"]
+            assert abs(x["duration_s"] - frame_bounds(e, fr)[-1] / fr) <= 1 / fr, (x["duration_s"], e.id)
+            problems = verify.check_clip(folder / "final.mp4", x["duration_s"], 1080, 1920, fr,
                                          check_sound_gaps=True)
             assert not problems, (x["id"], problems)
             lat = x["timings_s"].get("latency")

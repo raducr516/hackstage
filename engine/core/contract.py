@@ -509,6 +509,9 @@ class Clip(Model):
     duration_s: float = Field(gt=0)
     width: int = 1080
     height: int = 1920
+    # 0.14.0 (A10, review 19:00): the clip keeps its sources' frame rate (the source with
+    # the most screen time), e.g. 23.976024 for 24000/1001; 30 on clips from before
+    fps: float = 30.0
     timings_s: dict[str, float] = {}  # e.g. cut, reframe, text, total, latency
     created_at: str
     # AW (0.13.0): the last word; timings_s gains `judge` (seconds, both attempts) and

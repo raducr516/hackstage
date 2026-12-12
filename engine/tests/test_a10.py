@@ -308,3 +308,54 @@ def test_whisper_words_fall_within_150_ms_of_the_spoken_word(tmp_path):
     errs = [abs(o - w.start_s) for o, w in zip(onsets, words)]  # word i against the i-th placed word
     print("erori (ms):", [round(e * 1000) for e in errs], [w.text for w in words])
     assert max(errs) <= 0.150, [round(e * 1000) for e in errs]
+
+
+def test_a_clip_with_speech_gets_cues_from_its_own_sound(tmp_path, monkeypatch):
+    """The road the render takes (for_clip): the stretch cut from clean.mp4, the words
+    shifted to the clip's time, the cues inside the clip; a failure gives no cues."""
+    from engine.signals import speech
+    ev, folder = _clip(tmp_path, monkeypatch, duration=4.0)
+    monkeypatch.setattr(speech, "available", lambda: (True, ""))
+    monkeypatch.setattr(speech, "transcribe", lambda wav, language=None: [
+        c.SubtitleWord(start_s=0.4, end_s=0.8, text="Bună"), c.SubtitleWord(start_s=0.9, end_s=1.4, text="seara")])
+    got, why = speech.for_clip(check_render_tools(), folder / "clean.mp4", [(1.0, 3.5)], 4.0)
+    assert why == "" and len(got) == 1 and got[0].words[0].start_s == pytest.approx(1.0, abs=0.01)
+    monkeypatch.setattr(speech, "transcribe", lambda wav, language=None: 1 / 0)
+    assert speech.for_clip(check_render_tools(), folder / "clean.mp4", [(1.0, 3.5)], 4.0)[0] == []
+
+
+# ---------------------------------------------------------------- review 19:00: rate and smooth moves
+
+
+def test_the_clip_rate_is_the_rate_of_the_source_with_most_screen_time():
+    from fractions import Fraction
+
+    from engine.render import edit as re_
+    from engine.render.clip import exact_rate
+
+    def src(i, fps):
+        return c.Source(id=i, name=i, input_kind="file", uri="x", angle="wide", rights="own",
+                        start_position_s=0, offset_s=0, sync_confidence=0, sync_state="locked",
+                        capture_state="ended", width=1280, height=720, fps=fps)
+    assert exact_rate(23.976023976) == Fraction(24000, 1001) and exact_rate(None) == 30
+    cuts = [c.Cut(source_id="a", start_t=0, end_t=3, angle="wide", beats=4, visibility=1, reason=""),
+            c.Cut(source_id="b", start_t=3, end_t=10, angle="wide", beats=4, visibility=1, reason="")]
+    ed = c.Edit(id="e", moment_id="m", profile_id="label", clip_start_t=0, clip_end_t=10,
+                audio_source_id="a", cuts=cuts)
+    assert re_.edit_rate(ed, {"a": src("a", 25.0), "b": src("b", 23.976)}) == Fraction(24000, 1001)
+    assert re_.frame_bounds(ed, Fraction(24000, 1001)) == [0, 72, 240]
+
+
+def test_a_moving_window_moves_below_one_output_pixel_and_on_every_frame():
+    """The window's position is an expression of the frame time (interpolated between
+    the 0.2 s keys); the whole-pixel stage and the 1/3-pixel stage use the same floor."""
+    from engine.render import edit as re_
+    keys = [c.CropKey(t=0.2 * i, cx=0.4 + 0.002 * i, cy=0.5, w=0.3164) for i in range(11)]
+    box, move = re_.crop_track(keys, 1280, 720, 0.0)
+    look = re_.subpixel_move(box[0], box[1], move, 1280, 720)
+    assert look.count("floor(") == 4 and "scale=" in look and f"crop=w={box[0] * 3}" in look
+    assert "clip(t-" in move[0]  # a function of t: every frame, not every key
+    # the zoom: the zoompan subtracts the same whole-pixel position the crop used
+    zk = [c.CropKey(t=0.2 * i, cx=0.5, cy=0.5, w=0.30 - 0.005 * i) for i in range(11)]
+    _, st1, zoom = re_.zoom_track(zk, 1280, 720, 0.0)
+    assert st1[0].startswith("floor(") and "floor(" in zoom[1]

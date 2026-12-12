@@ -44,6 +44,7 @@ LIMIT_LINEAR = 0.891  # -1 dBFS
 SAFE_DEFAULT = {"top": 0.12, "bottom": 0.25, "left": 0.06, "right": 0.14}
 STYLE_KEYS = ("safe_zones", "top_text", "band", "mark", "preview", "subtitles")
 HEAD_MARGIN = 14
+COVER = "#111111"  # the bar over a region to avoid (logo, promo band), the same in both styles
 
 
 class TextError(RuntimeError):
@@ -143,10 +144,12 @@ def _head_of(b: list[float]) -> tuple[float, float, float, float] | None:
     return x0 + 0.2 * w, y0, x1 - 0.2 * w, y0 + 0.2 * (y1 - y0)
 
 
-def cut_views(conn: sqlite3.Connection | None, edit: c.Edit, sources: dict[str, c.Source]
-              ) -> list[CutView]:
-    from engine.render.edit import frame_bounds
-    ks = frame_bounds(edit)
+def cut_views(conn: sqlite3.Connection | None, edit: c.Edit, sources: dict[str, c.Source],
+              rate=None) -> list[CutView]:
+    from engine.render.edit import edit_rate, frame_bounds
+    rate = rate or edit_rate(edit, sources)
+    FPS = float(rate)
+    ks = frame_bounds(edit, rate)
     t0 = edit.clip_start_t
     views = []
     for i, x in enumerate(edit.cuts):
@@ -369,7 +372,7 @@ def layout(st: dict, texts: c.ClipTexts, rights: str, duration: float, views: li
     bd = st["band"]
     for i, v in enumerate(views):
         for (y0, y1) in v.covers:
-            events.append((v.t0, v.t1, 0, _rect(0, y0, W, y1, bd["fill"], 1.0)[4:]))
+            events.append((v.t0, v.t1, 0, _rect(0, y0, W, y1, bd.get("cover", COVER), 1.0)[4:]))
             covers.append(i)
     if subtitles:
         events += _subtitle_events(st, subtitles, views, per, stack_top)
@@ -494,20 +497,23 @@ def loudness(ffmpeg: str, clean: Path) -> float | None:
     return lufs
 
 
-def burn_command(ffmpeg: str, frames: int, gain_db: float, ass_name: str, out: str) -> list[str]:
-    from engine.render.clip import AUDIO_BITRATE, VIDEO_BITRATE
-    d = frames / FPS
+def burn_command(ffmpeg: str, frames: int, gain_db: float, ass_name: str, out: str, rate=FPS) -> list[str]:
+    from fractions import Fraction
+
+    from engine.render.clip import AUDIO_BITRATE, VIDEO_BITRATE, gop, rate_arg
+    rate = rate if isinstance(rate, Fraction) else Fraction(rate).limit_denominator(1001)
+    d = frames / float(rate)
     vf = f"[0:v:0]subtitles=f={ass_name}:fontsdir={FONTS_DIR},format=yuv420p[v]"
     af = (f"[0:a:0]volume={gain_db:.2f}dB,alimiter=limit={LIMIT_LINEAR}:level=0:attack=5:release=50,"
           f"aformat=sample_rates=48000[a]")
     return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", "clean.mp4",
             "-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]",
             "-c:v", "h264_videotoolbox", "-b:v", VIDEO_BITRATE, "-maxrate", "10M", "-bufsize", "16M",
-            "-profile:v", "high", "-g", str(FPS * 2), "-r", str(FPS), "-c:a", "aac", "-b:a", AUDIO_BITRATE,
+            "-profile:v", "high", "-g", gop(rate), "-r", rate_arg(rate), "-c:a", "aac", "-b:a", AUDIO_BITRATE,
             "-ac", "2", "-frames:v", str(frames), "-t", f"{d:.6f}", "-movflags", "+faststart", out]
 
 
-def burn(folder: Path, lay: Layout, duration: float, out: str = "final.mp4") -> dict:
+def burn(folder: Path, lay: Layout, duration: float, rate=FPS, out: str = "final.mp4") -> dict:
     """clean.mp4 -> `out` in `folder`, with the layer and the sound at -14 LUFS;
     written beside and renamed into place only when it passed the check."""
     from engine.render import verify
@@ -520,14 +526,14 @@ def burn(folder: Path, lay: Layout, duration: float, out: str = "final.mp4") -> 
     tag = f"{os.getpid()}-{int(time.time() * 1000) % 100000}"
     ass, tmp = f".text-{tag}.ass", f".text-{tag}.mp4"
     (folder / ass).write_text(ass_document(lay), encoding="utf-8")
-    frames = int(round(duration * FPS))
+    frames = int(round(duration * float(rate)))
     try:
-        r = subprocess.run(burn_command(ffmpeg, frames, gain, ass, tmp), cwd=folder,
+        r = subprocess.run(burn_command(ffmpeg, frames, gain, ass, tmp, rate), cwd=folder,
                            capture_output=True, text=True, timeout=max(60.0, 4 * duration))
         if r.returncode != 0:
             raise TextError(f"ffmpeg (stratul de text) a ieșit cu codul {r.returncode}: "
                             f"{r.stderr.strip()[-300:]}")
-        problems = verify.check_clip(folder / tmp, duration, W, H, FPS, check_first_second=False)
+        problems = verify.check_clip(folder / tmp, duration, W, H, float(rate), check_first_second=False)
         if problems:
             raise TextError("Clipul cu text nu a trecut verificarea: " + "; ".join(problems) + ".")
         os.replace(folder / tmp, folder / out)
@@ -579,10 +585,12 @@ def apply(conn: sqlite3.Connection, root: Path, clip_id: str, style_id: str | No
     edit = edit_of(conn, clip.edit_id)
     from engine.capture.evening import Evening
     sources = {s.id: s for s in Evening(root).sources()} if edit else {}
-    views = cut_views(conn, edit, sources) if edit else []
+    from engine.render.clip import exact_rate
+    rate = exact_rate(clip.fps)
+    views = cut_views(conn, edit, sources, rate) if edit else []
     t0 = time.monotonic()
     lay = layout(st, new_texts, clip.rights, clip.duration_s, views, subs)
-    took = burn(folder, lay, clip.duration_s)
+    took = burn(folder, lay, clip.duration_s, rate)
     try:
         from engine.render.clip import poster_command
         from engine.render.tools import check_render_tools

@@ -134,3 +134,60 @@ def refine(words: list[c.SubtitleWord], wav: Path, early_s: float = 0.1) -> list
         out.append(w.model_copy(update={"start_s": round(st, 3), "end_s": round(max(w.end_s, st + 0.05), 3)}))
         last = st
     return out
+
+
+def cues(words: list[c.SubtitleWord], duration: float, most: int = 7, gap_s: float = 0.6
+         ) -> list[c.SubtitleCue]:
+    """Words into cue lines: a new line after `most` words or a pause of `gap_s`;
+    every cue at least 0.5 s, inside the clip, no overlaps."""
+    out: list[c.SubtitleCue] = []
+    cur: list[c.SubtitleWord] = []
+
+    def close():
+        if not cur:
+            return
+        a = max(cur[0].start_s, out[-1].end_s if out else 0.0)
+        b = min(max(cur[-1].end_s, a + 0.5), duration)
+        if b - a < 0.5:  # at the clip's end: start a little earlier (never over the previous cue)
+            a = max(b - 0.5, out[-1].end_s if out else 0.0)
+        if b - a >= 0.5 - 1e-6:
+            out.append(c.SubtitleCue(id=f"cue-{len(out) + 1}", start_s=round(a, 3), end_s=round(b, 3),
+                                     text=" ".join(w.text for w in cur), words=list(cur)))
+    for w in words:
+        if w.start_s >= duration:
+            break
+        if cur and (len(cur) >= most or w.start_s - cur[-1].end_s > gap_s):
+            close()
+            cur = []
+        cur.append(w)
+    close()
+    return out
+
+
+def for_clip(ffmpeg: str, clean: Path, spans: list[tuple[float, float]], duration: float
+             ) -> tuple[list[c.SubtitleCue], str]:
+    """The cues of a clip: every stretch (seconds from the clip's start) transcribed from
+    the clip's own sound. ([], reason) when there is nothing or it cannot be done; never raises."""
+    if not spans:
+        return [], "nicio porțiune vorbită de cel puțin 2 s fără muzică"
+    try:
+        ok, why = available()
+        if not ok:
+            return [], why
+        words: list[c.SubtitleWord] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for a, b in spans:
+                s, e = max(a - PAD_S, 0.0), min(b + PAD_S, duration)
+                wav = Path(tmp) / f"s{a:.2f}.wav"
+                subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{s:.3f}",
+                                "-t", f"{e - s:.3f}", "-i", str(clean), "-vn", "-ac", "1", "-ar", "16000",
+                                str(wav)], check=True, capture_output=True, timeout=30)
+                for w in transcribe(wav):
+                    st, en = w.start_s + s, w.end_s + s
+                    if a - 0.2 <= st <= b + 0.2:
+                        words.append(c.SubtitleWord(start_s=round(st, 3), end_s=round(en, 3), text=w.text))
+    except Exception as exc:  # noqa: BLE001  no subtitles, never a lost clip
+        return [], f"subtitrările nu au ieșit ({type(exc).__name__}: {exc})"[:200]
+    if not words:
+        return [], "Whisper nu a auzit cuvinte sigure"
+    return cues(words, duration), ""

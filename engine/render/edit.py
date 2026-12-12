@@ -32,9 +32,11 @@ from pathlib import Path
 from engine.core import contract as c
 from engine.queue import store
 from engine.render import verify
+from fractions import Fraction
+
 from engine.render.clip import (AUDIO_BITRATE, AUDIO_RATE, OUT_FPS, OUT_H, OUT_W, VIDEO_BITRATE,
                                 ClipError, Span, _Interrupted, _now_iso, _on_term, archive_span,
-                                poster_command)
+                                exact_rate, gop, poster_command, rate_arg)
 from engine.render.tools import check_render_tools
 
 FADE_S = 0.08
@@ -43,12 +45,27 @@ RUN_TIMEOUT_PER_S = 5.0    # ... or this many seconds per second of clip (measur
 RIGHTS_ORDER = ["own", "written_consent", "organizer_preview"]  # least to most strict
 
 
-def frame_bounds(edit: c.Edit) -> list[int]:
+def edit_rate(edit: c.Edit, sources: dict[str, c.Source]) -> Fraction:
+    """Review 19:00: the clip's frame rate is its sources' own (no 24 -> 30 conversion,
+    which repeated every fifth frame); with sources of different rates, the rate of
+    the source with the most screen time in the clip. 30 when nothing is known."""
+    time_of: dict[str, float] = {}
+    for x in edit.cuts:
+        time_of[x.source_id] = time_of.get(x.source_id, 0.0) + (x.end_t - x.start_t)
+    for sid in sorted(time_of, key=lambda k: -time_of[k]):
+        src = sources.get(sid)
+        if src is not None and getattr(src, "fps", None):
+            return exact_rate(src.fps)
+    return Fraction(OUT_FPS)
+
+
+def frame_bounds(edit: c.Edit, rate: Fraction | float = OUT_FPS) -> list[int]:
     """Cumulative cut boundaries in output frames from the clip start (k_0 = 0)."""
     t0 = edit.clip_start_t
+    fr = float(rate)
     ks = [0]
     for x in edit.cuts:
-        k = int(math.floor((x.end_t - t0) * OUT_FPS + 0.5))
+        k = int(math.floor((x.end_t - t0) * fr + 0.5))
         ks.append(max(k, ks[-1] + 1))  # every cut keeps at least one frame
     return ks
 
@@ -124,7 +141,8 @@ def _lin(vals: list[float], ts: list[float], var: str) -> str:
     return "(" + "".join(terms) + ")"
 
 
-def zoom_track(keys: list[c.CropKey], width: int, height: int, show0: float, up: int = 3
+def zoom_track(keys: list[c.CropKey], width: int, height: int, show0: float, up: int = 3,
+               rate: Fraction | float = OUT_FPS
                ) -> tuple[tuple[int, int, int, int], tuple[str, str], tuple[str, str, str]]:
     """A9T: a crop whose size changes (a push-in or pull-out inside a held shot). Stage
     one crops the largest window of the move, following its centre (expressions of
@@ -141,11 +159,14 @@ def zoom_track(keys: list[c.CropKey], width: int, height: int, show0: float, up:
     wps = [k.w * W for k in keys]
 
     def stage1(var: str) -> tuple[str, str]:
-        x0 = f"clip({_lin(cxs, ts, var)}-{w0 / 2:.2f},0,{W - w0:.0f})"
-        y0 = f"clip({_lin(cys, ts, var)}-{h0 / 2:.2f},0,{H - h0:.0f})"
+        # review 19:00: floor() in both places, so the zoompan below subtracts exactly the
+        # whole-pixel position the crop used (before, a rounding gap of up to one source
+        # pixel made the picture jump by ~3 output pixels during a slow push-in)
+        x0 = f"floor(clip({_lin(cxs, ts, var)}-{w0 / 2:.2f},0,{W - w0:.0f}))"
+        y0 = f"floor(clip({_lin(cys, ts, var)}-{h0 / 2:.2f},0,{H - h0:.0f}))"
         return x0, y0
     x1, y1 = stage1("t")
-    T = f"(on/{OUT_FPS})"
+    T = f"(on/{float(rate):.9f})"
     X0, Y0 = stage1(T)
     wv = _lin(wps, ts, T)
     hv = f"({wv}*{h0 / w0:.6f})"
@@ -156,8 +177,11 @@ def zoom_track(keys: list[c.CropKey], width: int, height: int, show0: float, up:
 
 
 def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
-              sources: dict[str, c.Source]) -> tuple[list[CutPlan], Span, list[int]]:
-    ks = frame_bounds(edit)
+              sources: dict[str, c.Source], rate: Fraction | None = None
+              ) -> tuple[list[CutPlan], Span, list[int]]:
+    rate = rate or edit_rate(edit, sources)
+    FR = float(rate)
+    ks = frame_bounds(edit, rate)
     t0 = edit.clip_start_t
     cuts = []
     for i, x in enumerate(edit.cuts):
@@ -173,15 +197,15 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
         nxt = edit.cuts[i + 1] if i + 1 < len(edit.cuts) else None
         tail = (nxt.transition_frames // 2) if (nxt is not None and nxt.transition == "dissolve") else 0
         lead, tail = min(lead, n // 2), min(tail, n // 2)
-        show = t0 + (ks[i] - lead) / OUT_FPS  # the show time of the cut's first output frame
+        show = t0 + (ks[i] - lead) / FR  # the show time of the cut's first output frame
         try:
-            span = covered_span(conn, root, src, show + move, show + move + (n + lead + tail) / OUT_FPS,
-                                x.start_t + move - lead / OUT_FPS, x.end_t + move + tail / OUT_FPS)
+            span = covered_span(conn, root, src, show + move, show + move + (n + lead + tail) / FR,
+                                x.start_t + move - lead / FR, x.end_t + move + tail / FR, rate=FR)
         except ClipError:  # the archive ends there: a straight cut
             lead = tail = 0
-            show = t0 + ks[i] / OUT_FPS
-            span = covered_span(conn, root, src, show + move, show + move + n / OUT_FPS,
-                                x.start_t + move, x.end_t + move)
+            show = t0 + ks[i] / FR
+            span = covered_span(conn, root, src, show + move, show + move + n / FR,
+                                x.start_t + move, x.end_t + move, rate=FR)
         n_out = n
         if x.widened and src.width and src.height and x.crop:
             # A9T: a wider window (full height, `w` of the width) over a blurred copy
@@ -192,7 +216,7 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
             cuts.append(CutPlan(src, span, n + lead + tail, ks[i], bg, None, None, widened=(wf, xf, bg[2]),
                                 lead=lead, tail=tail))
         elif src.width and src.height and len({round(k.w, 4) for k in x.crop}) > 1:
-            box, motion, zoom = zoom_track(x.crop, src.width, src.height, show)
+            box, motion, zoom = zoom_track(x.crop, src.width, src.height, show, rate=rate)
             cuts.append(CutPlan(src, span, n + lead + tail, ks[i], box, motion, zoom, lead=lead, tail=tail))
         else:
             box, motion = crop_track(x.crop, src.width, src.height, show)
@@ -204,20 +228,20 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
     audio = sources.get(edit.audio_source_id)
     if audio is None:
         raise ClipError(f"Sursa de sunet „{edit.audio_source_id}” nu e în seară.")
-    sound = covered_span(conn, root, audio, t0, t0 + ks[-1] / OUT_FPS,
-                         edit.clip_start_t, edit.clip_end_t)
+    sound = covered_span(conn, root, audio, t0, t0 + ks[-1] / FR,
+                         edit.clip_start_t, edit.clip_end_t, rate=FR)
     return cuts, sound, ks
 
 
 def covered_span(conn: sqlite3.Connection, root: Path, src: c.Source, a: float, b: float,
-                 own_a: float, own_b: float) -> Span:
+                 own_a: float, own_b: float, rate: float = OUT_FPS) -> Span:
     """The archive span for output frames that show [a, b] (show clock), where
     the edit itself asked for [own_a, own_b]. Review A8, no. 4: rounding to
     output frames can reach up to half a frame past the edit's own boundaries;
     the coverage is checked on the edit's boundaries, and the sub-frame rest at
     the edges is absorbed in the render (the last frame is repeated, the sound
     padded), so an edit that ends exactly where the archive ends is not refused."""
-    half = 0.5 / OUT_FPS + 1e-6
+    half = 0.5 / float(rate) + 1e-6
     lo = own_a if a < own_a <= a + half else a
     hi = own_b if b - half <= own_b < b else b
     span = archive_span(conn, root, src, lo, hi)
@@ -231,11 +255,33 @@ def _scaler(cp: CutPlan) -> str:
     return "lanczos" if cp.crop and height and cp.crop[1] < 0.9 * height else "bicubic"
 
 
+MOVE_PAD = 6   # source pixels around a moving window (the whole-pixel stage)
+MOVE_UP = 3    # the stage enlarged this many times: the window moves in 1/3 source pixel
+
+
+def subpixel_move(w: int, h: int, move: tuple[str, str], width: int, height: int) -> str:
+    """Review 19:00: a window that follows the subject moved in whole source pixels
+    (a crop cannot do less), i.e. in steps of ~2.7 output pixels on a 405-pixel window.
+    Now: a slightly larger window at the whole pixel below the exact position, enlarged
+    3 times, then the exact window cut from it at 1/3 source pixel (under one output
+    pixel), interpolated on every output frame between the keys."""
+    wp = min(w + 2 * MOVE_PAD, width - width % 2)
+    hp = min(h + 2 * MOVE_PAD, height - height % 2)
+    X = f"floor(clip(({move[0]})-{MOVE_PAD},0,{width - wp}))"
+    Y = f"floor(clip(({move[1]})-{MOVE_PAD},0,{height - hp}))"
+    u = MOVE_UP
+    return (f"crop=w={wp}:h={hp}:x='{X}':y='{Y}':exact=1,scale={wp * u}:{hp * u}:flags=lanczos,"
+            f"crop=w={w * u}:h={h * u}:x='{u}*(({move[0]})-{X})':y='{u}*(({move[1]})-{Y})':exact=1,"
+            f"scale={OUT_W}:{OUT_H}:flags=bicubic")
+
+
 def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
-                       ass_name: str = "overlay.ass") -> list[str]:
+                       ass_name: str = "overlay.ass", rate: Fraction | float = OUT_FPS) -> list[str]:
     """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 (A10: final.mp4
     is the text layer burnt over it, `engine/render/text.py`)."""
-    d = total_frames / OUT_FPS
+    rate = rate if isinstance(rate, Fraction) else Fraction(rate).limit_denominator(1001)
+    FR, RA = float(rate), rate_arg(rate)
+    d = total_frames / FR
     inputs, parts = [], []
     for i, cp in enumerate(cuts):
         s, e = cp.span.src_start, cp.span.src_end
@@ -253,7 +299,7 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
             blur, dark = int(wc.get("blur", 24)), float(wc.get("darken", 0.35))
             parts.append(
                 f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
-                f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
+                f"fps={RA}:start_time=0,tpad=stop_mode=clone:stop=2,"
                 f"trim=end_frame={cp.frames},split=2[wb{i}][wf{i}]")
             parts.append(f"[wb{i}]crop={cp.crop[0]}:{cp.crop[1]}:{xb}:0,scale={OUT_W // 4}:{OUT_H // 4},"
                          f"boxblur={max(blur // 4, 2)}:2,scale={OUT_W}:{OUT_H}:flags=bicubic,"
@@ -268,12 +314,14 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
             look = (f"crop=w={w0}:h={h0}:x='{cp.move[0]}':y='{cp.move[1]}':exact=1,"
                     f"scale={w0 * up}:{h0 * up}:flags=lanczos,"
                     f"zoompan=z='{cp.zoom[0]}':x='{cp.zoom[1]}':y='{cp.zoom[2]}':d=1:"
-                    f"s={OUT_W}x{OUT_H}:fps={OUT_FPS}")
+                    f"s={OUT_W}x{OUT_H}:fps={RA}")
+        elif cp.crop and cp.move and getattr(cp.source, "width", None) and getattr(cp.source, "height", None):
+            look = subpixel_move(cp.crop[0], cp.crop[1], cp.move, cp.source.width, cp.source.height)
         else:
             look = f"{crop},scale={OUT_W}:{OUT_H}:flags={_scaler(cp)}"
         parts.append(
             f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
-            f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
+            f"fps={RA}:start_time=0,tpad=stop_mode=clone:stop=2,"
             f"trim=end_frame={cp.frames},{look},"
             f"setsar=1,format=yuv420p[v{i}]")
         inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
@@ -289,8 +337,8 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
             out = f"[j{i}]"
             if cp.lead and cuts[i - 1].tail == cp.lead:
                 span_f = 2 * cp.lead
-                parts.append(f"{acc}[v{i}]xfade=transition=fade:duration={span_f / OUT_FPS:.6f}:"
-                             f"offset={(cp.first_frame - cp.lead) / OUT_FPS:.6f}{out}")
+                parts.append(f"{acc}[v{i}]xfade=transition=fade:duration={span_f / FR:.6f}:"
+                             f"offset={(cp.first_frame - cp.lead) / FR:.6f}{out}")
             else:
                 parts.append(f"{acc}[v{i}]concat=n=2:v=1:a=0{out}")
             acc = out
@@ -302,7 +350,7 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
         f"afade=t=in:st=0:d={FADE_S},afade=t=out:st={max(d - FADE_S, 0):.6f}:d={FADE_S},"
         f"anull[aclean]")
     enc = ["-c:v", "h264_videotoolbox", "-b:v", VIDEO_BITRATE, "-maxrate", "10M", "-bufsize", "16M",
-           "-profile:v", "high", "-g", str(OUT_FPS * 2), "-r", str(OUT_FPS), "-c:a", "aac",
+           "-profile:v", "high", "-g", gop(rate), "-r", RA, "-c:a", "aac",
            "-b:a", AUDIO_BITRATE, "-ac", "2", "-frames:v", str(total_frames), "-t", f"{d:.6f}",
            "-movflags", "+faststart"]
     return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-copyts", *inputs,
@@ -337,9 +385,10 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
     store.sweep_temp(root)
     t0 = time.monotonic()
     by_id = {s.id: s for s in sources}
-    cuts, sound, ks = plan_cuts(conn, root, edit, by_id)
+    rate = edit_rate(edit, by_id)
+    cuts, sound, ks = plan_cuts(conn, root, edit, by_id, rate)
     frames = ks[-1]
-    duration = frames / OUT_FPS
+    duration = frames / float(rate)
     clip_id = clip_id or store.next_clip_id(conn)
     base = store.clips_dir(root)
     tmp, final_dir = base / f"{store.TMP_PREFIX}{clip_id}", base / clip_id
@@ -364,7 +413,7 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         # A10: the Redactor writes the top text while ffmpeg cuts (one request, or the local text)
         writer = None if texts is not None else toptext.Writer(
             dbfile if dbfile.is_file() else None, moment, preset, duration, ref=clip_id)
-        cmd = build_edit_command(ffmpeg, cuts, sound, frames)
+        cmd = build_edit_command(ffmpeg, cuts, sound, frames, rate=rate)
         (tmp / "command.txt").write_text(" ".join(cmd) + "\n")
         proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE)
@@ -380,7 +429,7 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
             raise ClipError(f"ffmpeg a ieșit cu codul {proc.returncode}: "
                             f"{err.decode(errors='replace').strip()[-400:]}")
         t_cut = time.monotonic() - t0
-        problems = verify.check_clip(tmp / "clean.mp4", duration, OUT_W, OUT_H, OUT_FPS,
+        problems = verify.check_clip(tmp / "clean.mp4", duration, OUT_W, OUT_H, float(rate),
                                      check_sound_gaps=True)
         if problems:
             raise ClipError("Clipul nu a trecut verificarea: " + "; ".join(problems) + ".")
@@ -388,7 +437,7 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         # A10: the text layer (top text, band, mark, -14 LUFS) burnt over clean.mp4, in a
         # thread while the last word looks at clean.mp4 (it never sees the text)
         st_id = edit.profile_id if edit.profile_id in text_layer.styles() else "label"
-        views = text_layer.cut_views(conn, edit, by_id)
+        views = text_layer.cut_views(conn, edit, by_id, rate)
         from engine.signals import speech
         ref = by_id.get(edit.audio_source_id)
         spoken = [] if ref is None else [
@@ -408,11 +457,16 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
                                        post_text=moment.get("post_text") or "Montat automat cu AI.",
                                        name_band=text_layer.band_text(preset))
                 t_s = time.monotonic()
-                subs, _why = speech.for_clip(ffmpeg, tmp / "clean.mp4", spoken, duration) if spoken \
-                    else ([], "")
+                subs, _why = ([], "")
+                if spoken:  # never a lost clip for the subtitles (A10)
+                    try:
+                        subs, _why = speech.for_clip(ffmpeg, tmp / "clean.mp4", spoken, duration)
+                    except Exception as exc:  # noqa: BLE001
+                        subs, _why = [], f"{type(exc).__name__}: {exc}"
+                layer["subs_why"] = _why
                 layer["subs_s"] = round(time.monotonic() - t_s, 2) if spoken else None
                 lay = text_layer.layout(text_layer.style_of(st_id), done, rights, duration, views, subs)
-                took = text_layer.burn(tmp, lay, duration)
+                took = text_layer.burn(tmp, lay, duration, rate)
                 layer.update(texts=done, info=lay.info, took=took, top=top, subs=subs,
                              wait=round(time.monotonic() - t_l - took["text"], 2))
             except BaseException as exc:  # noqa: BLE001
@@ -457,7 +511,8 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
                               poster=f"/media/clips/{clip_id}/poster.jpg"),
             status=status or grade(moment, profile), rights=rights, judge=judged,
             texts=layer["texts"], text_layout=layer["info"], text_rev=1, subtitles=layer["subs"],
-            duration_s=round(duration, 3), timings_s=timings, created_at=_now_iso())
+            duration_s=round(duration, 3), fps=round(float(rate), 6), timings_s=timings,
+            created_at=_now_iso())
         store.add_clip(conn, clip)
         return clip
     except BaseException:
