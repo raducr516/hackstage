@@ -279,7 +279,8 @@ class Planner:
                 pts = [x for p, q in zip(pts, pts[1:]) for x in (p, (p + q) / 2)] + [b]
                 bpm, period = bpm * 2, period / 2
             pts = self._merge_tiny(pts, 0.4 * period)
-            return pts, [_on(r.downbeats, p) for p in pts], period
+            pts, free = self._fill_gaps(pts, period, a, b)
+            return pts, [_on(r.downbeats, p) or p in free for p in pts], period
         # without rhythm: one-second slots, ends snapped to shot boundaries
         bounds = sorted(t for t in self.all_regie if a + 0.5 <= t <= b - 0.5)
         pts, k = [a], 1
@@ -294,6 +295,31 @@ class Planner:
         pts.append(b)
         pts = self._merge_tiny(pts, 0.5)
         return pts, [True] * len(pts), 1.0
+
+    def _fill_gaps(self, pts: list[float], period: float, a: float, b: float
+                   ) -> tuple[list[float], set[float]]:
+        """Review A7, no. 5: a stretch without beats inside a rhythmic clip (the
+        tracker's `no_rhythm`) gets one-second slots from its start, snapped to a
+        shot boundary within 0.5 s, as a clip without rhythm does; otherwise one slot
+        spans the whole stretch and hides the director's cuts in it. The new points
+        are not bar starts, but a stretch without rhythm has no bars: they count as
+        free places to cut (returned as the second value)."""
+        bounds = sorted(t for t in self.all_regie if a + 0.5 <= t <= b - 0.5)
+        out, free = [pts[0]], set()
+        for p, q in zip(pts, pts[1:]):
+            if q - p > max(1.5 * period, 1.5):
+                k = 1
+                while p + k < q - 0.5:
+                    t = p + k
+                    j = bisect.bisect_left(bounds, t - 0.5)
+                    if j < len(bounds) and abs(bounds[j] - t) <= 0.5:
+                        t = bounds[j]
+                    if t - out[-1] >= 0.5 and q - t >= 0.5:
+                        out.append(t)
+                        free.add(t)
+                    k += 1
+            out.append(q)
+        return out, free
 
     @staticmethod
     def _merge_tiny(pts: list[float], least: float) -> list[float]:
@@ -569,14 +595,22 @@ class Planner:
             if cd.borrowed:
                 pieces.append([i, pts[k0], pts[k1], cd.shot.angle, k0, k1, False])
                 continue
-            start, kf = pts[k0], k0  # a run on a director-cut source holds the director's cuts
-            for k in range(k0 + 1, k1):
-                if view[i][k][2] != view[i][k - 1][2]:
-                    cut_t = self._regie_cut_in(cd.src.id, pts[k - 1], pts[k + 1]) or pts[k]
-                    pieces.append([i, start, cut_t, view[i][k - 1][0], kf, k, start != pts[k0]])
-                    start, kf = cut_t, k
-            angle = (self._most(view[i], kf, k1) if cd.src.continuous else view[i][k1 - 1][0])
-            pieces.append([i, start, pts[k1], angle, kf, k1, start != pts[k0]])
+            if cd.src.edited:
+                # review A7, no. 5: a run on a director-cut source is split at every
+                # director's cut inside it, not only where the slots' shots differ
+                # (two cuts inside one slot, or one slot over a stretch without beats)
+                cuts_in = [t for t in self.regie.get(cd.src.id, [])
+                           if pts[k0] + SAME_CUT < t < pts[k1] - SAME_CUT]
+                edges = [pts[k0]] + cuts_in + [pts[k1]]
+                for s0, e0 in zip(edges, edges[1:]):
+                    kf = max(k0, bisect.bisect_right(pts, s0 + 1e-9) - 1)
+                    kt = min(k1, max(kf + 1, bisect.bisect_left(pts, e0 - 1e-9)))
+                    sh = self.shot_at(cd.src.id, s0, e0)
+                    angle = sh.angle if sh is not None and sh.angle in EDITABLE else view[i][kf][0]
+                    pieces.append([i, s0, e0, angle, kf, kt, s0 != pts[k0]])
+                continue
+            angle = (self._most(view[i], k0, k1) if cd.src.continuous else view[i][k1 - 1][0])
+            pieces.append([i, pts[k0], pts[k1], angle, k0, k1, False])
         # one rounded boundary list: neighbouring cuts share their boundary exactly;
         # a piece shorter than one output frame goes to its neighbour
         for p in pieces:

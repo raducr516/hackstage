@@ -228,13 +228,16 @@ class ScoreParts(Model):
     """Plan 6.5: 25 + 25 + 20 + 15 + 15 = 100. From 0.10.0 (A8U) the maxima of a
     moment are in `Moment.score_max`: without a measurable audience the 15 points
     of the reaction go to the other four parts (x 100/85), so a part may pass
-    its usual maximum; these bounds are the largest possible after that."""
+    its usual maximum. 0.11.0 (review A8U, no. 1): the maxima depend on the
+    profile's weights (UGC: hook 30, reaction 20; without an audience hook 37.5,
+    strength 31.25), so a part is bounded here only by 0..100 and `Moment`
+    checks every part against its own `score_max`."""
 
-    hook: float = Field(ge=0, le=29.42)  # primele două secunde
-    strength: float = Field(ge=0, le=29.42)  # forța momentului
-    clarity: float = Field(ge=0, le=23.53)  # se înțelege fără context
-    reaction: float = Field(ge=0, le=15)  # reacția sălii
-    quality: float = Field(ge=0, le=17.65)  # imagine și sunet
+    hook: float = Field(ge=0, le=100)  # primele două secunde
+    strength: float = Field(ge=0, le=100)  # forța momentului
+    clarity: float = Field(ge=0, le=100)  # se înțelege fără context
+    reaction: float = Field(ge=0, le=100)  # reacția sălii
+    quality: float = Field(ge=0, le=100)  # imagine și sunet
 
     @property
     def total(self) -> float:

@@ -35,16 +35,25 @@ def has_audience(preset: dict, shots: list, cheer: np.ndarray) -> bool:
     """A8U: the evening has a measurable audience when the preset says so, a shot
     was labelled `crowd`, or the hall index stayed at AUDIENCE_CHEER or more for
     AUDIENCE_S seconds in a row. Nothing else is assumed."""
+    return audience_since(preset, shots, cheer) is not None
+
+
+def audience_since(preset: dict, shots: list, cheer: np.ndarray, cheer_t0: float = 0.0
+                   ) -> float | None:
+    """Review A8U, no. 3: the show time from which the evening has a measurable
+    audience (None: not yet): 0 when the preset says so, else the earliest of the
+    first crowd shot's start and the end of the first AUDIENCE_S-second run of
+    cheering (the 1 s series starts at `cheer_t0`)."""
     if preset.get("audience") is True:
-        return True
-    if any(angle == "crowd" for _, _, angle in shots):
-        return True
+        return 0.0
+    out = [float(s) for s, _, angle in shots if angle == "crowd"]
     run = 0
-    for x in np.nan_to_num(np.asarray(cheer, float)):
+    for i, x in enumerate(np.nan_to_num(np.asarray(cheer, float))):
         run = run + 1 if x >= detect.AUDIENCE_CHEER else 0
         if run >= detect.AUDIENCE_S:
-            return True
-    return False
+            out.append(cheer_t0 + i)
+            break
+    return min(out) if out else None
 
 
 # ---------------------------------------------------------------- reading
@@ -135,11 +144,12 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
     data_len = len(sec.get("crowd_dev", []))
     ended = (all(s.capture_state in ("ended", "failed", "refused") for s in sources) and bool(sources)
              and ev.worker_pid("audio") is None and ev.worker_pid("shots") is None)
+    since = audience_since(preset, shots, sec.get("cheer", np.zeros(0)), sec_t0)
     return detect.Snapshot(now_t=ev.now_t(), pot_t0=pot_t0, pot=pot_v, flash=flash, sec_t0=sec_t0,
                            sec=sec, drops=drops, shots=shots, downbeats=downbeats, archive=archive,
                            baseline=saved or data_len >= 90, markers=markers, ended=ended, cfg=cfg,
                            picture=picture, sound=sound,
-                           audience=has_audience(preset, shots, sec.get("cheer", np.zeros(0))))
+                           audience=since is not None, audience_since=since)
 
 
 # ---------------------------------------------------------------- the brain
@@ -185,6 +195,7 @@ class Brain:
         self.snap: detect.Snapshot | None = None
         self.edited: set[str] | None = None  # moments that already have an edit (A7)
         self.edit_failures: dict[str, tuple[int, float]] = {}  # id -> (tries, show time)
+        self.noted: set[tuple[str, bool]] = set()  # review A8U, no. 1: score notes already logged
 
     # -------------------------------------------------------- journal and rows
     def _system(self, text: str) -> None:
@@ -205,7 +216,13 @@ class Brain:
                     m.status = "edited"  # the edit (A7) marked it: the brain keeps that
                 elif old.get("status") == "dropped" and old.get("reason", "").startswith("Clipul nu a ieșit"):
                     m.status, m.reason = "dropped", old["reason"]  # the render gave up (A8)
-                data = c.Moment(**score.to_contract(m)).model_dump_json()
+                valid, note = score.checked(m)  # review A8U, no. 1: never stops the brain
+                if note and (m.id, valid is None) not in self.noted:
+                    self.noted.add((m.id, valid is None))  # once per moment, not at every pass
+                    self.ev.journal(note)
+                if valid is None:
+                    continue
+                data = json.dumps(valid, ensure_ascii=False)
                 conn.execute("INSERT INTO moments(id, created_seq, updated_seq, data) VALUES (?,?,?,?) "
                              "ON CONFLICT(id) DO UPDATE SET updated_seq=excluded.updated_seq, "
                              "data=excluded.data", (m.id, seq, seq, data))
