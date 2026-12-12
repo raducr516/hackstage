@@ -20,6 +20,7 @@ from engine.capture.evening import Evening, data_dir
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
+from engine.journal import store as journal_store
 from engine.queue import store
 from engine.render.clip import ClipError, archive_span, default_interval
 from engine.render.tools import RenderToolsError, check_render_tools
@@ -57,9 +58,9 @@ class LiveView:
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
                            started_at=db.get_meta(self.ev.conn, "started_at", "") or "")
 
-    def journal(self) -> list[c.JournalLine]:
-        rows = self.ev.conn.execute("SELECT seq, data FROM journal ORDER BY seq").fetchall()
-        return [c.JournalLine(seq=r["seq"], **json.loads(r["data"])) for r in rows]
+    def journal(self, after_seq: int = 0) -> list[c.JournalLine]:
+        """Show times of source lines resolved with the current offsets (A5)."""
+        return journal_store.lines(self.ev.conn, after_seq)
 
     def processes(self) -> list[c.ProcessStatus]:
         running = self.ev.running_pids()
@@ -155,6 +156,15 @@ class LiveView:
         return store.list_clips(self.ev.conn)
 
     def state(self, track: str | None = None) -> c.State:
+        """Everything from one SQLite snapshot (review A3, no. 5): an offset committed
+        while the state is read cannot give old source offsets with segments
+        already moved. Inside the WebSocket's snapshot it reuses that one."""
+        if self.ev.conn.in_transaction:
+            return self._state(track)
+        with db.snapshot(self.ev.conn):
+            return self._state(track)
+
+    def _state(self, track: str | None) -> c.State:
         sources = self.ev.sources()
         journal = self.journal()
         return c.State(
@@ -406,10 +416,9 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     sig = view.signals(after_rowid=cur["signals"])
                     cur["signals"] = view.signals_rowid()
                     out.append(("signals.appended", sig.model_dump(mode="json")))
-                for j in view.journal():
-                    if j.seq > cur["journal"]:
-                        cur["journal"] = j.seq
-                        out.append(("journal.appended", j.model_dump(mode="json")))
+                for j in view.journal(after_seq=cur["journal"]):
+                    cur["journal"] = j.seq
+                    out.append(("journal.appended", j.model_dump(mode="json")))
                 versions = store.clip_versions(view.ev.conn)
                 if versions != cur["clips"]:
                     for clip in view.clips():

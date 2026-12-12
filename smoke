@@ -8,6 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=.venv/bin/python
+if [ ! -x "$PY" ]; then  # a clean checkout makes its environment, like ./run
+  "${UV:-$HOME/.local/bin/uv}" sync --extra ml
+fi
 T0=$(date +%s)
 mkdir -p data
 "$PY" -m tools.smoke_c1 > data/smoke-c1.log 2>&1 &

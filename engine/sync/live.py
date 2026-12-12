@@ -32,6 +32,7 @@ ALIGN_FOUND = 2.5  # a given file counts as found from here. Measured in A3, 20 
 # real related 6.1-8.2, unrelated 1.02-1.15; generated drums related 2.9-3.5, unrelated <= 1.4
 TOLERANCE_S = 0.020
 LOCKED_SEARCH_S = 10.0  # once locked, look this far around the current offset
+STEP_BACK_S = 10.0  # while searching: earlier windows, this much further back each
 SEARCH_BACK_S = 600.0  # while searching: at most this much of the reference
 LOST_AFTER = 3
 
@@ -62,36 +63,64 @@ class SyncWatcher:
     # ------------------------------------------------------------ one measurement
 
     def measure(self, src: c.Source, ref: c.Source) -> tuple[float, float, float] | None:
-        """(offset_s, confidence, show time of the window end) for src, or None."""
+        """(offset_s, confidence, show time of the window end) for src, or None.
+
+        A source ahead of the reference (its live edge sounds what the
+        reference plays only later, e.g. a camera started 60 s further into
+        the song) has no overlap at its live edge. So the window is not
+        always the latest 30 s: once locked, it ends where the reference's
+        sound ends under the current offset; while searching, windows stepping
+        back from the live edge by STEP_BACK_S are tried until one reaches
+        the lock confidence (review A3, finding 4)."""
         conn, root = self.ev.conn, self.ev.root
-        last = conn.execute("SELECT MAX(source_end) FROM segments WHERE source_id=? "
-                            "AND track='audio'", (src.id,)).fetchone()[0]
-        if last is None:
+        first, last = conn.execute("SELECT MIN(source_start), MAX(source_end) FROM segments "
+                                   "WHERE source_id=? AND track='audio'", (src.id,)).fetchone()
+        ref_end = conn.execute("SELECT MAX(source_end) FROM segments WHERE source_id=? "
+                               "AND track='audio'", (ref.id,)).fetchone()[0]
+        if last is None or ref_end is None:
             return None
-        s0, sig = core.source_audio(conn, root, src.id, last - WINDOW_S, last)
-        if len(sig) < MIN_WINDOW_S * core.SR:
-            return None
-        win_end_show = s0 + len(sig) / core.SR + src.offset_s
         track = self.tracks.setdefault(src.id, Track())
         if src.sync_state == "locked" and track.low_in_a_row == 0:
+            # the reference's sound ends here in this source's own time
+            end = min(last, ref_end + ref.offset_s - src.offset_s)
+            s0, sig = core.source_audio(conn, root, src.id, end - WINDOW_S, end)
+            if len(sig) < MIN_WINDOW_S * core.SR:
+                return None
+            win_end_show = s0 + len(sig) / core.SR + src.offset_s
             lo = s0 + src.offset_s - LOCKED_SEARCH_S - ref.offset_s  # reference source time
             hi = win_end_show + LOCKED_SEARCH_S - ref.offset_s
-        else:
-            ref_end = conn.execute("SELECT MAX(source_end) FROM segments WHERE source_id=? "
-                                   "AND track='audio'", (ref.id,)).fetchone()[0]
-            if ref_end is None:
+            r0, ref_sound = core.source_audio(conn, root, ref.id, lo, hi)
+            if len(ref_sound) < MIN_WINDOW_S * core.SR:
                 return None
-            lo, hi = ref_end - SEARCH_BACK_S, ref_end
-        r0, ref_sound = core.source_audio(conn, root, ref.id, lo, hi)
+            m = core.match(core.onset_envelope(ref_sound), core.onset_envelope(sig),
+                           min_overlap_s=min(MIN_OVERLAP_S, len(sig) / core.SR))
+            if m is None:
+                return None
+            return (r0 + m.lag_s) - s0 + ref.offset_s, m.confidence, win_end_show
+        r0, ref_sound = core.source_audio(conn, root, ref.id, ref_end - SEARCH_BACK_S, ref_end)
         if len(ref_sound) < MIN_WINDOW_S * core.SR:
             return None
-        # at the live edge a source ahead of the reference is not wholly in it yet
-        m = core.match(core.onset_envelope(ref_sound), core.onset_envelope(sig),
-                       min_overlap_s=min(MIN_OVERLAP_S, len(sig) / core.SR))
-        if m is None:
+        s0, sound = core.source_audio(conn, root, src.id, max(first, last - SEARCH_BACK_S), last)
+        if len(sound) < MIN_WINDOW_S * core.SR:
             return None
-        offset = (r0 + m.lag_s) - s0 + ref.offset_s
-        return offset, m.confidence, win_end_show
+        ref_env, env = core.onset_envelope(ref_sound), core.onset_envelope(sound)
+        win, step, shortest = (int(x * core.RATE) for x in (WINDOW_S, STEP_BACK_S, MIN_WINDOW_S))
+        best = None
+        for e in range(len(env), shortest - 1, -step):
+            b = max(0, e - win)
+            if e - b < shortest:
+                break
+            # at the live edge a source ahead of the reference is not wholly in it yet
+            m = core.match(ref_env, env[b:e], min_overlap_s=min(MIN_OVERLAP_S, (e - b) / core.RATE))
+            if m is None:
+                continue
+            got = ((r0 + m.lag_s) - (s0 + b / core.RATE) + ref.offset_s, m.confidence,
+                   s0 + e / core.RATE + src.offset_s)
+            if best is None or got[1] > best[1]:
+                best = got
+            if m.confidence >= core.LOCK_CONFIDENCE:
+                break
+        return best
 
     # ------------------------------------------------------------ the rules
 
