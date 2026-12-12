@@ -171,16 +171,22 @@ def test_all_screens_b7(app_url, width: int, height: int):  # noqa: F811
         assert not ov_clip["bad"], f"/montaj Clipul {width}x{height}:\n" + "\n".join(ov_clip["bad"])
         assert not hl_clip["bad"], f"/montaj Clipul health {width}x{height}:\n" + "\n".join(hl_clip["bad"])
 
-        # 2. Celelalte 3 spații (/detectare, /subtitrari, /livrare): fără buton galben plin și fără texte interne
+        # 2. Celelalte 3 spații (/detectare, /subtitrari, /livrare): fără texte interne;
+        #    /subtitrari (B9) are un singur buton galben plin („Aplică textele”), celelalte goale au zero.
         for route, slug in ROUTES[1:]:
             page.goto(app_url + route)
             page.wait_for_selector("main h1", timeout=10000)
+            if route == "/subtitrari":
+                page.wait_for_selector("[data-testid=subtitles-apply]", timeout=10000)
             page.wait_for_timeout(150)
             body_text = page.locator("body").inner_text()
             for forbidden in ("B8", "B9", "B10", "B11", "B4", "clip-000"):
                 assert forbidden not in body_text, f"{route} conține text intern: {forbidden}"
             yellow_r = page.evaluate(SOLID_YELLOW_JS)
-            assert yellow_r == [], f"{route} {width}x{height} are buton galben plin: {yellow_r}"
+            if route == "/subtitrari":
+                assert len(yellow_r) == 1 and yellow_r[0]["testid"] == "subtitles-apply", yellow_r
+            else:
+                assert yellow_r == [], f"{route} {width}x{height} are buton galben plin: {yellow_r}"
             ov_r = page.evaluate(OVERLAP_JS)
             hl_r = page.evaluate(SCREEN_HEALTH_JS)
             page.screenshot(path=str(SHOTS / f"{slug}-{width}x{height}.png"))

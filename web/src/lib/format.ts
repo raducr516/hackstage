@@ -11,6 +11,17 @@ export function duration(seconds: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
+/** Secunde → „00:04,2” (timp în clip cu zecime și virgulă românească). */
+export function timecode(seconds: number): string {
+  const clamped = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const tenths = Math.round(clamped * 10);
+  const totalSec = Math.floor(tenths / 10);
+  const d = tenths % 10;
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")},${d}`;
+}
+
 /** Ora de perete „21:39:52” din ISO-8601, sau din startul serii plus secunde. */
 export function wallClock(iso: string, plusSeconds = 0): string {
   const d = new Date(new Date(iso).getTime() + plusSeconds * 1000);

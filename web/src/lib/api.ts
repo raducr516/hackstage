@@ -1,6 +1,6 @@
 // Comenzile către server (contract §5). Erorile au corpul {error: {code, message}}.
 import { serverUrl } from "@/store/state";
-import type { ChatRequest, Clip } from "@/lib/contract";
+import type { ChatRequest, Clip, SubtitleCue } from "@/lib/contract";
 import { getActivePhoneKey } from "@/lib/phoneLink";
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -118,6 +118,79 @@ export async function sendChat(
     };
     return { ok: true, request: req };
   }
+  const msg = data?.error?.message as string | undefined;
+  throw new Error(msg ?? `Eroare ${res.status}`);
+}
+
+export interface ClipTextsPayload {
+  top_text: string;
+  name_band: string;
+  post_text: string;
+  style_id: string;
+  subtitles: SubtitleCue[];
+}
+
+export interface ClipUpdateAccepted {
+  ok: true;
+  clip?: Clip;
+}
+
+function extractClip(data: unknown): Clip | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const obj = data as Record<string, unknown>;
+  const cand = (obj.clip && typeof obj.clip === "object" ? obj.clip : obj) as Record<string, unknown>;
+  if (typeof cand.id === "string" && cand.texts && typeof cand.texts === "object") {
+    return cand as unknown as Clip;
+  }
+  return undefined;
+}
+
+/** Aplică textele și subtitrările unui clip (A10: POST /api/clips/<id>/texts; 404/405 -> fallback local). */
+export async function updateClipTexts(
+  id: string,
+  body: ClipTextsPayload,
+  signal?: AbortSignal,
+): Promise<ClipUpdateAccepted | { fallback: true }> {
+  let res: Response;
+  try {
+    res = await fetch(serverUrl.replace(/\/$/, "") + `/api/clips/${encodeURIComponent(id)}/texts`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new Error("Serverul nu răspunde.");
+  }
+  if (res.status === 404 || res.status === 405) return { fallback: true };
+  const data = await res.json().catch(() => null);
+  if (res.ok) return { ok: true, clip: extractClip(data) };
+  const msg = data?.error?.message as string | undefined;
+  throw new Error(msg ?? `Eroare ${res.status}`);
+}
+
+/** Schimbă stilul unui clip (A10: POST /api/clips/<id>/style; 404/405 -> fallback local). */
+export async function updateClipStyle(
+  id: string,
+  styleId: string,
+  signal?: AbortSignal,
+): Promise<ClipUpdateAccepted | { fallback: true }> {
+  let res: Response;
+  try {
+    res = await fetch(serverUrl.replace(/\/$/, "") + `/api/clips/${encodeURIComponent(id)}/style`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify({ style_id: styleId }),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new Error("Serverul nu răspunde.");
+  }
+  if (res.status === 404 || res.status === 405) return { fallback: true };
+  const data = await res.json().catch(() => null);
+  if (res.ok) return { ok: true, clip: extractClip(data) };
   const msg = data?.error?.message as string | undefined;
   throw new Error(msg ?? `Eroare ${res.status}`);
 }

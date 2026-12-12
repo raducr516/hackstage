@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.8.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.9.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.8.0";
+export const CONTRACT_VERSION = "0.9.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
@@ -56,6 +56,13 @@ export interface Cut {
 }
 export interface Edit { id: string; moment_id: string; profile_id: string; tempo_bpm?: number | null; clip_start_t: number; clip_end_t: number; audio_source_id: string; cuts: Cut[] }
 
+export interface SubtitleCue {
+  id?: string;
+  start_s: number;
+  end_s: number;
+  text: string;
+}
+
 export interface Clip {
   id: string; moment_id?: string | null; edit_id?: string | null;
   source_id?: string | null; start_t?: number | null; end_t?: number | null;
@@ -63,6 +70,8 @@ export interface Clip {
   files: { clean?: string | null; final?: string | null; poster?: string | null };
   status: ClipStatus; rights: Rights;
   texts: { top_text: string; post_text: string; name_band: string };
+  /** Pregătit pentru A10: replicile subtitrării clipului (timpi în secunde de la începutul clipului). */
+  subtitles?: SubtitleCue[] | null;
   duration_s: number; width: number; height: number; timings_s: Record<string, number>; created_at: string;
 }
 
