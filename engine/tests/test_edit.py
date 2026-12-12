@@ -69,8 +69,10 @@ def test_three_simultaneous_angles_cut_on_the_beats():
     beats, downs = inp.rhythm.beats, inp.rhythm.downbeats
     assert on_beat(ed.clip_start_t, downs), ed.clip_start_t
     assert on_beat(ed.clip_end_t, downs), ed.clip_end_t
-    assert ed.clip_start_t <= 100.1 + 0.05 and ed.clip_end_t >= 121.7 - 0.05
-    assert 15 <= ed.clip_end_t - ed.clip_start_t <= 35
+    # A14: an automatic clip lasts at most 20 s: the moment's 21,6 s window loses its
+    # first bar, the end stays
+    assert ed.clip_start_t <= 102.1 + 0.2 and ed.clip_end_t >= 121.7 - 0.05
+    assert 15 <= ed.clip_end_t - ed.clip_start_t <= 20.05
     for x in ed.cuts:
         assert on_beat(x.start_t, beats) and on_beat(x.end_t, beats), x
         n = round((x.end_t - x.start_t) / 0.5)
@@ -171,7 +173,8 @@ def test_a_speech_moment_without_beats_gives_a_valid_edit():
     ed = plan(inp)
     c.Edit.model_validate(ed.model_dump())
     assert ed.tempo_bpm is None
-    assert ed.clip_start_t == 50.0 and ed.clip_end_t == 72.0
+    # A14: at most 20 s (calm.auto_max_s): the 22 s window keeps its end and the peak
+    assert ed.clip_start_t == 52.0 and ed.clip_end_t == 72.0
     for x in ed.cuts:
         rel = x.start_t - ed.clip_start_t
         assert abs(rel - round(rel)) < 1e-3, x  # one-second slots
@@ -291,7 +294,9 @@ def test_the_brain_edits_a_ready_moment_and_the_server_sends_it(tmp_path, monkey
     (m,) = [x for x in c.State.model_validate(cl.get("/api/state").json()).moments
             if x.status != "dropped"]
     assert m.status == "edited" and ed.moment_id == m.id
-    assert ed.clip_start_t <= m.start_t + 0.05 and ed.clip_end_t >= m.end_t - 0.05
+    # A14: the clip lies in the moment's window, the peak inside, at most 20 s long
+    assert ed.clip_start_t >= m.start_t - 0.05 and ed.clip_end_t >= m.end_t - 0.05
+    assert ed.clip_start_t <= m.peak_t - 2.0 and ed.clip_end_t - ed.clip_start_t <= 20.05
     assert [x.model_dump() for x in edit_data.edits(ev.conn)] == [ed.model_dump()]
     assert cl.get("/api/edits").json()[0]["id"] == ed.id
     b.step()  # the brain keeps `edited` and does not edit twice

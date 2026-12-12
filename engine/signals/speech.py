@@ -56,6 +56,10 @@ def stretches(conn: sqlite3.Connection, ref_id: str, offset_s: float, a: float, 
         run = [t] if (s >= SPEECH_ON and m < MUSIC_LOW) else []
     if run:
         out.append((run[0], run[-1] + 1.0))
+    # A14: speech before the music (a slate call, talk before the song) gets no subtitle:
+    # a stretch counts only when the clip has had music before it
+    heard = sorted(t for t, (_, m) in secs.items() if m >= MUSIC_LOW and t >= a - 1e-6)
+    out = [(x, y) for x, y in out if heard and heard[0] < x]
     return [(max(x, a), min(y, b)) for x, y in out if min(y, b) - max(x, a) >= MIN_STRETCH_S]
 
 

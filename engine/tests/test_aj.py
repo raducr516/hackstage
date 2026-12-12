@@ -114,7 +114,9 @@ def r_none(rl, ev) -> bool:
 def test_a_face_shot_is_never_traded_for_a_shot_without_a_face(tmp_path, monkeypatch):
     # first: a slate on cut 0, a complete face on cut 1; the redo fixes the slate but
     # puts hands where the face was: by the count it is lighter, still not better
-    first_v = dict(_verdict_on_cut(0, "slate"), cuts=_cuts({0: "slate"}, face={1: True}))
+    # A14: a slate on cut 0 now lets a slate-free redo in (test_a14); the face-trade
+    # rule is checked with another hard defect on cut 0
+    first_v = dict(_verdict_on_cut(0, "empty"), cuts=_cuts({0: "empty"}, face={1: True}))
     second_v = dict(_good(), cuts=_cuts({}, face={0: True, 1: False, 2: True}))
     for f in second_v["cuts"][1]["frames"]:
         f["answers"]["shows"] = "hands_on_instrument"

@@ -196,6 +196,11 @@ def context(conn: sqlite3.Connection, moment: dict, preset: dict | None, duratio
         f"Textul local, de îmbunătățit: {local_text(moment, preset)}",
         f"Durata clipului: {duration:.0f} s",
     ]
+    used = used_texts(conn, moment.get("id", ""))
+    if used:  # A14: the top texts of one evening repeated one formula
+        lines.append("Textele de sus deja folosite în această seară (nu le relua formula, începutul "
+                     "sau verbele; alege alt unghi: alt instrument, vocea, ritmul, un detaliu al "
+                     "piesei, sala):\n" + "\n".join(f"- {t}" for t in used))
     # AM: no description of the performers (looks) and nothing about the making of
     # the recording leaves: the Redactor writes about the music and the moment
     try:
@@ -211,6 +216,37 @@ def context(conn: sqlite3.Connection, moment: dict, preset: dict | None, duratio
     except Exception:  # noqa: BLE001
         pass
     return "\n".join(lines)
+
+
+def used_texts(conn: sqlite3.Connection, moment_id: str, most: int = 12) -> list[str]:
+    """A14: the top texts this evening's clips already carry (Claude's and the local
+    ones), newest last, without the moment's own; at most `most`."""
+    from engine.core import db
+    out: list[str] = []
+    try:
+        for (data,) in conn.execute("SELECT data FROM clips ORDER BY created_seq"):
+            d = json.loads(data)
+            t = ((d.get("texts") or {}).get("top_text") or "").strip()
+            if t and d.get("moment_id") != moment_id and t not in out:
+                out.append(t)
+    except Exception:  # noqa: BLE001  no clips table yet: nothing used
+        pass
+    evening = db.get_meta(conn, "started_at")
+    for mid, k in (db.get_meta(conn, "top_texts") or {}).items():
+        t = (k.get("top_text") or "").strip()
+        if mid != moment_id and k.get("evening") == evening and t and t not in out:
+            out.append(t)
+    return out[-most:]
+
+
+def same_opening(text: str, used: list[str]) -> str | None:
+    """A14: the used text whose first word (folded, at least 3 letters) is the text's
+    first word, or None ("După liniște…", "După o scurtă respirație…")."""
+    def first(t):
+        w = re.findall(r"[a-z]+", (t or "").translate(_FOLD).lower())
+        return w[0] if w and len(w[0]) >= 3 else None
+    mine = first(text)
+    return next((u for u in used if mine and first(u) == mine), None)
 
 
 def band(preset: dict | None) -> str:
@@ -271,8 +307,16 @@ def write(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration:
                 out["why"] = f"răspunsul {broken}: „{got}”"
                 return out
             again = restates_band(got, preset)
+            twin = same_opening(got, used_texts(conn, moment.get("id", "")))
+            if not again and (not twin or attempt == 2 or time.monotonic() >= deadline - 1.0):
+                break  # A14: a second answer that still opens alike is kept
             if not again:
-                break
+                # A14: the texts of one evening repeated one formula: one more request
+                out["attempts"] = attempt
+                ctx += (f"\nRăspunsul tău de dinainte, „{got}”, începe la fel ca „{twin}”, "
+                        "un text deja folosit în seara aceasta. Scrie o frază care începe altfel "
+                        "și spune altceva despre acest moment al muzicii.")
+                continue
             # AC: a text that only repeats the band under it: one more request, then local
             claude.reject(r, f"textul de sus {again}")
             out["why"] = f"răspunsul {again}: „{got}”"

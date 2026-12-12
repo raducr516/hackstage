@@ -139,11 +139,18 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
     conn = ev.conn
     media = {r["id"]: r["media"] for r in conn.execute("SELECT id, media FROM sources")}
     sources = []
+    from engine.capture.evening import reference_at
+    known = {s.id for s in ev.sources()}
+    # review a13, nr. 2: the sound of the recording that played at the moment's peak
+    # (an edit or a chat re-cut of an earlier recording after the playlist moved on)
+    at = reference_at(conn, float(moment.get("peak_t", moment.get("start_t", 0.0))))
+    at = at if at in known else None
     for s in ev.sources():
         sources.append(SourceInfo(
             id=s.id, name=s.name, angle=getattr(s.angle, "value", s.angle),
             offset_s=s.offset_s, sync_state=getattr(s.sync_state, "value", s.sync_state),
-            sync_confidence=s.sync_confidence, reference=s.sync_reference,
+            sync_confidence=s.sync_confidence,
+            reference=(s.id == at) if at is not None else s.sync_reference,
             has_video=media.get(s.id) == "av" and s.capture_state != "refused",
             width=s.width, height=s.height, archive=archive_spans(conn, s.id),
             continuous=bool(getattr(s, "continuous", False)),

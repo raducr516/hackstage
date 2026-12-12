@@ -180,6 +180,10 @@ class Brain:
         self.profile = profile_for(ev)
         self.rules = self.profile.rules.model_dump()
         self.det = detect.Detector(self.rules, scorer=score.score, clock_iso=now_iso)
+        # review a13, nr. 1: a restarted brain takes back its moments, ids and scan
+        self.det.restore([json.loads(r["data"]) for r in ev.conn.execute(
+            "SELECT data FROM moments ORDER BY created_seq, id")], db.get_meta(ev.conn, "detector"))
+        self._saved_state: dict | None = None
         self.rd = Reader(ev)
         self.mode, why = (mode, "") if mode else resolve_mode()
         if why:
@@ -239,6 +243,11 @@ class Brain:
         snap = self.snap = snapshot(self.ev, self.rd, self.cfg)
         changed = self.det.update(snap)
         self._write(changed)
+        state = self.det.state(snap.pot_t0)
+        if state != self._saved_state:  # review a13, nr. 1: what a restart needs
+            with db.write(self.ev.conn):
+                db.set_meta(self.ev.conn, "detector", state)
+            self._saved_state = state
         self._last_resort(snap)
         self._edit_ready(snap)
         if snap.markers:
@@ -339,13 +348,31 @@ class Brain:
                 extra = (f"; {virt} din camera virtuală" if virt else "") + \
                     f"; reîncadrarea {took['reframe']:.1f} s".replace(".", ",")
             self._system(f"Montajul fazei {m.id}: {len(ed.cuts)} cadre, {dur} s, {rhythm}{extra}.")
+            self._one_shot_note(m.id, ed)
+
+    def _one_shot_note(self, mid: str, ed) -> None:
+        """A14: a clip has 2-4 shots; one with a single shot says why in the journal."""
+        shots = {x.shot for x in ed.cuts}
+        if (len(shots) if None not in shots else len(ed.cuts)) >= 2:
+            return
+        conn = self.ev.conn
+        others = [r["id"] for r in conn.execute("SELECT id FROM sources WHERE media='av'")
+                  if r["id"] != ed.cuts[0].source_id and conn.execute(
+                      "SELECT 1 FROM segments WHERE source_id=? AND track='archive' AND start_t < ? "
+                      "AND end_t > ? LIMIT 1", (r["id"], ed.clip_end_t, ed.clip_start_t)).fetchone()]
+        why = ("nicio altă cameră nu are imagine în intervalul clipului" if not others else
+               "celelalte camere nu au aici o imagine folosibilă (nimeni în cadru, fața tăiată "
+               "sau un detaliu care nu ține tot clipul)")
+        self._system(f"Montajul fazei {mid} are un singur cadru: {why}.")
 
     def _edit_due(self, m: detect.Moment, snap: detect.Snapshot) -> bool:
         from engine.edit import data as edit_data
         if snap.ended or self._waited(m, snap, self.EDIT_WAIT_MAX_S, self.EDIT_WAIT_MIN_REAL_S):
             return True
         conn = self.ev.conn
-        ref = next((s for s in self.ev.sources() if s.sync_reference), None)
+        from engine.capture.evening import reference_at
+        at = reference_at(conn, m.peak_t)  # review a13, nr. 2: the moment's own recording
+        ref = next((s for s in self.ev.sources() if (s.id == at if at else s.sync_reference)), None)
         until = edit_data.beats_until(conn, ref.id) if ref is not None else None
         if until is None or until < m.end_t + 3.0:
             return False

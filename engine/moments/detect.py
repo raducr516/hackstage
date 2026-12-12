@@ -65,6 +65,30 @@ DT = 0.5               # the curve's step (A5)
 
 LIVE = ("detected", "pending", "ready")
 
+TALK_MUSIC_MAX = 0.2    # A14: AST `music` at most this: no music (as engine/edit read_talk)
+TALK_SPEECH_MIN = 0.5   # ... and `speech` at least this somewhere in the run: talk
+TALK_PEAK_GAP_S = 2.0   # the talk must end this long before the peak to be cut off
+
+
+def talk_spans(snap: "Snapshot") -> list[tuple[float, float]]:
+    """A14: stretches of the reference without music in which someone speaks, on
+    the show clock. The 1 s values describe the 5 s before them: a run of values
+    without music from T1 to T2 covers [T1 - 5, T2]; the music comes in after T2."""
+    mu, sp = snap.sec.get("music"), snap.sec.get("speech")
+    if mu is None or sp is None or not len(mu):
+        return []
+    out, run = [], []
+    n = min(len(mu), len(sp))
+    for i in range(n + 1):
+        quiet = i < n and float(mu[i]) <= TALK_MUSIC_MAX
+        if quiet:
+            run.append(i)
+            continue
+        if run and i < n and any(float(sp[j]) >= TALK_SPEECH_MIN for j in run):
+            out.append((snap.sec_t0 + run[0] - 5.0, snap.sec_t0 + run[-1]))
+        run = []
+    return out
+
 
 LAST_RESORT_MIN_S = 12.0  # AC: the clip of last resort: at least this long when the footage allows
 LAST_RESORT_MAX_S = 20.0  # ... and at most this long
@@ -180,6 +204,56 @@ class Detector:
         self.triggers: list[tuple[float, str]] = []  # (show time, moment id): for the Redactor
         self.resorted = False         # A12: the clip of last resort was cut
 
+    # ------------------------------------------------------------ restart (review a13, nr. 1)
+    def state(self, pot_t0: float = 0.0) -> dict:
+        """What a restarted brain needs beside the moment rows: the id counter, the
+        scan position (show time, so a curve read again from its chunks maps back),
+        the open episode and every moment's own fields that the rows do not carry."""
+        return {"n": self.n, "scan_t": round(pot_t0 + self.scan_i * DT, 3), "run_n": self.run_n,
+                "in_episode": self.in_episode, "episode_start": self.episode_start,
+                "resorted": self.resorted,
+                "extra": {m.id: {"trigger_t": m.trigger_t, "episode_t": m.episode_t,
+                                 "cover_start": m.cover_start, "markers": list(m.markers),
+                                 "peak_pot": m.peak_pot} for m in self.moments}}
+
+    def restore(self, rows: list[dict], state: dict | None) -> None:
+        """Review a13, nr. 1: the moments stored by an earlier run of the brain come
+        back (their ids, states and windows), the id counter never goes under the
+        highest id stored, and the scan goes on where it stopped (without a stored
+        position: after the last stored moment's end), so no moment is detected
+        twice and no new one takes an old id."""
+        state = state or {}
+        extra = state.get("extra") or {}
+        nums = []
+        for d in rows:
+            tail = str(d.get("id", "")).rsplit("-", 1)[-1]
+            if tail.isdigit():
+                nums.append(int(tail))
+            x = extra.get(d["id"], {})
+            kind = d.get("kind", "")
+            m = Moment(id=d["id"], origin=d.get("origin", "local"),
+                       trigger_t=float(x.get("trigger_t", d["peak_t"])),
+                       start_t=float(d["start_t"]), peak_t=float(d["peak_t"]), end_t=float(d["end_t"]),
+                       peak_pot=float(x.get("peak_pot", 0.0)), status=d.get("status", "detected"),
+                       episode_t=float(x.get("episode_t", d["start_t"])),
+                       cover_start=x.get("cover_start"), markers=list(x.get("markers") or []),
+                       score=dict(d.get("score") or {}), confidence=float(d.get("confidence", 0.0)),
+                       kind="" if kind in ("candidate",) else kind, subject=d.get("subject", ""),
+                       reason=d.get("reason", ""), top_text=d.get("top_text", ""),
+                       post_text=d.get("post_text", ""), safety_flags=list(d.get("safety_flags") or []),
+                       created_at=d.get("created_at", ""), score_max=dict(d.get("score_max") or {}),
+                       hall_measured=d.get("hall_measured"))
+            self.moments.append(m)
+        self.n = max([self.n, int(state.get("n", 0)), *nums])
+        self.resorted = bool(state.get("resorted", False))
+        if state.get("scan_t") is not None:
+            self._resume_t = float(state["scan_t"])
+            self.run_n = int(state.get("run_n", 0))
+            self.in_episode = bool(state.get("in_episode", False))
+            self.episode_start = state.get("episode_start")
+        elif self.moments:
+            self._resume_t = max(m.end_t for m in self.moments)
+
     # ------------------------------------------------------------ helpers
     def _new_id(self) -> str:
         self.n += 1
@@ -197,6 +271,17 @@ class Detector:
         if snap.archive is not None:
             start = max(start, snap.archive[0])
         return max(0.0, start)
+
+    def _after_talk(self, m: Moment, snap: Snapshot) -> None:
+        """A14 (the slate at the start of a recording): a window never opens on talk
+        without music (a slate call, talk before the song). When its start lies in such
+        a stretch that ends at least TALK_PEAK_GAP_S before the peak, the start moves to
+        where the music comes in. Talk that reaches the peak (a moment of speech) stays."""
+        for a, b in talk_spans(snap):
+            if a <= m.start_t + 1.0 and b > m.start_t + 1e-6 and b <= m.peak_t - TALK_PEAK_GAP_S:
+                m.start_t = b
+                if m.cover_start is not None and m.cover_start < b:
+                    m.cover_start = b
 
     def _live_overlapping(self, a: float, b: float) -> Moment | None:
         for m in self.moments:
@@ -303,6 +388,10 @@ class Detector:
     def _scan(self, snap: Snapshot, changed: dict) -> None:
         if not len(snap.pot):
             return
+        resume = getattr(self, "_resume_t", None)
+        if resume is not None:  # a restarted brain: the scan goes on where it stopped
+            self.scan_i = max(self.scan_i, int(round((resume - snap.pot_t0) / DT)))
+            self._resume_t = None
         nf = snap.no_flash()
         need = int(math.ceil(HOLD_S / DT - 1e-9))
         while self.scan_i < len(snap.pot):
@@ -372,6 +461,7 @@ class Detector:
             m.start_t = self._start_for(m.peak_t, snap)
         if m.cover_start is not None:
             m.start_t = min(m.start_t, m.cover_start)
+        self._after_talk(m, snap)
         # the end: the curve under LOW after the peak and after the last trigger
         # (a merged moment ends after its last episode), at most POST_MAX_S after it
         last = max(m.peak_t, m.trigger_t if m.origin == "local" else m.peak_t)
@@ -407,6 +497,11 @@ class Detector:
             self.scorer(m, snap, self.rules)
         if m.origin == "marker":
             m.status = "ready"
+        elif not snap.audience_at(m.end_t) and self._talk_only(m, snap):
+            # (with an audience it waits for the hall, and is dropped at the expiry)
+            m.status = "dropped"
+            m.reason = ("Fără muzică în fereastră: doar vorbă (de exemplu clacheta sau vorba de "
+                        "dinaintea piesei) și nicio reacție a sălii; nu se taie un clip din ea.")
         elif not snap.audience_at(m.end_t):  # A8U: no measurable audience, nothing to wait for
             m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
         elif not m.cause.get("reaction"):
@@ -415,6 +510,17 @@ class Detector:
             m.status = "dropped"
         else:
             m.status = "ready"
+
+    @staticmethod
+    def _talk_only(m: Moment, snap: Snapshot) -> bool:
+        """A14: the window has values of the music series and none of them has music,
+        someone speaks, and the hall did not react: talk alone (a slate's clap, talk
+        before the song) is not an automatic clip. Without the series: unknown, False."""
+        mu = snap.sec_window("music", m.start_t + 1.0, m.end_t)
+        sp = snap.sec_window("speech", m.start_t + 1.0, m.end_t)
+        if len(mu) < 3 or m.cause.get("reaction"):
+            return False
+        return float(np.max(mu)) <= TALK_MUSIC_MAX and len(sp) > 0 and float(np.max(sp)) >= TALK_SPEECH_MIN
 
     def _wait_reaction(self, m: Moment, snap: Snapshot, changed: dict) -> None:
         """The reaction counts inside the moment's own window (which a later
@@ -435,6 +541,8 @@ class Detector:
                             self.rules)
                 m.reason = f"{m.reason} Sala nu a reacționat în {PENDING_EXPIRE_S:.0f} s: faza e judecată pe muzică."
             m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
+            if m.status == "ready" and m.origin != "marker" and self._talk_only(m, snap):
+                m.status = "dropped"  # A14: talk alone, and the hall did not react
             changed[m.id] = m
 
     def _merge(self, changed: dict, snap: Snapshot) -> None:
@@ -454,6 +562,7 @@ class Detector:
             keep.cover_start = min(a.start_t, b.start_t)
             keep.start_t, keep.end_t = keep.cover_start, max(a.end_t, b.end_t)
             keep.peak_t, keep.peak_pot = top.peak_t, top.peak_pot
+            self._after_talk(keep, snap)
             keep.episode_t = min(a.episode_t, b.episode_t)
             keep.trigger_t = max(a.trigger_t, b.trigger_t)
             if "marker" in (a.origin, b.origin):

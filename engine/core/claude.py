@@ -167,6 +167,9 @@ CREATE TABLE IF NOT EXISTS requests (
 );
 """
 SPEND = "CASE WHEN state='reserved' OR cost_usd IS NULL THEN reserved_usd ELSE cost_usd END"
+# A14: what the finished requests cost (a request in flight counts 0, not its reservation):
+# the evening's figure in the state and in tools/figures.py; the cap keeps SPEND
+SETTLED = f"CASE WHEN state='reserved' THEN 0 ELSE {SPEND} END"
 
 
 def ledger_path() -> Path:
@@ -189,16 +192,20 @@ def _ledger():
 def spent(evening: str | None = None) -> tuple[float, float, int, dict[str, float]]:
     """(total $, last hour $, requests, $ per use) of the whole ledger; with
     `evening`, the total and per-use figures of that evening only (the cap is
-    always on the whole ledger). A ledger that cannot be read counts as the cap."""
+    always on the whole ledger). A ledger that cannot be read counts as the cap.
+    A14: an evening's total and per-use figures count what its finished requests
+    cost; a request in flight is not counted at its reservation (an upper bound),
+    so the state and tools/figures.py give the same, steady number while it runs."""
     try:
         with _ledger() as conn:
             where, args = ("WHERE evening=?", (evening,)) if evening else ("", ())
-            total, n = conn.execute(f"SELECT COALESCE(SUM({SPEND}), 0), COUNT(*) FROM requests {where}",
+            what = SETTLED if evening else SPEND
+            total, n = conn.execute(f"SELECT COALESCE(SUM({what}), 0), COUNT(*) FROM requests {where}",
                                     args).fetchone()
             hour = conn.execute(f"SELECT COALESCE(SUM({SPEND}), 0) FROM requests WHERE created_epoch > ?",
                                 (time.time() - 3600,)).fetchone()[0]
             per = {u: float(v) for u, v in conn.execute(
-                f"SELECT use, SUM({SPEND}) FROM requests {where} GROUP BY use", args)}
+                f"SELECT use, SUM({what}) FROM requests {where} GROUP BY use", args)}
         return float(total), float(hour), int(n), per
     except sqlite3.Error as exc:
         _block(f"citire: {exc}")
