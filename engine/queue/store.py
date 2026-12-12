@@ -11,10 +11,13 @@ import os
 import shutil
 import signal
 import sqlite3
+import subprocess
+import time
 from pathlib import Path
 
 from engine.core import contract as c
 from engine.core import db
+from engine.core.procs import process_stamp, same_process  # noqa: F401  (used by the server)
 
 TMP_PREFIX = ".tmp-"
 
@@ -77,35 +80,34 @@ def set_status(conn: sqlite3.Connection, clip_id: str, status: c.ClipStatus) -> 
     return clip
 
 
-def _alive(pid: int | None) -> bool:
-    if not pid:
-        return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except (ProcessLookupError, PermissionError):
-        return False
+def write_pid(path: Path, pid: int) -> None:
+    """Pid file: the pid and its start time, so nobody signals a stranger later."""
+    Path(path).write_text(f"{pid}\n{process_stamp(pid) or ''}\n")
 
 
-def _read_pid(path: Path) -> int | None:
+def _read_pid(path: Path) -> tuple[int | None, str | None]:
     try:
-        return int(path.read_text().strip())
-    except (OSError, ValueError):
-        return None
+        lines = path.read_text().splitlines()
+        return int(lines[0].strip()), (lines[1].strip() if len(lines) > 1 else "") or None
+    except (OSError, ValueError, IndexError):
+        return None, None
 
 
 def sweep_temp(root: Path) -> list[str]:
     """Remove the temporary folders of renders whose worker is gone
-    (killed mid-way); stop their ffmpeg first. Returns the removed names."""
+    (killed mid-way); stop their ffmpeg first, but only if the pid still names
+    the ffmpeg we started (same start time). Returns the removed names."""
     removed = []
     base = clips_dir(root)
     if not base.is_dir():
         return removed
     for tmp in base.glob(TMP_PREFIX + "*"):
-        if _alive(_read_pid(tmp / "worker.pid")):
+        if same_process(*_read_pid(tmp / "worker.pid")):
             continue
-        ff = _read_pid(tmp / "ffmpeg.pid")
-        if _alive(ff):
+        if not (tmp / "worker.pid").exists() and time.time() - tmp.stat().st_mtime < 10:
+            continue  # a worker that just made its folder and has not written its pid yet
+        ff, stamp = _read_pid(tmp / "ffmpeg.pid")
+        if same_process(ff, stamp):
             try:
                 os.kill(ff, signal.SIGKILL)
             except ProcessLookupError:

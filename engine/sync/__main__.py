@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -65,7 +66,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     ev = Evening()
     if args.cmd == "watch":
-        print(json.dumps(SyncWatcher(ev).run(), ensure_ascii=False))
+        try:
+            print(json.dumps(SyncWatcher(ev).run(), ensure_ascii=False))
+        finally:  # review A3, no. 2: no stale pid for the next evening to signal
+            ev.clear_sync_pid(os.getpid())
         return 0
     if args.cmd == "status":
         for s in ev.sources():
