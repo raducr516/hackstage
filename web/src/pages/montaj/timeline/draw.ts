@@ -86,9 +86,15 @@ function rulerLabel(s: Scene, t: number, step: number): string {
 
 export interface RulerBar { t: number; bar: number; label: string | null }
 
+/** Tempoul efectiv al cronologiei: când există un montaj activ cu `tempo_bpm == null`, nu cădem pe tempoul sursei. */
+function effectiveTempo(s: Scene): number | null {
+  if (s.edit) return s.edit.tempo_bpm ?? null;
+  return s.beats?.tempo_bpm ?? null;
+}
+
 /** Măsurile riglei în modul „clipul”, folosind exact barAt (aceeași funcție ca în „De ce așa”). */
 export function clipRulerBars(s: Scene, v: View, width: number): RulerBar[] {
-  const tempo = s.edit?.tempo_bpm ?? s.beats?.tempo_bpm;
+  const tempo = effectiveTempo(s);
   if (s.mode !== "clip" || !tempo) return [];
   const t0 = v.t0, t1 = v.t0 + width / v.pps;
   const bars = downbeats(s.beats, t0, t1);
@@ -100,7 +106,9 @@ export function clipRulerBars(s: Scene, v: View, width: number): RulerBar[] {
   for (const t of bars) {
     const n = barAt(s.beats ?? undefined, t, tempo);
     if (n == null) continue;
-    const show = firstBar == null ? (n - 1) % every === 0 : Math.abs(n - firstBar) % every === 0;
+    const show = firstBar == null
+      ? (n - 1) % every === 0
+      : (Math.abs(n - firstBar) % every === 0 && !(barPx < 84 && n === firstBar + 1));
     out.push({ t, bar: n, label: show ? (n === firstBar ? `măsura ${n}` : String(n)) : null });
   }
   return out;
@@ -122,8 +130,8 @@ function ruler(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
     if (b > a) hatch(ctx, a, row.y, b - a, row.h, "rgba(176,174,168,0.22)");
   }
 
-  const tempo = s.edit?.tempo_bpm ?? s.beats?.tempo_bpm;
-  const bars = downbeats(s.beats, t0, t1);
+  const tempo = effectiveTempo(s);
+  const bars = tempo ? downbeats(s.beats, t0, t1) : [];
   const barPx = tempo ? (240 / tempo) * v.pps : 0;
 
   if (s.mode === "clip" && bars.length && tempo) {

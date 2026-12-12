@@ -73,7 +73,7 @@ export function TopBar() {
             : <Radio className="size-4 shrink-0 text-ink-muted" />}
           <span className="font-semibold">{clock ? duration(clock.now_t) : "--:--"}</span>
           {clock && <span className="text-ink-muted">· {wallClock(clock.started_at, clock.now_t)}</span>}
-          {clock && clock.speed !== 1 && <span className="rounded bg-panel-2 px-1.5 text-[13px] text-ink-soft">×{clock.speed}</span>}
+          {clock && clock.speed !== 1 && <span className="rounded bg-panel-2 px-1.5 text-[13px] text-ink-soft 2xl:text-sm">×{clock.speed}</span>}
         </span>
 
         <span data-testid="clips" title="Clipurile serii" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
@@ -89,7 +89,7 @@ export function TopBar() {
           {cost?.mode === "recorded" && (
             <StatusBadge testId="recorded-mode" tone="accent">răspunsuri înregistrate</StatusBadge>
           )}
-          {cost?.mode === "local" && <span className="text-[13px] text-ink-muted">scor local</span>}
+          {cost?.mode === "local" && <span className="text-[13px] text-ink-muted 2xl:text-sm">scor local</span>}
         </span>
 
         {/* Pe laptop (< 1536 px) rezumat compact ca bara să nu se rupă; pe proiector (2xl) toate 5 procesele */}

@@ -64,17 +64,17 @@ export function WhyPanel() {
         <table data-testid="why-table" className="tabular w-full border-collapse text-[14px]">
           <thead className="sticky top-0 bg-panel text-left text-ink-muted">
             <tr className="border-b border-rule">
-              <th className="whitespace-nowrap px-3 py-1.5 font-semibold">În clip</th>
-              <th className="whitespace-nowrap px-2 py-1.5 font-semibold">Măsura</th>
-              <th className="whitespace-nowrap px-2 py-1.5 font-semibold">Unghiul</th>
-              <th className="whitespace-nowrap px-2 py-1.5 text-right font-semibold">Bătăi</th>
-              <th className="whitespace-nowrap px-2 py-1.5 text-right font-semibold">Sec.</th>
-              <th className="whitespace-nowrap w-full px-3 py-1.5 font-semibold">Motivul</th>
+              <th className="whitespace-nowrap px-3 py-1 font-semibold">În clip</th>
+              <th className="whitespace-nowrap px-2 py-1 font-semibold">Măsura</th>
+              <th className="whitespace-nowrap px-2 py-1 font-semibold">Unghiul</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Bătăi</th>
+              <th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Sec.</th>
+              <th className="whitespace-nowrap w-full px-3 py-1 font-semibold">Motivul</th>
             </tr>
           </thead>
           <tbody>
             {edit.cuts.map((c, i) => {
-              const bar = barAt(beats, c.start_t, edit.tempo_bpm);
+              const bar = edit.tempo_bpm != null ? barAt(beats, c.start_t, edit.tempo_bpm) : null;
               const isActive = activeCut === i;
               return (
                 <tr key={i} data-testid="why-row" data-cut-index={i} data-active={isActive ? "true" : undefined}
@@ -93,22 +93,22 @@ export function WhyPanel() {
                       : "even:bg-white/[0.02] hover:bg-panel-2",
                   )}>
                   <td className={cn(
-                    "whitespace-nowrap px-3 py-1.5 transition-colors",
+                    "whitespace-nowrap px-3 py-1 transition-colors",
                     isActive ? "font-semibold text-accent" : "text-ink-soft group-hover:text-accent",
                   )}>
                     <span aria-hidden="true" className={cn("mr-1 inline-block text-[13px]", isActive ? "text-accent" : "text-ink-muted/70 group-hover:text-accent")}>▸</span>
                     {duration(c.start_t - edit.clip_start_t)}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-ink">{bar ?? "–"}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5">
+                  <td className="whitespace-nowrap px-2 py-1 text-ink">{bar ?? "–"}</td>
+                  <td className="whitespace-nowrap px-2 py-1">
                     <span className="font-semibold text-ink">{ANGLE_LABEL[c.angle] ?? c.angle}</span>
                     <span className="ml-2 text-sm text-ink-soft">{sourceName(c.source_id)}</span>
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">
+                  <td className="whitespace-nowrap px-2 py-1 text-right text-ink">
                     {edit.tempo_bpm != null ? num(c.beats, c.beats % 1 ? 1 : 0) : "–"}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.end_t - c.start_t, 2)}</td>
-                  <td className="px-3 py-1.5 text-ink">
+                  <td className="whitespace-nowrap px-2 py-1 text-right text-ink">{num(c.end_t - c.start_t, 2)}</td>
+                  <td className="px-3 py-1 text-ink">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>{c.reason}</span>
                       {c.borrowed && state && (

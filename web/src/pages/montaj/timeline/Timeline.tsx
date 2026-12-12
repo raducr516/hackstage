@@ -181,7 +181,9 @@ export function TimelinePanel() {
     thumbsRef.current.clear();
   }, [startedAt]);
 
-  const bpm = effectiveMode === "clip" ? (edit?.tempo_bpm ?? scene?.beats?.tempo_bpm) : scene?.beats?.tempo_bpm;
+  const bpm = effectiveMode === "clip"
+    ? (edit ? (edit.tempo_bpm ?? null) : (scene?.beats?.tempo_bpm ?? null))
+    : (scene?.beats?.tempo_bpm ?? null);
   const empty = !scene || (scene.blocks.length === 0 && scene.moments.length === 0 && !scene.potential);
 
   // observăm dimensiunea zonei vizibile (lățimea viewport-ului canvas și înălțimea containerului de scroll)
@@ -380,7 +382,8 @@ export function TimelinePanel() {
       const angle = ANGLE_LABEL[h.block.angle] ?? h.block.angle;
       const len = num(h.t1 - h.t0, 1);
       if (h.kind === "cut") {
-        const beatsTxt = h.block.beats ? ` · ${num(h.block.beats, h.block.beats % 1 ? 1 : 0)} bătăi` : "";
+        const hasTempo = scene.edit ? scene.edit.tempo_bpm != null : true;
+        const beatsTxt = hasTempo && h.block.beats ? ` · ${num(h.block.beats, h.block.beats % 1 ? 1 : 0)} bătăi` : "";
         return `Cadru ${duration(h.t0 - scene.start)} · ${angle}${beatsTxt} (${len} s)`;
       }
       return `${wallClock(scene.startedAt, h.t0)} · ${angle} (${len} s)`;

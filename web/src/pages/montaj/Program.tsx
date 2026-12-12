@@ -36,32 +36,48 @@ function SafeZones() {
       <div
         data-zone="top"
         style={{ height: "14%", ...ZONE_HATCH }}
-        className="absolute inset-x-0 top-0 border-b border-dashed border-accent/65 bg-accent/[0.04]"
+        className="absolute inset-x-0 top-0 bg-accent/[0.04]"
       />
       {/* Jos: 35% */}
       <div
         data-zone="bottom"
         style={{ height: "35%", ...ZONE_HATCH }}
-        className="absolute inset-x-0 bottom-0 border-t border-dashed border-accent/65 bg-accent/[0.04]"
+        className="absolute inset-x-0 bottom-0 bg-accent/[0.04]"
       />
       {/* Stânga: 11,1% (între sus și jos) */}
       <div
         data-zone="left"
         style={{ top: "14%", bottom: "35%", width: "11.1%", ...ZONE_HATCH }}
-        className="absolute left-0 border-r border-dashed border-accent/60 bg-accent/[0.04]"
+        className="absolute left-0 bg-accent/[0.04]"
       />
       {/* Dreapta sus: 11,1% (de la 14% la 43,75%) */}
       <div
         data-zone="right"
         style={{ top: "14%", height: "29.75%", width: "11.1%", ...ZONE_HATCH }}
-        className="absolute right-0 border-l border-dashed border-accent/60 bg-accent/[0.04]"
+        className="absolute right-0 bg-accent/[0.04]"
       />
       {/* Coloana de butoane TikTok din dreapta: 27,8% lățime, de la 43,75% până la marginea de jos (35%) */}
       <div
         data-zone="right-column"
         style={{ top: "43.75%", bottom: "35%", width: "27.8%", ...ZONE_HATCH }}
-        className="absolute right-0 border-l border-t border-dashed border-accent/70 bg-accent/[0.06]"
+        className="absolute right-0 bg-accent/[0.06]"
       />
+      {/* Un singur contur curat în L pe perimetrul exact al ariei sigure */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="absolute inset-0 size-full"
+      >
+        <polygon
+          points="11.1,14 88.9,14 88.9,43.75 72.2,43.75 72.2,65 11.1,65"
+          fill="none"
+          stroke="rgba(242,210,75,0.72)"
+          strokeWidth="1.25"
+          strokeDasharray="4 3"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
     </div>
   );
 }
@@ -160,7 +176,7 @@ function ClipMonitor({ clip, title, guides, seek, videoSeek, cutLabel, work }: {
   }, [videoSeek, clip?.id, videoVisible]);
 
   return (
-    <div data-testid="program-monitor" data-seek-s={seek ? seek.offsetS.toFixed(2) : undefined} className="relative aspect-[9/16] h-[min(calc(100cqh-24px),calc((100cqw-316px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)] 2xl:h-[min(calc(100cqh-24px),calc((100cqw-340px)*16/9))]">
+    <div data-testid="program-monitor" data-seek-s={seek ? seek.offsetS.toFixed(2) : undefined} className="relative aspect-[9/16] h-[min(calc(100cqh-20px),calc((100cqw-292px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)] 2xl:h-[min(calc(100cqh-24px),calc((100cqw-320px)*16/9))]">
       {videoVisible && src ? (
         <video ref={videoRef} key={`${clip?.id ?? ""}:${src}`} data-testid="program-video" src={src} poster={mediaUrl(clip?.files.poster) ?? undefined}
           controls playsInline onError={() => setBroken(true)}
@@ -196,11 +212,11 @@ function ClipMonitor({ clip, title, guides, seek, videoSeek, cutLabel, work }: {
         </div>
       )}
       {videoVisible && (
-        <p data-overlay className="pointer-events-none absolute left-[12%] right-[12%] top-[15%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
+        <p data-overlay data-testid="program-overlay-title" className="pointer-events-none absolute left-[11.6%] right-[11.6%] top-[14.6%] max-h-[28.5%] overflow-hidden break-words text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
           {title}
         </p>
       )}
-      {guides && <SafeZones />}
+      {guides && videoVisible && <SafeZones />}
     </div>
   );
 }
@@ -334,14 +350,14 @@ export function ProgramPanel() {
           </label>
         </div>
       }>
-      {/* containerul dă monitorului înălțimea: 9:16 cât încape, cu cel puțin 300 px pentru coloana de scor */}
+      {/* containerul dă monitorului înălțimea: 9:16 cât încape, cu coloana de scor min 260 px (<2xl) / 280 px (2xl) */}
       <div className="h-full [container-type:size]">
-      <div className="flex h-full min-h-0 gap-4 p-3">
+      <div className="flex h-full min-h-0 gap-3 p-2.5 2xl:gap-4 2xl:p-3">
         <div className="flex h-full min-h-0 shrink-0 items-start justify-center">
           <ClipMonitor clip={clip} title={title} guides={guides} seek={seek} videoSeek={videoSeek} cutLabel={cutLabel} work={work} />
         </div>
 
-        <div className="flex min-w-[280px] flex-1 flex-col gap-2.5 overflow-y-auto 2xl:min-w-[300px] 2xl:gap-4">
+        <div className="flex min-w-[260px] flex-1 flex-col gap-2.5 overflow-y-auto 2xl:min-w-[280px] 2xl:gap-4">
           <div className="flex flex-col gap-1 2xl:gap-1.5">
             <h3 data-testid="moment-title" className="text-lg font-extrabold leading-tight text-balance text-ink 2xl:text-xl">{title}</h3>
             {clip && (
@@ -383,7 +399,7 @@ export function ProgramPanel() {
                       <span className="truncate text-[14px] text-ink-soft 2xl:text-[15px]">{p.label}</span>
                       <span className="tabular text-[14px] font-semibold text-ink 2xl:text-[15px]">{num(v, 0)}<span className="text-ink-muted">/{p.max}</span></span>
                       <div className="col-span-2 h-2 overflow-hidden rounded-full bg-panel-2">
-                        <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }} />
+                        <div className="h-full rounded-full bg-accent/75" style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }} />
                       </div>
                     </li>
                   );
@@ -397,27 +413,27 @@ export function ProgramPanel() {
           )}
 
           <div className="flex flex-col gap-1.5 border-t border-rule pt-2.5 2xl:gap-2 2xl:pt-4">
-            <div className="flex gap-2">
+            <div className="flex gap-1.5 2xl:gap-2">
               {approved ? (
                 <button data-testid="approve" disabled
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-ok/15 px-3 py-1.5 font-bold text-ok ring-1 ring-inset ring-ok/40 2xl:py-2">
-                  <Check className="size-4" /> Aprobat
+                  className="flex flex-1 items-center justify-center gap-1 rounded bg-ok/15 px-2 py-1.5 font-bold text-ok ring-1 ring-inset ring-ok/40 2xl:gap-1.5 2xl:px-3 2xl:py-2">
+                  <Check className="size-4 shrink-0" /> Aprobat
                 </button>
               ) : (
                 <button data-testid="approve" disabled={!canDecide} onClick={() => void decide("approve")}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-accent px-3 py-1.5 font-bold text-accent-ink transition-colors hover:bg-[#ffe066] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 2xl:py-2">
-                  <Check className="size-4" /> Aprobă <kbd className="ml-1 rounded-sm bg-black/15 px-1 text-[13px]">A</kbd>
+                  className="flex flex-1 items-center justify-center gap-1 rounded bg-accent px-2 py-1.5 font-bold text-accent-ink transition-colors hover:bg-[#ffe066] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 2xl:gap-1.5 2xl:px-3 2xl:py-2">
+                  <Check className="size-4 shrink-0" /> Aprobă <kbd className="ml-0.5 rounded-sm bg-black/15 px-1 text-[13px] 2xl:ml-1">A</kbd>
                 </button>
               )}
               {rejected ? (
                 <button data-testid="reject" disabled
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-bad/15 px-3 py-1.5 font-bold text-bad ring-1 ring-inset ring-bad/40 2xl:py-2">
-                  <X className="size-4" /> Respins
+                  className="flex flex-1 items-center justify-center gap-1 rounded bg-bad/15 px-2 py-1.5 font-bold text-bad ring-1 ring-inset ring-bad/40 2xl:gap-1.5 2xl:px-3 2xl:py-2">
+                  <X className="size-4 shrink-0" /> Respins
                 </button>
               ) : (
                 <button data-testid="reject" disabled={!canDecide} onClick={() => void decide("reject")}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-panel-2 px-3 py-1.5 font-bold text-ink ring-1 ring-rule transition-colors hover:bg-[#34343a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 2xl:py-2">
-                  <X className="size-4" /> Respinge <kbd className="ml-1 rounded-sm bg-white/10 px-1 text-[13px]">R</kbd>
+                  className="flex flex-1 items-center justify-center gap-1 rounded bg-panel-2 px-2 py-1.5 font-bold text-ink ring-1 ring-rule transition-colors hover:bg-[#34343a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40 2xl:gap-1.5 2xl:px-3 2xl:py-2">
+                  <X className="size-4 shrink-0" /> Respinge <kbd className="ml-0.5 rounded-sm bg-white/10 px-1 text-[13px] 2xl:ml-1">R</kbd>
                 </button>
               )}
             </div>

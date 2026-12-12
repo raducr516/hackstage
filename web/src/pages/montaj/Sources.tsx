@@ -64,9 +64,11 @@ function Monitor({ src, span, startedAt, example, single }: {
     ? "Referința: sunetul acestei surse e ceasul serii"
     : `Sincronizarea: ${sync.label}, decalaj ${signedSeconds(src.offset_s)}, raportul vârfului ${num(src.sync_confidence, 1)}`;
 
+  const offsetInBadge = !src.sync_reference && src.sync_state === "locked";
+
   return (
-    <article data-testid={`monitor-${src.id}`} className={cn("flex min-w-0 flex-col gap-1.5", single && "mx-auto w-[min(100%,calc(((100cqh-64px)/3-62px)*16/9))]")}>
-      <div className="relative aspect-video overflow-hidden rounded-sm bg-black ring-1 ring-white/15">
+    <article data-testid={`monitor-${src.id}`} className="flex min-w-0 flex-col gap-1.5">
+      <div className={cn("relative aspect-video overflow-hidden rounded-sm bg-black ring-1 ring-white/15", single && "mx-auto w-[min(100%,calc(((100cqh-64px)/3-62px)*16/9))]")}>
         <HlsVideo src={url} onState={onState} onTime={setPos} className="absolute inset-0 size-full object-cover" />
         {!live && (
           <div data-overlay className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-ink-muted">
@@ -86,15 +88,17 @@ function Monitor({ src, span, startedAt, example, single }: {
       <div className="flex min-w-0 items-center gap-2">
         <span className="truncate font-semibold text-ink" title={src.name}>{src.name}</span>
         <StatusBadge testId="sync-badge" title={syncTitle} tone={sync.tone} className="ml-auto">
-          {sync.label}{!src.sync_reference && src.sync_state === "locked" && ` ${signedSeconds(src.offset_s)}`}
+          {sync.label}{offsetInBadge && ` ${signedSeconds(src.offset_s)}`}
         </StatusBadge>
       </div>
       <div className="tabular flex min-w-0 items-center gap-2 text-sm text-ink-muted">
-        <span data-testid="offset" title="Decalajul față de ceasul serii" className="shrink-0 text-ink-soft">{signedSeconds(src.offset_s)}</span>
-        {!src.sync_reference && (
-          <span className="shrink-0">· raport {src.sync_confidence > 0 ? num(src.sync_confidence, 1) : "–"}</span>
+        {!offsetInBadge && (
+          <span data-testid="offset" title="Decalajul față de ceasul serii" className="shrink-0 text-ink-soft">{signedSeconds(src.offset_s)}</span>
         )}
-        <span title={src.rights === "organizer_preview" ? "Material organizator: doar previzualizare, fără descărcare" : undefined}
+        {!src.sync_reference && (
+          <span className="shrink-0">{!offsetInBadge ? "· " : ""}raport {src.sync_confidence > 0 ? num(src.sync_confidence, 1) : "–"}</span>
+        )}
+        <span data-testid="source-rights" title={src.rights === "organizer_preview" ? "Material organizator: doar previzualizare, fără descărcare" : undefined}
           className={cn("ml-auto truncate", src.rights === "organizer_preview" ? "text-warn" : "")}>
           {RIGHTS_SHORT[src.rights]}
         </span>
@@ -185,8 +189,7 @@ export function SourcesPanel() {
     <PanelFrame testId="panel-sources" title="Surse sincronizate"
       aside={
         <>
-          <span className="tabular shrink-0 2xl:hidden" title={`${locked} din ${sources.length} prinse`}>{locked}/{sources.length}</span>
-          <span className="tabular hidden shrink-0 2xl:inline">{locked} din {sources.length} prinse</span>
+          <span className="tabular shrink-0" title={`${locked} din ${sources.length} prinse`}>{locked}/{sources.length}</span>
           <CutButton />
         </>
       }>
