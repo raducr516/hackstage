@@ -213,6 +213,7 @@ export async function createUpload(body: UploadRequest, signal?: AbortSignal): P
   if (res.ok && data && typeof data === "object") {
     const rec = data as Partial<UploadAccepted>;
     if (typeof rec.upload_id === "string" && typeof rec.put_url === "string") {
+      validateUploadPutUrl(rec.put_url, rec.upload_id);
       return {
         upload_id: rec.upload_id,
         put_url: rec.put_url,
@@ -233,14 +234,49 @@ export async function createUpload(body: UploadRequest, signal?: AbortSignal): P
   throw new Error(err.message ?? "Serverul a refuzat cererea de încărcare.");
 }
 
+/** Validează că `put_url` rămâne pe originea serverului și exact pe `/api/uploads/<id>/file` (fără redirect extern). */
+export function validateUploadPutUrl(putUrl: string, uploadId?: string): string {
+  const baseHref = typeof window !== "undefined"
+    ? new URL(serverUrl, window.location.origin).href
+    : new URL(serverUrl, "http://127.0.0.1:8701").href;
+  const base = new URL(baseHref);
+  let resolved: URL;
+  try {
+    resolved = new URL(putUrl, base);
+  } catch {
+    throw new Error("Adresa de încărcare primită de la server nu este validă.");
+  }
+  if (resolved.origin !== base.origin || resolved.search !== "" || resolved.hash !== "") {
+    throw new Error("Adresa de încărcare nu aparține serverului Grefier și a fost blocată.");
+  }
+  if (uploadId !== undefined) {
+    if (!uploadId || uploadId.includes("/") || uploadId.includes("..")) {
+      throw new Error("Identificatorul încărcării nu este valid.");
+    }
+    const expectedPath = `/api/uploads/${encodeURIComponent(uploadId)}/file`;
+    if (resolved.pathname !== expectedPath) {
+      throw new Error("Ruta de încărcare nu corespunde încărcării cerute și a fost blocată.");
+    }
+  } else if (!/^\/api\/uploads\/[^/]+\/file$/.test(resolved.pathname)) {
+    throw new Error("Ruta de încărcare nu este permisă și a fost blocată.");
+  }
+  return resolved.href;
+}
+
 /** Trimite octeții fișierului video (contract 0.12.0 §10: PUT /api/uploads/<id>/file). */
 export function uploadFileBytes(
   putUrl: string,
   file: Blob,
   onProgress?: (loaded: number, total: number) => void,
   signal?: AbortSignal,
+  uploadId?: string,
 ): Promise<Upload> {
-  const fullUrl = /^https?:/.test(putUrl) ? putUrl : serverUrl.replace(/\/$/, "") + putUrl;
+  let fullUrl: string;
+  try {
+    fullUrl = validateUploadPutUrl(putUrl, uploadId);
+  } catch (err) {
+    return Promise.reject(err instanceof Error ? err : new Error("Adresa de încărcare a fost blocată."));
+  }
   return new Promise<Upload>((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason ?? new DOMException("Aborted", "AbortError"));

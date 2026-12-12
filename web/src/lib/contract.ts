@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.12.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.14.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.12.0";
+export const CONTRACT_VERSION = "0.14.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
@@ -17,6 +17,7 @@ export type ProcessName = "capture" | "analysis" | "brain" | "render" | "server"
 export type ProcessState = "idle" | "running" | "stopped" | "failed";
 export type UploadOrigin = "desktop" | "phone";
 export type UploadStatus = "uploading" | "checking" | "aligning" | "aligned" | "same_picture" | "refused" | "added";
+export type JudgeVerdict = "good" | "redo" | "unchecked";
 
 export interface Region { kind: "promo_band" | "logo" | "other"; x: number; y: number; w: number; h: number; label: string }
 
@@ -66,11 +67,49 @@ export interface Cut {
 }
 export interface Edit { id: string; moment_id: string; profile_id: string; tempo_bpm?: number | null; clip_start_t: number; clip_end_t: number; audio_source_id: string; cuts: Cut[] }
 
+export interface SubtitleWord {
+  start_s: number;
+  end_s: number;
+  text: string;
+}
+
 export interface SubtitleCue {
   id?: string;
   start_s: number;
   end_s: number;
   text: string;
+  /** 0.14.0 (A10): cuvinte cu timpi relativi la începutul clipului */
+  words?: SubtitleWord[];
+}
+
+export interface ReplacedCut {
+  index: number;
+  source_id?: string | null;
+  start_t: number;
+  end_t: number;
+  reason: string;
+}
+
+export interface ClipJudge {
+  verdict: JudgeVerdict;
+  reason: string;
+  reasons?: string[];
+  replace_cuts?: number[];
+  replaced?: ReplacedCut[];
+  attempt?: number;
+  first_verdict?: JudgeVerdict | null;
+  first_reasons?: string[];
+  model?: string | null;
+  elapsed_s?: number;
+  cost_usd?: number;
+  checked_at: string;
+}
+
+export interface ClipJudged {
+  moment_id: string;
+  edit_id: string;
+  clip_id?: string | null;
+  judge: ClipJudge;
 }
 
 export interface Clip {
@@ -79,10 +118,26 @@ export interface Clip {
   profile_id: string; style_id: string;
   files: { clean?: string | null; final?: string | null; poster?: string | null };
   status: ClipStatus; rights: Rights;
-  texts: { top_text: string; post_text: string; name_band: string };
-  /** Pregătit pentru A10: replicile subtitrării clipului (timpi în secunde de la începutul clipului). */
+  texts: {
+    top_text: string;
+    post_text: string;
+    name_band: string;
+    /** 0.14.0 (A10): originea textului de sus ("claude" | "local" | "person") */
+    top_origin?: string;
+    top_local?: string;
+  };
+  /** 0.14.0 (A10): replicile subtitrării clipului (timpi în secunde de la începutul clipului). */
   subtitles?: SubtitleCue[] | null;
-  duration_s: number; width: number; height: number; timings_s: Record<string, number>; created_at: string;
+  duration_s: number; width: number; height: number;
+  /** 0.14.0 (A10): rata cadrelor clipului */
+  fps?: number;
+  timings_s: Record<string, number>; created_at: string;
+  /** 0.13.0 (AW/AJ): ultimul cuvânt al judecătorului asupra clipului automat */
+  judge?: ClipJudge | null;
+  /** 0.14.0 (A10): revizia și starea stratului de text */
+  text_rev?: number;
+  text_state?: string;
+  text_error?: string | null;
 }
 
 export interface Beats { source_id: string; window: { start_t: number; end_t: number }; tempo_bpm?: number | null; beats: number[]; downbeats: number[]; no_rhythm: { start_t: number; end_t: number }[] }
@@ -91,7 +146,18 @@ export interface Signals { series: SignalSeries[] }
 export interface ChatRequest { id: string; text: string; clip_id?: string | null; moment_id?: string | null; created_at: string }
 export interface ChatReply { request_id: string; text: string; action: "recut" | "restyle" | "retext" | "new_moment" | "none"; clip_id?: string | null; status: "working" | "done" | "failed"; created_at: string }
 export interface Chat { requests: ChatRequest[]; replies: ChatReply[] }
-export interface Cost { mode: CostMode; spent_usd: number; spent_last_hour_usd: number; cap_total_usd: number; cap_hour_usd: number; calls: number }
+export interface Cost {
+  mode: CostMode;
+  spent_usd: number;
+  spent_last_hour_usd: number;
+  cap_total_usd: number;
+  cap_hour_usd: number;
+  calls: number;
+  /** 0.13.0 (AW): registrul unic pe tot proiectul + defalcarea serii curente */
+  requests_total?: number;
+  evening_spent_usd?: number;
+  evening_by_use?: Record<string, number>;
+}
 export interface ProcessStatus { name: ProcessName; state: ProcessState; pid?: number | null; heartbeat_at?: string | null; lag_s?: number | null; message: string }
 export interface Figures {
   sources: number; shots: number; journal_lines: number; moments: number;
@@ -179,4 +245,9 @@ export const UPLOAD_STATUS_LABEL: Record<UploadStatus, string> = {
   same_picture: "aceeași imagine",
   refused: "refuzat",
   added: "adăugat",
+};
+export const JUDGE_VERDICT_LABEL: Record<JudgeVerdict, string> = {
+  good: "bun",
+  redo: "de refăcut",
+  unchecked: "necontrolat",
 };

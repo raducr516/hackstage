@@ -137,8 +137,8 @@ export function ClipPreviewModal({
 
   const [videoError, setVideoError] = useState(false);
   const [compareOn, setCompareOn] = useState(false);
-  const [busyAction, setBusyAction] = useState<"approve" | "reject" | null>(null);
-  const [actionNote, setActionNote] = useState<string | null>(null);
+  const [busyByClip, setBusyByClip] = useState<Record<string, "approve" | "reject">>({});
+  const [noteByClip, setNoteByClip] = useState<Record<string, string>>({});
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const prevItem = index > 0 ? items[index - 1] : null;
@@ -146,8 +146,6 @@ export function ClipPreviewModal({
 
   useEffect(() => {
     setVideoError(false);
-    setActionNote(null);
-    setBusyAction(null);
   }, [activeClipId]);
 
   const goPrev = useCallback(() => {
@@ -201,22 +199,37 @@ export function ClipPreviewModal({
   const posterSrc = !isExample && !isRendering && clip.files.poster ? mediaUrl(clip.files.poster) : null;
   const proxySrc = compareInfo ? mediaUrl(compareInfo.proxyPath) : null;
 
+  const busyAction = busyByClip[clip.id] ?? null;
+  const actionNote = noteByClip[clip.id] ?? null;
+
   const handleDecision = async (decision: "approved" | "rejected") => {
-    if (busyAction || clip.status === "sent") return;
+    const targetId = clip.id;
+    if (busyByClip[targetId] || clip.status === "sent") return;
     if (isExample) {
-      onLocalStatusChange(clip.id, decision);
-      setActionNote("Mod demonstrativ: schimbarea rămâne doar pe ecran.");
+      onLocalStatusChange(targetId, decision);
+      setNoteByClip((prev) => ({ ...prev, [targetId]: "Mod demonstrativ: schimbarea rămâne doar pe ecran." }));
       return;
     }
-    setBusyAction(decision === "approved" ? "approve" : "reject");
-    setActionNote(null);
+    setBusyByClip((prev) => ({ ...prev, [targetId]: decision === "approved" ? "approve" : "reject" }));
+    setNoteByClip((prev) => {
+      if (!(targetId in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetId];
+      return next;
+    });
     try {
-      if (decision === "approved") await approveClip(clip.id);
-      else await rejectClip(clip.id);
+      if (decision === "approved") await approveClip(targetId);
+      else await rejectClip(targetId);
     } catch (err) {
-      setActionNote(err instanceof Error ? err.message : "Acțiunea nu a putut fi trimisă.");
+      const msg = err instanceof Error ? err.message : "Acțiunea nu a putut fi trimisă.";
+      setNoteByClip((prev) => ({ ...prev, [targetId]: msg }));
     } finally {
-      setBusyAction(null);
+      setBusyByClip((prev) => {
+        if (!(targetId in prev)) return prev;
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
     }
   };
 

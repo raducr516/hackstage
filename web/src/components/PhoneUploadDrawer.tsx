@@ -71,6 +71,7 @@ export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: (
         file,
         (loaded, total) => setProgress({ loaded, total }),
         ctrl.signal,
+        accepted.upload_id,
       );
       const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
       apply({ type: "upload.updated", seq: -1, t: nowT, data: uploaded });

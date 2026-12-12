@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, CheckCircle2, RotateCcw, Sliders, Sparkles, Wallet, XCircle,
+  AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck, Sliders, Sparkles, Wallet, XCircle,
 } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { applyCostSettings, applyProfileSettings } from "@/lib/api";
-import type { CostMode, Profile, ProfileRules, ScoreParts } from "@/lib/contract";
-import { SCORE_PARTS } from "@/lib/derive";
-import { num, usd } from "@/lib/format";
-import { StatusBadge } from "@/components/StatusBadge";
+import { JUDGE_VERDICT_LABEL, type Clip, type CostMode, type JudgeVerdict, type Profile, type ProfileRules, type ScoreParts } from "@/lib/contract";
+import { CLIP_STATUS_LABEL, SCORE_PARTS } from "@/lib/derive";
+import { num, usd, wallClock } from "@/lib/format";
+import { StatusBadge, type Tone } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { SourceHealthPanel } from "@/components/SourceHealthPanel";
 import { AddAngleDialog } from "@/components/AddAngleDialog";
@@ -36,6 +36,130 @@ const COST_MODE_LABEL: Record<CostMode, string> = {
   recorded: "Răspunsuri înregistrate",
   live: "Apeluri reale",
 };
+
+const USE_LABEL: Record<string, string> = {
+  editor: "redactor",
+  vision: "viziune",
+  judge: "judecător",
+};
+
+const JUDGE_TONE: Record<JudgeVerdict, Tone> = {
+  good: "ok",
+  redo: "warn",
+  unchecked: "neutral",
+};
+
+function parseNumInput(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+function numInputValue(n: number): number | "" {
+  return Number.isFinite(n) ? n : "";
+}
+
+function ClipJudgePanel({ clips }: { clips: Clip[] }) {
+  return (
+    <section
+      data-testid="settings-judge-panel"
+      className="flex flex-col gap-3 rounded-lg border border-rule bg-panel p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="size-4 text-accent" />
+          <h2 className="text-base font-bold text-ink">Verdictul judecătorului pe clipuri</h2>
+        </div>
+        <span className="tabular text-sm text-ink-muted">
+          {clips.filter((c) => c.judge).length} / {clips.length} verificate
+        </span>
+      </div>
+
+      {clips.length === 0 ? (
+        <p className="text-sm text-ink-muted">Niciun clip generat încă în seară.</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+          {[...clips].reverse().map((clip) => {
+            const j = clip.judge ?? null;
+            const reasons = j?.reasons ?? [];
+            const replaced = j?.replaced ?? [];
+            return (
+              <article
+                key={clip.id}
+                data-testid={`judge-clip-${clip.id}`}
+                className="flex flex-col gap-2 rounded border border-rule bg-bg p-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="tabular font-bold text-ink">{clip.id}</span>
+                    <span className="truncate text-ink-muted">
+                      {clip.texts.top_text || CLIP_STATUS_LABEL[clip.status]}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {j?.attempt === 2 && (
+                      <StatusBadge testId={`judge-attempt-${clip.id}`} tone="accent">
+                        refăcut (încercarea 2)
+                      </StatusBadge>
+                    )}
+                    {j ? (
+                      <StatusBadge testId={`judge-verdict-${clip.id}`} tone={JUDGE_TONE[j.verdict]}>
+                        {JUDGE_VERDICT_LABEL[j.verdict]}
+                      </StatusBadge>
+                    ) : (
+                      <StatusBadge testId={`judge-verdict-${clip.id}`} tone="neutral">
+                        fără verdict
+                      </StatusBadge>
+                    )}
+                  </div>
+                </div>
+
+                {j ? (
+                  <>
+                    <p className="text-ink-soft">{j.reason}</p>
+                    {reasons.length > 0 && (
+                      <ul className="list-disc space-y-0.5 pl-4 text-[13px] text-ink-muted">
+                        {reasons.map((r, idx) => <li key={idx}>{r}</li>)}
+                      </ul>
+                    )}
+                    {replaced.length > 0 && (
+                      <div className="rounded border border-rule/70 bg-panel px-2.5 py-2 text-[13px] text-ink-soft">
+                        <div className="font-semibold text-ink">
+                          Cadre înlocuite la refacere ({replaced.length})
+                          {j.first_verdict && ` · primul verdict: ${JUDGE_VERDICT_LABEL[j.first_verdict]}`}
+                        </div>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-ink-muted">
+                          {replaced.map((rc, idx) => (
+                            <li key={idx}>
+                              Cadrul {rc.index + 1}{rc.source_id ? ` (${rc.source_id})` : ""}: {rc.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <div className="tabular flex flex-wrap items-center gap-3 text-[12px] text-ink-muted">
+                      <span>{wallClock(j.checked_at)}</span>
+                      {j.elapsed_s != null && <span>{num(j.elapsed_s, 1)} s</span>}
+                      {j.cost_usd != null && j.cost_usd > 0 && <span>{usd(j.cost_usd)}</span>}
+                      {j.model && <span>{j.model}</span>}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[13px] text-ink-muted">
+                    {clip.moment_id
+                      ? "Verdictul nu a sosit încă sau clipul nu a fost verificat."
+                      : "Clip tăiat la cerere: nu trece prin judecătorul automat."}
+                  </p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
 
 const STYLE_CHOICES: { id: string; label: string; hint: string }[] = [
   { id: "plain", label: "De bază", hint: "Text curat, fără pachet grafic separat." },
@@ -151,13 +275,34 @@ export function Setari() {
   }, [serverProfile, draftRules, draftStyleId, observedProfileId]);
 
   const wSum = draftRules ? weightsSum(draftRules.weights) : 0;
-  const weightsValid = Math.abs(wSum - 100) <= 0.05;
+  const weightsFiniteInRange = draftRules
+    ? SCORE_PARTS.every((p) => {
+      const v = draftRules.weights[p.key];
+      return Number.isFinite(v) && v >= 0 && v <= 100;
+    })
+    : false;
+  const weightsValid = weightsFiniteInRange && Math.abs(wSum - 100) <= 0.05;
+  const thresholdsValid = draftRules
+    ? Number.isFinite(draftRules.ready_min_score)
+      && draftRules.ready_min_score >= 0
+      && draftRules.ready_min_score <= 100
+      && Number.isFinite(draftRules.edit_min_score)
+      && draftRules.edit_min_score >= 0
+      && draftRules.edit_min_score <= 100
+      && Number.isFinite(draftRules.ready_min_confidence)
+      && draftRules.ready_min_confidence >= 0
+      && draftRules.ready_min_confidence <= 1
+    : false;
   const lengthsValid = draftRules
-    ? draftRules.min_len_s > 0
+    ? Number.isFinite(draftRules.min_len_s)
+      && Number.isFinite(draftRules.target_len_s)
+      && Number.isFinite(draftRules.max_len_s)
+      && draftRules.min_len_s >= 1
+      && draftRules.max_len_s <= 120
       && draftRules.min_len_s <= draftRules.target_len_s
       && draftRules.target_len_s <= draftRules.max_len_s
     : false;
-  const profileValid = !!draftRules && weightsValid && lengthsValid;
+  const profileValid = !!draftRules && weightsValid && thresholdsValid && lengthsValid;
 
   const costDirty = !!cost && (
     draftMode !== cost.mode
@@ -357,12 +502,12 @@ export function Setari() {
                           max={100}
                           step={5}
                           data-testid={`profile-weight-${part.key}`}
-                          value={draftRules.weights[part.key]}
+                          value={numInputValue(draftRules.weights[part.key])}
                           onChange={(e) => {
-                            const val = Number(e.target.value);
+                            const val = parseNumInput(e.target.value);
                             setDraftRules((prev) => (prev ? {
                               ...prev,
-                              weights: { ...prev.weights, [part.key]: Number.isFinite(val) ? val : 0 },
+                              weights: { ...prev.weights, [part.key]: val },
                             } : prev));
                           }}
                           className="tabular w-full rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
@@ -375,7 +520,14 @@ export function Setari() {
                 {/* Praguri + Lungimi */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-2 rounded border border-rule bg-bg p-3">
-                    <h3 className="text-sm font-semibold text-ink">Praguri de selecție</h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-ink">Praguri de selecție</h3>
+                      {!thresholdsValid && (
+                        <span data-testid="profile-thresholds-error" className="text-[13px] font-semibold text-bad">
+                          scor 0–100 · încredere 0–1
+                        </span>
+                      )}
+                    </div>
                     <div className="grid grid-cols-3 gap-2">
                       <label className="flex flex-col gap-1">
                         <span className="text-[13px] text-ink-muted">Gata (scor)</span>
@@ -384,8 +536,8 @@ export function Setari() {
                           min={0}
                           max={100}
                           data-testid="profile-ready-score"
-                          value={draftRules.ready_min_score}
-                          onChange={(e) => setDraftRules((p) => (p ? { ...p, ready_min_score: Number(e.target.value) || 0 } : p))}
+                          value={numInputValue(draftRules.ready_min_score)}
+                          onChange={(e) => setDraftRules((p) => (p ? { ...p, ready_min_score: parseNumInput(e.target.value) } : p))}
                           className="tabular rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </label>
@@ -397,8 +549,8 @@ export function Setari() {
                           max={1}
                           step={0.05}
                           data-testid="profile-ready-conf"
-                          value={draftRules.ready_min_confidence}
-                          onChange={(e) => setDraftRules((p) => (p ? { ...p, ready_min_confidence: Number(e.target.value) || 0 } : p))}
+                          value={numInputValue(draftRules.ready_min_confidence)}
+                          onChange={(e) => setDraftRules((p) => (p ? { ...p, ready_min_confidence: parseNumInput(e.target.value) } : p))}
                           className="tabular rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </label>
@@ -409,8 +561,8 @@ export function Setari() {
                           min={0}
                           max={100}
                           data-testid="profile-edit-score"
-                          value={draftRules.edit_min_score}
-                          onChange={(e) => setDraftRules((p) => (p ? { ...p, edit_min_score: Number(e.target.value) || 0 } : p))}
+                          value={numInputValue(draftRules.edit_min_score)}
+                          onChange={(e) => setDraftRules((p) => (p ? { ...p, edit_min_score: parseNumInput(e.target.value) } : p))}
                           className="tabular rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </label>
@@ -421,7 +573,7 @@ export function Setari() {
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-semibold text-ink">Lungimea clipului (s)</h3>
                       {!lengthsValid && (
-                        <span className="text-[13px] font-semibold text-bad">minim ≤ țintă ≤ maxim</span>
+                        <span className="text-[13px] font-semibold text-bad">1 ≤ minim ≤ țintă ≤ maxim ≤ 120</span>
                       )}
                     </div>
                     <div className="grid grid-cols-3 gap-2">
@@ -432,8 +584,8 @@ export function Setari() {
                           min={1}
                           max={120}
                           data-testid="profile-len-min"
-                          value={draftRules.min_len_s}
-                          onChange={(e) => setDraftRules((p) => (p ? { ...p, min_len_s: Number(e.target.value) || 0 } : p))}
+                          value={numInputValue(draftRules.min_len_s)}
+                          onChange={(e) => setDraftRules((p) => (p ? { ...p, min_len_s: parseNumInput(e.target.value) } : p))}
                           className="tabular rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </label>
@@ -444,8 +596,8 @@ export function Setari() {
                           min={1}
                           max={120}
                           data-testid="profile-len-target"
-                          value={draftRules.target_len_s}
-                          onChange={(e) => setDraftRules((p) => (p ? { ...p, target_len_s: Number(e.target.value) || 0 } : p))}
+                          value={numInputValue(draftRules.target_len_s)}
+                          onChange={(e) => setDraftRules((p) => (p ? { ...p, target_len_s: parseNumInput(e.target.value) } : p))}
                           className="tabular rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </label>
@@ -456,8 +608,8 @@ export function Setari() {
                           min={1}
                           max={120}
                           data-testid="profile-len-max"
-                          value={draftRules.max_len_s}
-                          onChange={(e) => setDraftRules((p) => (p ? { ...p, max_len_s: Number(e.target.value) || 0 } : p))}
+                          value={numInputValue(draftRules.max_len_s)}
+                          onChange={(e) => setDraftRules((p) => (p ? { ...p, max_len_s: parseNumInput(e.target.value) } : p))}
                           className="tabular rounded border border-rule bg-panel px-2 py-1 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                         />
                       </label>
@@ -585,7 +737,10 @@ export function Setari() {
                 <div className="tabular grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div className="rounded border border-rule bg-bg p-3">
                     <div className="flex items-center justify-between text-[13px] text-ink-muted">
-                      <span>Cheltuit în seară</span>
+                      <span>
+                        Cheltuit pe proiect
+                        {cost.requests_total != null && ` · ${cost.requests_total} cereri`}
+                      </span>
                       <span>{totalPct}%</span>
                     </div>
                     <div data-testid="cost-total-spent" className="mt-1 text-base font-extrabold text-ink">
@@ -594,6 +749,18 @@ export function Setari() {
                     <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-panel-2">
                       <div className="h-full bg-accent" style={{ width: `${totalPct}%` }} />
                     </div>
+                    {cost.evening_spent_usd != null && (
+                      <div data-testid="cost-evening-breakdown" className="mt-2 text-[12px] text-ink-muted">
+                        Seara curentă: <span className="font-semibold text-ink-soft">{usd(cost.evening_spent_usd)}</span>
+                        {cost.evening_by_use && Object.keys(cost.evening_by_use).length > 0 && (
+                          <>
+                            {" "}({Object.entries(cost.evening_by_use)
+                              .map(([k, v]) => `${USE_LABEL[k] ?? k} ${usd(v)}`)
+                              .join(" · ")})
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded border border-rule bg-bg p-3">
@@ -656,8 +823,8 @@ export function Setari() {
                       min={0}
                       step={5}
                       data-testid="cost-cap-total"
-                      value={draftCapTotal}
-                      onChange={(e) => setDraftCapTotal(Number(e.target.value))}
+                      value={numInputValue(draftCapTotal)}
+                      onChange={(e) => setDraftCapTotal(parseNumInput(e.target.value))}
                       className="tabular rounded border border-rule bg-bg px-3 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                     />
                   </label>
@@ -668,8 +835,8 @@ export function Setari() {
                       min={0}
                       step={1}
                       data-testid="cost-cap-hour"
-                      value={draftCapHour}
-                      onChange={(e) => setDraftCapHour(Number(e.target.value))}
+                      value={numInputValue(draftCapHour)}
+                      onChange={(e) => setDraftCapHour(parseNumInput(e.target.value))}
                       className="tabular rounded border border-rule bg-bg px-3 py-1.5 text-sm font-bold text-ink focus:border-accent focus:outline-none"
                     />
                   </label>
@@ -721,7 +888,10 @@ export function Setari() {
           </section>
         </div>
 
-        {/* Rândul 2: Starea surselor (decalaj, derivă, goluri) + buton „Adaugă un unghi” */}
+        {/* Rândul 2: Verdictul judecătorului (0.14.0) */}
+        <ClipJudgePanel clips={state?.clips ?? []} />
+
+        {/* Rândul 3: Starea surselor (decalaj, derivă, goluri) + buton „Adaugă un unghi” */}
         <SourceHealthPanel onAddAngle={() => setAddAngleOpen(true)} />
       </div>
 

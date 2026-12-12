@@ -207,6 +207,7 @@ export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () =
         file,
         (loaded, total) => setLocalProgress({ loaded, total }),
         ctrl.signal,
+        accepted.upload_id,
       );
       // Aplicăm starea primită de la server (de obicei „se verifică”) până vin evenimentele următoare.
       const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
