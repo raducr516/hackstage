@@ -196,6 +196,8 @@ def test_a_redo_never_opens_on_the_strip_and_prefers_the_wide_shot():
     again = keep_out(_plan_or_unbanned(inp), inp, banned)
     assert again.cuts[0].source_id == "cam1" and again.cuts[0].angle == "wide"
     assert not again.cuts[0].widened
+    assert "cam4" not in {x.source_id for x in again.cuts}  # the rejected camera, nowhere else
+    assert "cam3" not in {x.source_id for x in again.cuts}  # nor the one who is not singing
     assert again.clip_end_t - again.clip_start_t >= 8.0
 
 

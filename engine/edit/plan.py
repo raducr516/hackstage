@@ -884,10 +884,13 @@ class Planner:
                 if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
                     v = None  # AW: the judge objected to this cut; it is not used as it was
                 t = None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen)
-                if t is not None and self.inp.forbidden and any(
-                        pts[k] < e - 0.05 and pts[k + 1] > s0 + 0.05
-                        for _sid, s0, e, *_ in self.inp.forbidden):
-                    t["redo"] = self.redo_cost(cd, v[0], pts[k], pts[k + 1])  # AJ
+                if t is not None and self.inp.forbidden:
+                    if not cd.borrowed and cd.src.id in {f[0] for f in self.inp.forbidden}:
+                        # AJ: a camera the judge objected to is not used elsewhere in the
+                        # redone clip either (its picture there is likely the same)
+                        t["redo"] = float({**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}["other"])
+                    else:  # AJ: a redone clip holds to what may replace a rejected cut
+                        t["redo"] = self.redo_cost(cd, v[0], pts[k], pts[k + 1])
                 line.append(t)
             terms.append(line)
         self.slot_ = None
@@ -937,6 +940,8 @@ class Planner:
                 if cost[i][0] < INF and row[0][0] not in ("wide", "aerial"):
                     cost[i][0] += calm["open_not_wide"]
         mins, cap = int(calm["min_slots"]), int(calm["max_slots"])
+        if self.inp.forbidden:
+            cap = max(cap, n)  # AJ: a redo may hold the wide shot of the performer over the clip
         # hands on an instrument: a good shot, a short one (at most `hands_max_slots`)
         vt = self.inp.vision
         hands = [[bool(vt is not None and cd.src.id in vt.cameras and not cd.borrowed
@@ -1034,10 +1039,13 @@ class Planner:
                 if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
                     v = None  # AW: the judge objected to this cut; it is not used as it was
                 t = None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen)
-                if t is not None and self.inp.forbidden and any(
-                        pts[k] < e - 0.05 and pts[k + 1] > s0 + 0.05
-                        for _sid, s0, e, *_ in self.inp.forbidden):
-                    t["redo"] = self.redo_cost(cd, v[0], pts[k], pts[k + 1])  # AJ
+                if t is not None and self.inp.forbidden:
+                    if not cd.borrowed and cd.src.id in {f[0] for f in self.inp.forbidden}:
+                        # AJ: a camera the judge objected to is not used elsewhere in the
+                        # redone clip either (its picture there is likely the same)
+                        t["redo"] = float({**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}["other"])
+                    else:  # AJ: a redone clip holds to what may replace a rejected cut
+                        t["redo"] = self.redo_cost(cd, v[0], pts[k], pts[k + 1])
                 line.append(t)
             terms.append(line)
         self.slot_ = None
