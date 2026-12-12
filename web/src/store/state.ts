@@ -35,16 +35,34 @@ function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
 }
 
 function mergeSignals(cur: Signals, inc: Signals): Signals {
-  // exemplu: seriile întregi; live: doar valorile noi, continuate de la t0
+  // Contract 0.5.0: fiecare serie nouă se lipește la seria cu același name și source_id,
+  // la poziția (t0 - t0_serie) / dt, păstrând istoricul și la suprapuneri sau goluri.
   const series = cur.series.slice();
   for (const s of inc.series) {
     const i = series.findIndex((x) => x.name === s.name && (x.source_id ?? null) === (s.source_id ?? null));
     if (i < 0) { series.push(s); continue; }
     const old = series[i];
-    const expected = old.t0 + old.values.length * old.dt;
-    series[i] = Math.abs(s.t0 - expected) < old.dt / 2 && s.t0 > old.t0
-      ? { ...old, values: [...old.values, ...s.values] }
-      : s;
+    if (!s.values.length) continue;
+    if (!old.values.length || old.dt <= 0 || s.dt <= 0 || Math.abs(old.dt - s.dt) > 1e-6) {
+      series[i] = s;
+      continue;
+    }
+    const dt = old.dt;
+    const offset = Math.round((s.t0 - old.t0) / dt);
+    if (offset >= 0) {
+      const len = Math.max(old.values.length, offset + s.values.length);
+      const values = new Array<number>(len).fill(Number.NaN);
+      for (let k = 0; k < old.values.length; k++) values[k] = old.values[k];
+      for (let k = 0; k < s.values.length; k++) values[offset + k] = s.values[k];
+      series[i] = { ...old, values };
+    } else {
+      const shift = -offset;
+      const len = Math.max(s.values.length, shift + old.values.length);
+      const values = new Array<number>(len).fill(Number.NaN);
+      for (let k = 0; k < old.values.length; k++) values[shift + k] = old.values[k];
+      for (let k = 0; k < s.values.length; k++) values[k] = s.values[k];
+      series[i] = { ...old, t0: s.t0, values };
+    }
   }
   return { series };
 }
@@ -105,7 +123,7 @@ export const useGrefier = create<Store>((set) => ({
   programSeek: null,
   selectClip: (id) => set((s) => {
     const clip = id ? s.state?.clips.find((c) => c.id === id) : null;
-    return { selectedClipId: id, selectedMomentId: clip?.moment_id ?? s.selectedMomentId, programSeek: null };
+    return { selectedClipId: id, selectedMomentId: clip?.moment_id ?? null, programSeek: null };
   }),
   selectMoment: (id) => set((s) => {
     if (!id) return { selectedMomentId: null };
@@ -114,10 +132,14 @@ export const useGrefier = create<Store>((set) => ({
       ? { selectedMomentId: id, selectedClipId: clip.id, programSeek: null }
       : { selectedMomentId: id };
   }),
-  seekProgram: (clipId, offsetS, cutIndex = null) => set((s) => ({
-    selectedClipId: clipId,
-    programSeek: { clipId, offsetS: Math.max(0, offsetS), cutIndex, nonce: (s.programSeek?.nonce ?? 0) + 1 },
-  })),
+  seekProgram: (clipId, offsetS, cutIndex = null) => set((s) => {
+    const clip = s.state?.clips.find((c) => c.id === clipId) ?? null;
+    return {
+      selectedClipId: clipId,
+      selectedMomentId: clip?.moment_id ?? null,
+      programSeek: { clipId, offsetS: Math.max(0, offsetS), cutIndex, nonce: (s.programSeek?.nonce ?? 0) + 1 },
+    };
+  }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
     if (ev.type === "error") {
@@ -133,6 +155,30 @@ export const useGrefier = create<Store>((set) => ({
     });
   },
 }));
+
+// poziția vie a <video> din Program (fără re-render React la fiecare cadru video)
+export interface ProgramPlayback { clipId: string | null; currentTime: number | null; playing: boolean }
+let programPlayback: ProgramPlayback = { clipId: null, currentTime: null, playing: false };
+const playbackListeners = new Set<() => void>();
+
+export function getProgramPlayback(): ProgramPlayback {
+  return programPlayback;
+}
+
+export function setProgramPlayback(clipId: string | null, currentTime: number | null, playing: boolean) {
+  if (
+    programPlayback.clipId === clipId &&
+    programPlayback.currentTime === currentTime &&
+    programPlayback.playing === playing
+  ) return;
+  programPlayback = { clipId, currentTime, playing };
+  for (const fn of playbackListeners) fn();
+}
+
+export function subscribeProgramPlayback(fn: () => void): () => void {
+  playbackListeners.add(fn);
+  return () => { playbackListeners.delete(fn); };
+}
 
 // testele e2e citesc și împing evenimente prin depozit (doar în dev)
 if (import.meta.env.DEV) (window as unknown as { __grefier: typeof useGrefier }).__grefier = useGrefier;

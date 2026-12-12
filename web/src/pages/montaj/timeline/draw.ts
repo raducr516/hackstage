@@ -1,9 +1,9 @@
 // Desenul cronologiei pe canvas. Pur față de DOM: primește contextul, scena, vederea, și
 // întoarce ce a desenat (dreptunghiurile), pentru clic, hover și teste.
 import { duration, wallClock } from "@/lib/format";
-import { momentTitle } from "@/lib/derive";
+import { barAt, momentTitle } from "@/lib/derive";
 import {
-  ANGLE_COLOR, downbeats, tickStep, xOf, type Block, type Row, type Scene, type View,
+  ANGLE_COLOR, downbeats, RULER_H, tickStep, xOf, type Block, type Row, type Scene, type View,
 } from "./model";
 
 export interface Hit {
@@ -40,11 +40,13 @@ const C = {
   soft: "#c9c7c2",
   muted: "#b0aea8",
   accent: "#f2d24b",
+  marker: "#f97316",
+  sep: "#0b0b0c",
   sound: "#8d8b86",
   outside: "rgba(11,11,12,0.62)",
 };
-const FONT = '600 13px "Archivo Variable", Arial, sans-serif';
-const FONT_BOLD = '700 13px "Archivo Variable", Arial, sans-serif';
+const FONT = '600 14px "Archivo Variable", Arial, sans-serif';
+const FONT_BOLD = '700 14px "Archivo Variable", Arial, sans-serif';
 
 /** Text tăiat cu „…” ca să încapă în `max` pixeli; gol dacă nu încape nici o literă. */
 function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
@@ -59,6 +61,7 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
 }
 
 function hatch(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string) {
+  if (w <= 0 || h <= 0) return;
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
@@ -71,6 +74,36 @@ function hatch(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   ctx.restore();
 }
 
+function rulerLabel(s: Scene, t: number, step: number): string {
+  const base = s.mode === "clip" ? duration(t - s.start) : wallClock(s.startedAt, Math.floor(t));
+  if (step >= 1) return s.mode === "clip" ? duration(t - s.start) : wallClock(s.startedAt, t);
+  const rel = s.mode === "clip" ? Math.max(0, t - s.start) : Math.max(0, t);
+  const tenths = Math.round((rel - Math.floor(rel)) * 10) % 10;
+  return `${base},${tenths}`;
+}
+
+export interface RulerBar { t: number; bar: number; label: string | null }
+
+/** Măsurile riglei în modul „clipul”, folosind exact barAt (aceeași funcție ca în „De ce așa”). */
+export function clipRulerBars(s: Scene, v: View, width: number): RulerBar[] {
+  const tempo = s.edit?.tempo_bpm ?? s.beats?.tempo_bpm;
+  if (s.mode !== "clip" || !tempo) return [];
+  const t0 = v.t0, t1 = v.t0 + width / v.pps;
+  const bars = downbeats(s.beats, t0, t1);
+  if (!bars.length) return [];
+  const barPx = (240 / tempo) * v.pps;
+  const firstBar = barAt(s.beats ?? undefined, s.start, tempo);
+  const every = Math.max(1, Math.ceil(44 / Math.max(1, barPx)));
+  const out: RulerBar[] = [];
+  for (const t of bars) {
+    const n = barAt(s.beats ?? undefined, t, tempo);
+    if (n == null) continue;
+    const show = firstBar == null ? (n - 1) % every === 0 : Math.abs(n - firstBar) % every === 0;
+    out.push({ t, bar: n, label: show ? (n === firstBar ? `măsura ${n}` : String(n)) : null });
+  }
+  return out;
+}
+
 function ruler(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
   const { view: v, width } = p;
   const t0 = v.t0, t1 = v.t0 + width / v.pps;
@@ -79,29 +112,26 @@ function ruler(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
   ctx.font = FONT;
   ctx.textBaseline = "top";
 
-  // porțiunile fără ritm, hașurate pe toată înălțimea riglei
+  // porțiunile fără ritm, hașurate doar în interiorul viewport-ului [0, width]
   for (const nr of s.beats?.no_rhythm ?? []) {
     if (nr.end_t < t0 || nr.start_t > t1) continue;
-    const a = xOf(v, nr.start_t), b = xOf(v, nr.end_t);
-    hatch(ctx, a, row.y, b - a, row.h, "rgba(176,174,168,0.22)");
+    const a = Math.max(0, xOf(v, nr.start_t));
+    const b = Math.min(width, xOf(v, nr.end_t));
+    if (b > a) hatch(ctx, a, row.y, b - a, row.h, "rgba(176,174,168,0.22)");
   }
 
-  const bars = downbeats(s.beats, t0, t1, s.mode === "clip" ? s.start : undefined);
-  const barPx = s.beats?.tempo_bpm ? (240 / s.beats.tempo_bpm) * v.pps : 0;
+  const tempo = s.edit?.tempo_bpm ?? s.beats?.tempo_bpm;
+  const bars = downbeats(s.beats, t0, t1);
+  const barPx = tempo ? (240 / tempo) * v.pps : 0;
 
-  if (s.mode === "clip" && bars.length && (s.edit?.tempo_bpm ?? s.beats?.tempo_bpm)) {
-    // măsurile clipului, numerotate de la prima bătaie tare din clip
-    const first = downbeats(s.beats, s.start - 0.05, s.end + 60, s.start)[0] ?? s.start;
-    const barLen = 240 / (s.edit?.tempo_bpm ?? s.beats!.tempo_bpm!);
-    const every = Math.max(1, Math.ceil(36 / Math.max(1, barPx)));
-    for (const t of bars) {
-      const n = Math.round((t - first) / barLen) + 1;
-      const x = xOf(v, t);
+  if (s.mode === "clip" && bars.length && tempo) {
+    for (const b of clipRulerBars(s, v, width)) {
+      const x = xOf(v, b.t);
       ctx.fillStyle = C.rule;
-      ctx.fillRect(Math.round(x), row.y + row.h - 10, 1, 10);
-      if (n >= 1 && (n - 1) % every === 0) {
-        ctx.fillStyle = t >= s.start - 0.01 && t <= s.end + 0.01 ? C.ink : C.muted;
-        ctx.fillText(n === 1 ? "măsura 1" : String(n), x + 4, row.y + 5);
+      ctx.fillRect(Math.round(x), row.y + row.h - 9, 1, 9);
+      if (b.label) {
+        ctx.fillStyle = b.t >= s.start - 0.05 && b.t <= s.end + 0.05 ? C.ink : C.muted;
+        ctx.fillText(b.label, x + 4, row.y + 4);
       }
     }
     // bătăile, mai scurte, când sunt destul de rare ca să se vadă
@@ -127,10 +157,10 @@ function ruler(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
     for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
       const x = xOf(v, t);
       ctx.fillStyle = C.rule;
-      ctx.fillRect(Math.round(x), row.y + row.h - 12, 1, 12);
+      ctx.fillRect(Math.round(x), row.y + row.h - 11, 1, 11);
       ctx.fillStyle = C.soft;
-      const label = s.mode === "clip" ? duration(t - s.start) : wallClock(s.startedAt, t);
-      if (t >= 0 && x + 60 <= width) ctx.fillText(label, x + 4, row.y + 5);
+      const label = rulerLabel(s, t, step);
+      if (t >= 0 && x + 64 <= width) ctx.fillText(label, x + 4, row.y + 4);
     }
   }
   ctx.fillStyle = C.rule;
@@ -162,7 +192,7 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     hits.push({ kind: "phase", id: m.id, t0: m.start_t, t1: m.end_t, x0: a, x1: b, y0: row.y, y1: row.y + row.h });
   }
 
-  // curba de potențial viral (0..1), peste faze
+  // curba de potențial viral (0..1), peste faze (întreruptă pe goluri NaN)
   const pot = s.potential;
   if (pot && pot.values.length) {
     const top = row.y + 4, h = row.h - 8;
@@ -170,55 +200,70 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     const i1 = Math.min(pot.values.length - 1, Math.ceil((v.t0 + width / v.pps - pot.t0) / pot.dt) + 1);
     if (i1 >= i0) {
       const step = Math.max(1, Math.floor((i1 - i0) / (width / 2)));
-      ctx.beginPath();
-      let first = true;
-      let lastX = 0;
+      let segStartX: number | null = null;
+      let segLastX = 0;
+      const flush = () => {
+        if (segStartX == null) return;
+        ctx.strokeStyle = C.accent;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+        ctx.lineTo(segLastX, row.y + row.h);
+        ctx.lineTo(segStartX, row.y + row.h);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(242,210,75,0.08)";
+        ctx.fill();
+        segStartX = null;
+      };
       for (let i = i0; i <= i1; i += step) {
+        const val = pot.values[i];
+        if (!Number.isFinite(val)) { flush(); continue; }
         const x = xOf(v, pot.t0 + i * pot.dt);
-        const y = top + h * (1 - Math.max(0, Math.min(1, pot.values[i])));
-        if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y);
-        lastX = x;
+        const y = top + h * (1 - Math.max(0, Math.min(1, val)));
+        if (segStartX == null) { ctx.beginPath(); ctx.moveTo(x, y); segStartX = x; }
+        else ctx.lineTo(x, y);
+        segLastX = x;
       }
-      ctx.strokeStyle = C.accent;
-      ctx.lineWidth = 2;
-      ctx.lineJoin = "round";
-      ctx.stroke();
-      ctx.lineTo(lastX, row.y + row.h);
-      ctx.lineTo(xOf(v, pot.t0 + i0 * pot.dt), row.y + row.h);
-      ctx.closePath();
-      ctx.fillStyle = "rgba(242,210,75,0.08)";
-      ctx.fill();
+      flush();
     }
   }
 
-  // titlurile fazelor, deasupra curbei, pe un fond ca să rămână lizibile
+  // apăsările „Asta!” de pe telefon: linie punctată coral, desenată ÎNAINTE de etichetele fazelor
   ctx.font = FONT_BOLD;
   ctx.textBaseline = "middle";
+  for (const j of s.markers) {
+    const x = xOf(v, j.t);
+    if (x < -44 || x > width + 4) continue;
+    const rx = Math.round(x) + 0.5;
+    ctx.save();
+    ctx.strokeStyle = C.marker;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(rx, row.y + 22);
+    ctx.lineTo(rx, row.y + row.h);
+    ctx.stroke();
+    ctx.restore();
+    const label = "Asta!";
+    const w = ctx.measureText(label).width + 10;
+    const bx = Math.round(x) + 3, by = row.y + row.h - 20;
+    ctx.fillStyle = C.marker;
+    ctx.fillRect(bx, by, w, 18);
+    ctx.fillStyle = "#0b0b0c";
+    ctx.fillText(label, bx + 5, by + 9.5);
+    hits.push({ kind: "marker", id: `marker-${j.seq}`, t0: j.t, t1: j.t, x0: x - 3, x1: bx + w, y0: by, y1: by + 18 });
+  }
+
+  // titlurile fazelor, deasupra curbei și a marcajelor, pe un fond ca să rămână lizibile
   for (const m of s.moments) {
     const a = Math.max(0, xOf(v, m.start_t)), b = Math.min(width, xOf(v, m.end_t));
     const text = fit(ctx, `${momentTitle(m)} · ${Math.round(m.score_total)}`, b - a - 12);
     if (!text) continue;
     const w = ctx.measureText(text).width;
-    ctx.fillStyle = "rgba(26,26,28,0.82)";
-    ctx.fillRect(a + 3, row.y + 4, w + 8, 18);
+    ctx.fillStyle = "rgba(26,26,28,0.88)";
+    ctx.fillRect(a + 3, row.y + 3, w + 8, 19);
     ctx.fillStyle = m.id === p.selectedMomentId ? C.accent : C.ink;
     ctx.fillText(text, a + 7, row.y + 13);
-  }
-
-  // apăsările „Asta!” de pe telefon
-  for (const j of s.markers) {
-    const x = xOf(v, j.t);
-    if (x < -40 || x > width + 4) continue;
-    ctx.fillStyle = C.ink;
-    ctx.fillRect(Math.round(x) - 1, row.y, 2, row.h);
-    const label = "Asta!";
-    const w = ctx.measureText(label).width + 10;
-    const bx = Math.round(x) + 2, by = row.y + row.h - 20;
-    ctx.fillStyle = C.ink;
-    ctx.fillRect(bx, by, w, 18);
-    ctx.fillStyle = "#111113";
-    ctx.fillText(label, bx + 5, by + 9);
-    hits.push({ kind: "marker", id: `marker-${j.seq}`, t0: j.t, t1: j.t, x0: x - 3, x1: bx + w, y0: by, y1: by + 18 });
   }
 }
 
@@ -246,35 +291,46 @@ function blocks(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, rows: Row[], 
       const y0 = row.y + 2, h = row.h - 4;
       const color = ANGLE_COLOR[b.angle];
       const context = s.mode === "clip" && !b.chosen;
-      const w = Math.max(1, x1 - x0 - 2); // 2 px între blocuri vecine
+      const bx = x0 + 1.5;
+      const w = Math.max(1, x1 - x0 - 3); // 3 px gol între blocuri vecine
       ctx.globalAlpha = context ? 0.28 : 1;
       ctx.fillStyle = color;
-      ctx.fillRect(x0 + 1, y0, w, h);
+      ctx.fillRect(bx, y0, w, h);
       ctx.globalAlpha = 1;
+      if (!context) {
+        // separator de 1 px pe marginea stângă, ca blocurile consecutive să se distingă clar
+        ctx.fillStyle = C.sep;
+        ctx.fillRect(Math.round(x0), y0, 1, h);
+      }
 
       // miniatura secvenței, în stânga blocului, dacă încape și s-a încărcat
       const tw = Math.round((h - 4) * 16 / 9);
-      if (!context && b.thumbnail && h >= 18 && w >= tw + 8) {
+      if (!context && b.thumbnail && h >= 16 && w >= tw + 8) {
         const img = p.thumb(b.thumbnail);
-        if (img) ctx.drawImage(img, x0 + 3, y0 + 2, tw, h - 4);
+        if (img) ctx.drawImage(img, bx + 2, y0 + 2, tw, h - 4);
       }
-      if (b.borrowed) hatch(ctx, x0 + 1, y0, w, h, "rgba(17,17,19,0.55)");
+      if (b.borrowed) {
+        const hx0 = Math.max(0, bx);
+        const hx1 = Math.min(width, bx + w);
+        if (hx1 > hx0) hatch(ctx, hx0, y0, hx1 - hx0, h, "rgba(17,17,19,0.55)");
+      }
       if (b.open) {
         // secvența curentă încă crește: margine dreaptă deschisă, punctată
         ctx.setLineDash([2, 3]);
         ctx.strokeStyle = C.ink;
-        ctx.beginPath(); ctx.moveTo(x0 + w + 0.5, y0); ctx.lineTo(x0 + w + 0.5, y0 + h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(bx + w + 0.5, y0); ctx.lineTo(bx + w + 0.5, y0 + h); ctx.stroke();
         ctx.setLineDash([]);
       }
       if (p.hoverId === b.id || p.selectedCutId === b.id) {
         ctx.strokeStyle = p.selectedCutId === b.id ? C.accent : C.ink;
         ctx.lineWidth = 2;
-        ctx.strokeRect(x0 + 2, y0 + 1, w - 2, h - 2);
+        ctx.strokeRect(bx + 0.5, y0 + 1, Math.max(1, w - 1), h - 2);
       }
       if (b.kind === "cut" && h >= 16) {
+        ctx.font = FONT_BOLD;
         const label = b.beats ? `${b.beats} b` : "";
         const text = label ? fit(ctx, label, w - 10) : "";
-        if (text) { ctx.fillStyle = "#0b0b0c"; ctx.fillText(text, x0 + 6, y0 + h / 2 + 0.5); }
+        if (text) { ctx.fillStyle = "#0b0b0c"; ctx.fillText(text, bx + 5, y0 + h / 2 + 0.5); }
       }
       hits.push({ kind: b.kind, id: b.id, t0: b.t0, t1: b.t1, x0, x1, y0, y1: y0 + h, block: b });
     }
@@ -291,7 +347,7 @@ function sound(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
   ctx.fillRect(0, Math.round(mid), width, 1);
   if (!lo || !lo.values.length) return;
   // anvelopa tăriei (LUFS → 0..1, de la −40 la −5), oglindită în jurul mijlocului
-  const amp = (x: number) => Math.max(0, Math.min(1, (x + 40) / 35));
+  const amp = (x: number) => (Number.isFinite(x) ? Math.max(0, Math.min(1, (x + 40) / 35)) : 0);
   const half = row.h / 2 - 3;
   const i0 = Math.max(0, Math.floor((v.t0 - lo.t0) / lo.dt) - 1);
   const i1 = Math.min(lo.values.length - 1, Math.ceil((v.t0 + width / v.pps - lo.t0) / lo.dt) + 1);
@@ -319,15 +375,17 @@ export function paint(ctx: CanvasRenderingContext2D, s: Scene, p: Paint): Hit[] 
   }
   blocks(ctx, s, p, p.rows, hits);
 
-  // în „clipul”, ce e în afara clipului se întunecă
+  // în „clipul”, ce e în afara clipului se întunecă sub riglă, ca cifrele măsurilor să rămână lizibile
   if (s.mode === "clip" && s.end > s.start) {
+    const rulerRow = p.rows.find((r) => r.kind === "ruler");
+    const maskTop = rulerRow ? rulerRow.y + rulerRow.h : RULER_H;
     const a = xOf(v, s.start), b = xOf(v, s.end);
     ctx.fillStyle = C.outside;
-    if (a > 0) ctx.fillRect(0, RULER_TOP, a, height - RULER_TOP);
-    if (b < width) ctx.fillRect(b, RULER_TOP, width - b, height - RULER_TOP);
+    if (a > 0) ctx.fillRect(0, maskTop, a, height - maskTop);
+    if (b < width) ctx.fillRect(b, maskTop, width - b, height - maskTop);
   }
 
-  // capul de redare
+  // capul de redare (albul solid rămâne exclusiv pentru capul de redare)
   if (p.playhead != null) {
     const x = Math.round(xOf(v, p.playhead));
     if (x >= -2 && x <= width + 2) {
@@ -340,5 +398,3 @@ export function paint(ctx: CanvasRenderingContext2D, s: Scene, p: Paint): Hit[] 
   }
   return hits;
 }
-
-const RULER_TOP = 0;

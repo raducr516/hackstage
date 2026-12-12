@@ -1,4 +1,4 @@
-// Tipurile din CONTRACT.md, versiunea 0.3.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.5.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
 export const CONTRACT_VERSION = "0.5.0";

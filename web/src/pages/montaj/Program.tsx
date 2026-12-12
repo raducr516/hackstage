@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Film, Smartphone, X } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { setProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -42,13 +42,81 @@ function ClipMonitor({ clip, title, guides, seek, cutLabel }: {
   const preview = clip?.rights === "organizer_preview";
   useEffect(() => setBroken(false), [src]);
   useEffect(() => {
+    const clipId = clip?.id ?? null;
+    if (!src || broken) {
+      setProgramPlayback(clipId, null, false);
+      return;
+    }
+    const v = videoRef.current;
+    if (!v) return;
+
+    type VideoWithVfc = HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+      cancelVideoFrameCallback?: (handle: number) => void;
+    };
+    const vv = v as VideoWithVfc;
+    let vfcHandle: number | null = null;
+
+    const report = () => {
+      const t = v.readyState >= 1 && Number.isFinite(v.currentTime) ? v.currentTime : null;
+      setProgramPlayback(clipId, t, !v.paused && !v.ended);
+    };
+    const stopVfc = () => {
+      if (vfcHandle != null && vv.cancelVideoFrameCallback) {
+        vv.cancelVideoFrameCallback(vfcHandle);
+        vfcHandle = null;
+      }
+    };
+    const pumpVfc = () => {
+      vfcHandle = null;
+      report();
+      if (!v.paused && !v.ended && vv.requestVideoFrameCallback) {
+        vfcHandle = vv.requestVideoFrameCallback(pumpVfc);
+      }
+    };
+    const onPlay = () => {
+      report();
+      if (vv.requestVideoFrameCallback && vfcHandle == null) {
+        vfcHandle = vv.requestVideoFrameCallback(pumpVfc);
+      }
+    };
+    const onPauseOrEnd = () => {
+      stopVfc();
+      report();
+    };
+
+    v.addEventListener("loadedmetadata", report);
+    v.addEventListener("timeupdate", report);
+    v.addEventListener("seeked", report);
+    v.addEventListener("play", onPlay);
+    v.addEventListener("pause", onPauseOrEnd);
+    v.addEventListener("ended", onPauseOrEnd);
+    report();
+    if (!v.paused && !v.ended) onPlay();
+
+    return () => {
+      stopVfc();
+      v.removeEventListener("loadedmetadata", report);
+      v.removeEventListener("timeupdate", report);
+      v.removeEventListener("seeked", report);
+      v.removeEventListener("play", onPlay);
+      v.removeEventListener("pause", onPauseOrEnd);
+      v.removeEventListener("ended", onPauseOrEnd);
+      setProgramPlayback(null, null, false);
+    };
+  }, [clip?.id, src, broken]);
+
+  useEffect(() => {
     if (!seek) return;
     const v = videoRef.current;
     if (!v) return;
-    const jump = () => { v.currentTime = seek.offsetS; };
+    const jump = () => {
+      v.currentTime = seek.offsetS;
+      if (clip?.id) setProgramPlayback(clip.id, seek.offsetS, !v.paused && !v.ended);
+    };
     if (v.readyState >= 1) jump();
     else { v.addEventListener("loadedmetadata", jump, { once: true }); return () => v.removeEventListener("loadedmetadata", jump); }
-  }, [seek]);
+  }, [seek, clip?.id]);
 
   return (
     <div data-testid="program-monitor" data-seek-s={seek ? seek.offsetS.toFixed(2) : undefined} className="relative aspect-[9/16] h-[min(calc(100cqh-24px),calc((100cqw-340px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)]">

@@ -1,39 +1,68 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { mediaUrl } from "@/lib/api";
-import { ANGLE_LABEL, clipEdit, momentTitle, programClip } from "@/lib/derive";
+import { ANGLE_LABEL, momentTitle } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
-  ANGLE_COLOR, buildScene, fitView, layoutRows, tOf, zoomAt,
+  ANGLE_COLOR, buildScene, fitView, layoutRows, tOf, totalRowsHeight, zoomAt,
   type Mode, type Row, type Scene, type View,
 } from "./model";
-import { paint, type Hit } from "./draw";
+import { clipRulerBars, paint, type Hit } from "./draw";
+
+const THUMB_CACHE_LIMIT = 180;
 
 /** Cronologia pe canvas (B4): modurile „seara” și „clipul”, zoom/derulare, clic pe fază și pe cadru. */
 export function TimelinePanel() {
-  const state = useGrefier((s) => s.state);
+  // selectăm doar câmpurile necesare cronologiei, fără `clock.now_t`, `cost`, `processes`, `figures`,
+  // ca evenimentele fără relevanță vizuală să nu reconstruiască scena sincron
+  const hasState = useGrefier((s) => s.state != null);
+  const shots = useGrefier((s) => s.state?.shots);
+  const moments = useGrefier((s) => s.state?.moments);
+  const journal = useGrefier((s) => s.state?.journal);
+  const signals = useGrefier((s) => s.state?.signals);
+  const beats = useGrefier((s) => s.state?.beats);
+  const sources = useGrefier((s) => s.state?.sources);
+  const clips = useGrefier((s) => s.state?.clips);
+  const edits = useGrefier((s) => s.state?.edits);
+  const startedAt = useGrefier((s) => s.state?.clock.started_at ?? "");
+  const clockMode = useGrefier((s) => s.state?.clock.mode ?? "example");
+
   const selectedClipId = useGrefier((s) => s.selectedClipId);
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
   const programSeek = useGrefier((s) => s.programSeek);
   const selectMoment = useGrefier((s) => s.selectMoment);
   const seekProgram = useGrefier((s) => s.seekProgram);
 
-  const clip = programClip(state, selectedClipId);
-  const edit = clipEdit(state, clip);
+  const clip = useMemo(() => {
+    if (!clips) return null;
+    if (selectedClipId) {
+      const c = clips.find((x) => x.id === selectedClipId);
+      if (c) return c;
+    }
+    const viewable = clips.filter((c) => c.status !== "rendering" && c.status !== "rejected");
+    return viewable[viewable.length - 1] ?? clips[clips.length - 1] ?? null;
+  }, [clips, selectedClipId]);
+
+  const edit = useMemo(
+    () => (edits && clip?.edit_id ? edits.find((e) => e.id === clip.edit_id) ?? null : null),
+    [edits, clip],
+  );
+
   const [mode, setMode] = useState<Mode>("evening");
   const effectiveMode: Mode = mode === "clip" && !clip ? "evening" : mode;
   const activeMomentId = selectedMomentId ?? clip?.moment_id ?? null;
   const selectedCutId = clip && edit && programSeek?.clipId === clip.id && programSeek.cutIndex != null
     ? `${edit.id}#${programSeek.cutIndex}` : null;
 
-  const scene = useMemo<Scene | null>(
-    () => (state ? buildScene(state, effectiveMode, clip, edit) : null),
-    [state, effectiveMode, clip, edit],
-  );
+  const scene = useMemo<Scene | null>(() => {
+    if (!hasState || !shots || !moments || !journal || !signals || !beats || !sources) return null;
+    return buildScene({ shots, moments, journal, signals, beats, sources, startedAt }, effectiveMode, clip, edit);
+  }, [hasState, shots, moments, journal, signals, beats, sources, startedAt, effectiveMode, clip, edit]);
 
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -46,48 +75,62 @@ export function TimelinePanel() {
   const rafRef = useRef<number>(0);
   const dragRef = useRef<{ x: number; t0: number; moved: boolean } | null>(null);
   const thumbsRef = useRef<Map<string, HTMLImageElement | "loading" | "error">>(new Map());
+  const sessionRef = useRef<string>(startedAt);
+  const drawNowRef = useRef<() => void>(() => {});
 
   const rows = useMemo<Row[]>(
     () => (scene && size.h > 0 ? layoutRows(size.h, scene.angles) : []),
     [scene, size.h],
   );
+  const canvasH = useMemo(
+    () => Math.max(size.h, totalRowsHeight(rows)),
+    [size.h, rows],
+  );
 
   // resetăm auto-fit când schimbăm modul, clipul în modul „clipul” sau seara
   const clipKey = effectiveMode === "clip" ? clip?.id ?? "" : "";
-  const startedAt = state?.clock.started_at ?? "";
   useEffect(() => { autoFitRef.current = true; }, [effectiveMode, clipKey, startedAt]);
+
+  // invalidăm cache-ul miniaturilor la schimbarea serii (started_at)
+  useEffect(() => {
+    sessionRef.current = startedAt;
+    thumbsRef.current.clear();
+  }, [startedAt]);
 
   const bpm = effectiveMode === "clip" ? (edit?.tempo_bpm ?? scene?.beats?.tempo_bpm) : scene?.beats?.tempo_bpm;
   const empty = !scene || (scene.blocks.length === 0 && scene.moments.length === 0 && !scene.potential);
 
-  // observăm dimensiunea zonei de canvas (reatașăm când `empty` trece în false)
+  // observăm dimensiunea zonei vizibile (lățimea viewport-ului canvas și înălțimea containerului de scroll)
   useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
+    const vp = viewportRef.current;
+    const sc = scrollRef.current;
+    if (!vp || !sc) return;
     const update = () => {
-      const r = el.getBoundingClientRect();
-      const w = Math.max(0, Math.floor(r.width));
-      const h = Math.max(0, Math.floor(r.height));
+      const w = Math.max(0, Math.floor(vp.getBoundingClientRect().width));
+      const h = Math.max(0, Math.floor(sc.getBoundingClientRect().height));
       setSize((cur) => (cur.w === w && cur.h === h ? cur : { w, h }));
     };
     update();
     const ro = new ResizeObserver(update);
-    ro.observe(el);
+    ro.observe(vp);
+    ro.observe(sc);
     return () => ro.disconnect();
   }, [empty]);
 
   const drawNow = useCallback(() => {
     rafRef.current = 0;
     const canvas = canvasRef.current;
-    if (!canvas || !scene || !state || size.w <= 0 || size.h <= 0) return;
+    if (!canvas || !scene || !hasState || size.w <= 0 || canvasH <= 0) return;
 
+    const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
+    const effectiveEnd = effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end;
     if (autoFitRef.current) {
-      viewRef.current = fitView(scene.start, scene.end, size.w, effectiveMode === "clip" ? 0.08 : 0.02);
+      viewRef.current = fitView(scene.start, effectiveEnd, size.w, effectiveMode === "clip" ? 0.08 : 0.02);
     }
 
     const dpr = window.devicePixelRatio || 1;
     const pw = Math.round(size.w * dpr);
-    const ph = Math.round(size.h * dpr);
+    const ph = Math.round(canvasH * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
       canvas.width = pw;
       canvas.height = ph;
@@ -95,32 +138,56 @@ export function TimelinePanel() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const example = state.clock.mode === "example";
+    const example = clockMode === "example";
+    const session = sessionRef.current;
     const thumb = (url: string): CanvasImageSource | null => {
       if (example) return null;
       const full = mediaUrl(url);
       if (!full) return null;
-      const cached = thumbsRef.current.get(full);
+      const cache = thumbsRef.current;
+      const cached = cache.get(full);
       if (cached === "loading" || cached === "error") return null;
-      if (cached) return cached;
-      thumbsRef.current.set(full, "loading");
+      if (cached) {
+        // LRU: mutăm intrarea accesată la coadă
+        cache.delete(full);
+        cache.set(full, cached);
+        return cached;
+      }
+      if (cache.size >= THUMB_CACHE_LIMIT) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(full, "loading");
       const img = new Image();
       img.onload = () => {
-        thumbsRef.current.set(full, img);
-        if (!rafRef.current) rafRef.current = requestAnimationFrame(drawNow);
+        if (sessionRef.current !== session) return;
+        const c = thumbsRef.current;
+        if (c.size >= THUMB_CACHE_LIMIT && !c.has(full)) {
+          const oldest = c.keys().next().value;
+          if (oldest !== undefined) c.delete(oldest);
+        }
+        c.delete(full);
+        c.set(full, img);
+        if (!rafRef.current) rafRef.current = requestAnimationFrame(() => drawNowRef.current());
       };
-      img.onerror = () => { thumbsRef.current.set(full, "error"); };
+      img.onerror = () => {
+        if (sessionRef.current !== session) return;
+        thumbsRef.current.set(full, "error");
+      };
       img.src = full;
       return null;
     };
 
+    const pb = getProgramPlayback();
     const playhead = effectiveMode === "clip"
-      ? (clip && programSeek?.clipId === clip.id
-        ? scene.start + programSeek.offsetS
-        : state.clock.now_t >= scene.start && state.clock.now_t <= scene.end
-          ? state.clock.now_t
-          : scene.start)
-      : state.clock.now_t;
+      ? (clip && pb.clipId === clip.id && pb.currentTime != null
+        ? scene.start + pb.currentTime
+        : clip && programSeek?.clipId === clip.id
+          ? scene.start + programSeek.offsetS
+          : nowT >= scene.start && nowT <= scene.end
+            ? nowT
+            : scene.start)
+      : nowT;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -128,7 +195,7 @@ export function TimelinePanel() {
       view: viewRef.current,
       rows,
       width: size.w,
-      height: size.h,
+      height: canvasH,
       playhead,
       hoverId: hoverIdRef.current,
       selectedMomentId: activeMomentId,
@@ -136,16 +203,51 @@ export function TimelinePanel() {
       thumb,
     });
     ctx.restore();
-  }, [scene, state, size.w, size.h, rows, effectiveMode, clip, programSeek, activeMomentId, selectedCutId]);
-
-  const scheduleDraw = useCallback(() => {
-    if (!rafRef.current) rafRef.current = requestAnimationFrame(drawNow);
-  }, [drawNow]);
+  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, programSeek, activeMomentId, selectedCutId]);
 
   useEffect(() => {
-    drawNow();
-    return () => { if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; } };
+    drawNowRef.current = drawNow;
   }, [drawNow]);
+
+  const scheduleDraw = useCallback(() => {
+    if (!rafRef.current) rafRef.current = requestAnimationFrame(() => drawNowRef.current());
+  }, []);
+
+  useEffect(() => {
+    scheduleDraw();
+    return () => { if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; } };
+  }, [drawNow, scheduleDraw]);
+
+  // redesenăm în rAF când avansează ceasul serii (`clock.now_t`), fără să reconstruim scena
+  useEffect(() => {
+    let lastNow = useGrefier.getState().state?.clock.now_t;
+    return useGrefier.subscribe((s) => {
+      const nextNow = s.state?.clock.now_t;
+      if (nextNow !== lastNow) {
+        lastNow = nextNow;
+        scheduleDraw();
+      }
+    });
+  }, [scheduleDraw]);
+
+  // redesenăm în rAF când avansează redarea reală a <video> din Program
+  useEffect(() => subscribeProgramPlayback(scheduleDraw), [scheduleDraw]);
+
+  // ascultăm schimbarea DPR (ex. mutare fereastră pe alt monitor / zoom browser)
+  useEffect(() => {
+    let mq: MediaQueryList | null = null;
+    const listen = () => {
+      if (mq) mq.removeEventListener("change", onChange);
+      mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      mq.addEventListener("change", onChange);
+    };
+    const onChange = () => {
+      scheduleDraw();
+      listen();
+    };
+    listen();
+    return () => { if (mq) mq.removeEventListener("change", onChange); };
+  }, [scheduleDraw]);
 
   // wheel: zoom în jurul cursorului (rotiță verticală sau pinch) și derulare orizontală (deltaX / Shift+rotiță)
   useEffect(() => {
@@ -180,7 +282,7 @@ export function TimelinePanel() {
   };
 
   const describeHit = (h: Hit | null): string | null => {
-    if (!h || !scene || !state) return null;
+    if (!h || !scene) return null;
     if (h.kind === "phase") {
       const m = scene.moments.find((x) => x.id === h.id);
       return m ? `${momentTitle(m)} · scor ${Math.round(m.score_total)}` : null;
@@ -190,8 +292,8 @@ export function TimelinePanel() {
       const angle = ANGLE_LABEL[h.block.angle] ?? h.block.angle;
       const len = num(h.t1 - h.t0, 1);
       if (h.kind === "cut") {
-        const beats = h.block.beats ? ` · ${num(h.block.beats, h.block.beats % 1 ? 1 : 0)} bătăi` : "";
-        return `Cadru ${duration(h.t0 - scene.start)} · ${angle}${beats} (${len} s)`;
+        const beatsTxt = h.block.beats ? ` · ${num(h.block.beats, h.block.beats % 1 ? 1 : 0)} bătăi` : "";
+        return `Cadru ${duration(h.t0 - scene.start)} · ${angle}${beatsTxt} (${len} s)`;
       }
       return `${wallClock(scene.startedAt, h.t0)} · ${angle} (${len} s)`;
     }
@@ -199,7 +301,7 @@ export function TimelinePanel() {
   };
 
   const handleClick = (x: number, y: number) => {
-    if (!scene || !state) return;
+    if (!scene || !edits || !clips || !moments) return;
     const hit = hitAt(x, y);
     if (!hit) return;
     if (hit.kind === "phase") {
@@ -207,7 +309,7 @@ export function TimelinePanel() {
       return;
     }
     if (hit.kind === "marker") {
-      const m = state.moments.find((x) => hit.t0 >= x.start_t && hit.t0 <= x.end_t);
+      const m = moments.find((mx) => hit.t0 >= mx.start_t && hit.t0 <= mx.end_t);
       if (m) selectMoment(m.id);
       return;
     }
@@ -215,27 +317,29 @@ export function TimelinePanel() {
       seekProgram(scene.clip.id, Math.max(0, hit.t0 - scene.start), hit.block?.cutIndex ?? null);
       return;
     }
-    if (hit.kind === "shot") {
+    if (hit.kind === "shot" && hit.block) {
       const t = tOf(viewRef.current, x);
-      // dacă secvența atinge un montaj existent, sărim direct în Program la acel cadru
-      const matchEdit = state.edits.find((e) => t >= e.clip_start_t && t <= e.clip_end_t)
-        ?? state.edits.find((e) => hit.t1 > e.clip_start_t && hit.t0 < e.clip_end_t);
-      if (matchEdit) {
-        const matchClip = state.clips.find((c) => c.edit_id === matchEdit.id);
+      const sourceId = hit.block.source_id;
+      // verificăm sursa și intervalul [start_t, end_t] al cadrului din montaj,
+      // ca un clic pe o cameră să nu sară la un cadru al altei camere
+      for (const e of edits) {
+        const cutIdx = e.cuts.findIndex(
+          (c) => c.source_id === sourceId && t >= c.start_t - 1e-3 && t <= c.end_t + 1e-3,
+        );
+        if (cutIdx < 0) continue;
+        const matchClip = clips.find((c) => c.edit_id === e.id);
         if (matchClip) {
-          const clamped = Math.max(matchEdit.clip_start_t, Math.min(matchEdit.clip_end_t, t));
-          const cutIdx = matchEdit.cuts.findIndex((c) => clamped >= c.start_t - 1e-3 && clamped <= c.end_t + 1e-3);
-          seekProgram(matchClip.id, clamped - matchEdit.clip_start_t, cutIdx >= 0 ? cutIdx : null);
+          const clamped = Math.max(e.clip_start_t, Math.min(e.clip_end_t, t));
+          seekProgram(matchClip.id, clamped - e.clip_start_t, cutIdx);
           return;
         }
       }
-      const matchClip = state.clips.find((c) => c.start_t != null && c.end_t != null && t >= c.start_t && t <= c.end_t);
-      if (matchClip && matchClip.start_t != null) {
-        seekProgram(matchClip.id, t - matchClip.start_t, null);
-        return;
+      const matchSingle = clips.find(
+        (c) => !c.edit_id && c.source_id === sourceId && c.start_t != null && c.end_t != null && t >= c.start_t && t <= c.end_t,
+      );
+      if (matchSingle && matchSingle.start_t != null) {
+        seekProgram(matchSingle.id, t - matchSingle.start_t, null);
       }
-      const matchMoment = state.moments.find((m) => t >= m.start_t && t <= m.end_t);
-      if (matchMoment) selectMoment(matchMoment.id);
     }
   };
 
@@ -279,6 +383,15 @@ export function TimelinePanel() {
     }
   };
 
+  const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    dragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+
+  const onLostPointerCapture = () => {
+    dragRef.current = null;
+  };
+
   const onPointerLeave = () => {
     if (hoverIdRef.current) {
       hoverIdRef.current = null;
@@ -295,8 +408,10 @@ export function TimelinePanel() {
 
   const fitAll = () => {
     if (!scene || size.w <= 0) return;
+    const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
+    const effectiveEnd = effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end;
     autoFitRef.current = true;
-    viewRef.current = fitView(scene.start, scene.end, size.w, effectiveMode === "clip" ? 0.08 : 0.02);
+    viewRef.current = fitView(scene.start, effectiveEnd, size.w, effectiveMode === "clip" ? 0.08 : 0.02);
     scheduleDraw();
   };
 
@@ -304,20 +419,38 @@ export function TimelinePanel() {
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     (window as unknown as { __timeline?: unknown }).__timeline = {
-      getState: () => ({
-        mode: effectiveMode,
-        view: { ...viewRef.current },
-        width: size.w,
-        height: size.h,
-        rows,
-        hits: hitsRef.current,
-        scene,
-      }),
+      getState: () => {
+        const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
+        const pb = getProgramPlayback();
+        const playhead = scene
+          ? (effectiveMode === "clip"
+            ? (clip && pb.clipId === clip.id && pb.currentTime != null
+              ? scene.start + pb.currentTime
+              : clip && programSeek?.clipId === clip.id
+                ? scene.start + programSeek.offsetS
+                : nowT >= scene.start && nowT <= scene.end
+                  ? nowT
+                  : scene.start)
+            : nowT)
+          : null;
+        return {
+          mode: effectiveMode,
+          view: { ...viewRef.current },
+          width: size.w,
+          height: canvasH,
+          viewportHeight: size.h,
+          rows,
+          hits: hitsRef.current,
+          rulerBars: scene ? clipRulerBars(scene, viewRef.current, size.w) : [],
+          scene: scene ? { ...scene, end: effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end } : null,
+          playhead,
+        };
+      },
       setView: (v: View) => { autoFitRef.current = false; viewRef.current = v; drawNow(); },
       setMode: (m: Mode) => setMode(m),
       paintNow: () => drawNow(),
     };
-  }, [effectiveMode, size.w, size.h, rows, scene, drawNow]);
+  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, programSeek, drawNow]);
 
   return (
     <PanelFrame testId="panel-timeline"
@@ -337,14 +470,18 @@ export function TimelinePanel() {
           <div role="tablist" aria-label="Mod cronologie" className="flex overflow-hidden rounded bg-bg ring-1 ring-rule">
             <button type="button" role="tab" aria-selected={effectiveMode === "evening"} data-testid="timeline-mode-evening"
               onClick={() => setMode("evening")}
-              className={cn("px-2.5 py-0.5 text-[13px] font-bold transition-colors",
-                effectiveMode === "evening" ? "bg-accent/15 text-accent" : "text-ink-soft hover:text-ink")}>
+              className={cn("px-3 py-1 text-sm font-semibold transition-colors",
+                effectiveMode === "evening"
+                  ? "bg-accent/20 text-accent ring-1 ring-inset ring-accent/60"
+                  : "text-ink-soft hover:text-ink")}>
               Seara
             </button>
             <button type="button" role="tab" aria-selected={effectiveMode === "clip"} data-testid="timeline-mode-clip"
               disabled={!clip} onClick={() => setMode("clip")}
-              className={cn("border-l border-rule px-2.5 py-0.5 text-[13px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                effectiveMode === "clip" ? "bg-accent/15 text-accent" : "text-ink-soft hover:text-ink")}>
+              className={cn("border-l border-rule px-3 py-1 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                effectiveMode === "clip"
+                  ? "bg-accent/20 text-accent ring-1 ring-inset ring-accent/60"
+                  : "text-ink-soft hover:text-ink")}>
               Clipul
             </button>
           </div>
@@ -354,7 +491,7 @@ export function TimelinePanel() {
               <ZoomOut className="size-3.5" />
             </button>
             <button type="button" data-testid="timeline-fit" onClick={fitAll} title="Încadrează tot"
-              className="border-x border-rule px-2 py-0.5 text-[13px] font-semibold text-ink-soft hover:bg-[#34343a] hover:text-ink">
+              className="border-x border-rule px-2 py-1 text-sm font-semibold text-ink-soft hover:bg-[#34343a] hover:text-ink">
               <span className="inline-flex items-center gap-1"><Maximize2 className="size-3" /> Tot</span>
             </button>
             <button type="button" data-testid="timeline-zoom-in" onClick={() => zoomCenter(1.4)} title="Apropie"
@@ -367,29 +504,33 @@ export function TimelinePanel() {
       {empty ? (
         <div className="flex h-full items-center justify-center text-ink-muted">Nimic în cronologie încă.</div>
       ) : (
-        <div className="flex h-full min-h-0 overflow-hidden select-none">
-          <div data-testid="timeline-tracks" className="w-28 shrink-0 overflow-hidden border-r border-rule bg-panel">
-            {rows.map((r) => (
-              <div key={r.key} style={{ height: r.h }}
-                className="flex items-center gap-1.5 border-b border-rule/60 px-2.5 text-[13px] font-semibold">
-                {r.kind === "ruler" && (
-                  <span className="tabular truncate text-ink-muted">{bpm ? `${num(bpm, 0)} BPM` : "Timp"}</span>
-                )}
-                {r.kind === "phases" && <span className="truncate text-ink-muted">Potențial</span>}
-                {r.kind === "track" && r.angle && (
-                  <>
-                    <span className="size-2.5 shrink-0 rounded-xs" style={{ background: ANGLE_COLOR[r.angle] }} />
-                    <span className="truncate text-ink-soft">{ANGLE_LABEL[r.angle] ?? r.angle}</span>
-                  </>
-                )}
-                {r.kind === "sound" && <span className="truncate text-ink-muted">Sunet</span>}
-              </div>
-            ))}
-          </div>
-          <div ref={viewportRef} className="relative min-w-0 flex-1 overflow-hidden">
-            <canvas ref={canvasRef} data-testid="timeline-canvas"
-              onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerLeave={onPointerLeave}
-              className="block size-full cursor-grab active:cursor-grabbing" />
+        <div ref={scrollRef} data-testid="timeline-scroll" className="h-full min-h-0 overflow-x-hidden overflow-y-auto select-none">
+          <div className="flex min-h-full items-stretch" style={{ minHeight: canvasH || undefined }}>
+            <div data-testid="timeline-tracks" className="w-32 shrink-0 border-r border-rule bg-panel">
+              {rows.map((r) => (
+                <div key={r.key} style={{ height: r.h }}
+                  className="flex items-center gap-2 border-b border-rule/60 px-2.5 text-[14px] font-semibold">
+                  {r.kind === "ruler" && (
+                    <span className="tabular truncate text-ink-soft">{bpm ? `${num(bpm, 0)} BPM` : "Timp"}</span>
+                  )}
+                  {r.kind === "phases" && <span className="truncate text-ink-soft">Potențial</span>}
+                  {r.kind === "track" && r.angle && (
+                    <>
+                      <span className="size-2.5 shrink-0 rounded-xs" style={{ background: ANGLE_COLOR[r.angle] }} />
+                      <span className="truncate text-ink">{ANGLE_LABEL[r.angle] ?? r.angle}</span>
+                    </>
+                  )}
+                  {r.kind === "sound" && <span className="truncate text-ink-soft">Sunet</span>}
+                </div>
+              ))}
+            </div>
+            <div ref={viewportRef} className="relative min-w-0 flex-1 overflow-hidden">
+              <canvas ref={canvasRef} data-testid="timeline-canvas"
+                style={{ width: size.w || "100%", height: canvasH || "100%" }}
+                onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+                onPointerCancel={onPointerCancel} onLostPointerCapture={onLostPointerCapture} onPointerLeave={onPointerLeave}
+                className="block cursor-grab active:cursor-grabbing" />
+            </div>
           </div>
         </div>
       )}

@@ -18,7 +18,7 @@ export function Montaj() {
   return (
     <main data-testid="space-Montaj" className="min-h-0 flex-1">
       <Group orientation="vertical" id="montaj-v" className="h-full">
-        <Panel id="top" defaultSize="74%" minSize="40%">
+        <Panel id="top" defaultSize="72%" minSize="40%">
           <Group orientation="horizontal" id="montaj-h" className="h-full">
             <Panel id="sources" defaultSize="23%" minSize={280}><SourcesPanel /></Panel>
             <Handle dir="x" />
@@ -34,7 +34,7 @@ export function Montaj() {
           </Group>
         </Panel>
         <Handle dir="y" />
-        <Panel id="timeline" defaultSize="26%" minSize={180}>
+        <Panel id="timeline" defaultSize="28%" minSize={180}>
           <TimelinePanel />
         </Panel>
       </Group>

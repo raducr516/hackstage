@@ -49,17 +49,20 @@ export function clipEdit(state: State | null, clip: Clip | null): Edit | null {
   return state.edits.find((e) => e.id === clip.edit_id) ?? null;
 }
 
+/** Toleranță de aliniere la măsuri (50 ms — acoperă rotunjirea la cadru 25/30 fps). */
+export const BAR_TOLERANCE_S = 0.05;
+
 /** Măsura (de la 1) în care cade timpul t, după primele bătăi tari; null fără ritm. */
 export function barAt(beats: Beats | undefined, t: number, tempo?: number | null): number | null {
   if (beats && beats.downbeats.length > 0) {
     let n = 0;
-    for (const d of beats.downbeats) { if (d <= t + 1e-3) n++; else break; }
+    for (const d of beats.downbeats) { if (d <= t + BAR_TOLERANCE_S) n++; else break; }
     return Math.max(1, n);
   }
   const bpm = tempo ?? beats?.tempo_bpm;
   if (!bpm) return null;
   const origin = beats?.window.start_t ?? 0;
-  return Math.floor((t - origin) / (4 * 60 / bpm)) + 1;
+  return Math.max(1, Math.floor((t - origin + BAR_TOLERANCE_S) / (4 * 60 / bpm)) + 1);
 }
 
 /** Titlul unei faze: textul de sus, altfel felul ei. */
