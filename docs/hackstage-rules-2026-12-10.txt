@@ -1,0 +1,300 @@
+Regulament oficial · HACKSTAGE
+HACKSTAGE · Regulament oficialhackstage.ai
+Regulament oficial HACKSTAGE 2026
+Autentificat de notar public Duminică Aniela, Societatea Profesională Notarială Popa Mariana Tamara și Asociații, București, prin Încheierea de autentificare nr. 2301 din 3 decembrie 2026. Modificat prin Actul adițional nr. 1, publicat pe hackstage.ai.
+Art. 1. Organizatorul
+1.1. Hackathonul HACKSTAGE (denumit în continuare „Evenimentul”) este organizat de SELLY MEDIA NETWORK S.R.L., societate legal înființată și funcționând potrivit legilor din România, cu sediul social în Calea București nr. 96, bl. U9, sc. 1, ap. 26, Craiova, județul Dolj, înregistrată la Registrul Comerțului sub nr. J2021000142163, CIF RO41143547, reprezentată legal prin dl. Șerban Laurențiu-Octavian, în calitate de Administrator, (denumită în continuare „Organizatorul”). Scopul principal al Evenimentului este recrutarea de talente, conform Art. 1.9.
+1.2. Evenimentul se desfășoară cu sprijinul partenerilor menționați pe hackstage.ai. Partenerii nu au calitatea de organizator, dacă Regulamentul nu prevede altfel. Organizatorul este singurul responsabil pentru acordarea premiilor prevăzute la Art. 7.
+1.3. Prezentul regulament („Regulamentul”) este obligatoriu pentru toți participanții. Prin înscriere, fiecare participant confirmă că a citit și acceptă Regulamentul.
+1.4. Regulamentul este disponibil gratuit oricărui solicitant pe hackstage.ai, precum și la cerere, prin email la adresa de la Art. 1.5, pe toată durata Evenimentului și cel puțin 12 luni după încheierea acestuia, pe toată Perioada de opțiune de la Art. 8.4.
+1.5. Contact: hello@hackstage.ai.
+1.6. Evenimentul este un concurs bazat exclusiv pe competențele participanților și pe evaluarea proiectelor de către juriu, fără intervenția hazardului. Evenimentul nu constituie loterie publicitară în sensul art. 41 din Ordonanța Guvernului nr. 99/2000 privind comercializarea produselor și serviciilor de piață, republicată, și nici joc de noroc, în sensul Ordonanței de urgență a Guvernului nr. 77/2009 privind organizarea și exploatarea jocurilor de noroc, cu modificările și completările ulterioare, iar participarea nu este condiționată de achiziționarea vreunui produs sau serviciu și nu presupune nicio taxă.
+1.7. Regulamentul este întocmit cu respectarea legislației române și europene în vigoare, în special a Codului civil (inclusiv dispozițiile privind promisiunea publică de recompensă), a Legii nr. 227/2015 privind Codul fiscal, a Legii nr. 8/1996 privind dreptul de autor și drepturile conexe, republicată, cu modificările și completările ulterioare, a Regulamentului (UE) 2016/679 (GDPR) și a Legii nr. 190/2018, cu modificările și completările ulterioare. Regulamentul este autentificat de notarul public Duminică Aniela, prin încheierea de autentificare nr. 2301 din 3 decembrie 2026. Regulamentul produce efecte în condițiile prevăzute la Art. 2.5.
+1.8. Definiții. În Regulament, termenii de mai jos au următorul înțeles:
+„Participant” – persoana fizică eligibilă conform Art. 3, membră a unei echipe selectate;
+„Echipă” – grupul de 2–6 participanți înscris conform Art. 4;
+„Căpitan” – membrul desemnat de echipă să o reprezinte în relația cu Organizatorul;
+„Mentor” – specialistul desemnat de Organizator sau de parteneri, care îndrumă echipele pe durata Evenimentului;
+„Juriu” – comisia de evaluare prevăzută la Art. 6;
+„Provocare” – una dintre temele de la Art. 5.1;
+„Proiect” – prototipul funcțional realizat de echipă în timpul Evenimentului, împreună cu materialele predate conform Art. 5.5.
+1.9. Scopul Evenimentului. Scopul principal al Evenimentului este recrutarea de talente pentru colaborări sau angajări în cadrul Organizatorului și al societăților afiliate acestuia. Prin dezvoltarea de soluții pentru industria de entertainment, participanții își demonstrează competențele în vederea acestui scop. Deschiderea participanților către o colaborare cu Organizatorul este un element esențial al Evenimentului și un criteriu de selecție, conform Art. 4.5. Participarea nu obligă participanții să accepte o ofertă de colaborare sau de angajare, iar premiile se acordă conform Art. 7, indiferent de acceptarea unei astfel de oferte.
+Art. 2. Durata și locul desfășurării
+2.1. Evenimentul se desfășoară fizic, în București, România, pe data de 12–13 decembrie 2026. Adresa exactă a locației se comunică prin email echipelor selectate.
+2.2. Calendarul Evenimentului:
+Etapă
+Data și ora (ora Bucureștiului)
+Înscrieri
+de la 23 noiembrie, până pe 7 decembrie 2026, ora 23:59
+Confirmarea echipelor selectate
+nu mai târziu de 09 decembrie 2026, ora 12:00
+Check-in&Welcome coffee
+12 decembrie 2026, de la 08:00 la 09:30
+Deschidere eveniment
+12 decembrie 2026, de la 09:30 la 10:00
+Construcție (non-stop)
+de pe 12 decembrie 2026, ora 10:00, până pe 13 decembrie 2026, ora 10:00
+Coffee ziua II
+13 decembrie 2026, de la ora 09:00 la 10:00
+Predarea proiectelor și selectarea echipelor
+13 decembrie 2026, de la ora 10:00 la 11:00
+Demo live echipe selectate și jurizare
+13 decembrie 2026, între orele 11:00 - 13:00
+Anunțarea câștigătorilor
+13 decembrie 2026, la fața locului
+2.3. Programul detaliat se comunică echipelor selectate până pe 10 decembrie 2026, împreună cu adresa locației, ora de sosire și codul QR de acces. Organizatorul poate ajusta orele din motive logistice și anunță participanții prin email sau la fața locului, fără a modifica datele Evenimentului și fără a afecta egalitatea de tratament dintre echipe.
+2.4. Perioada Evenimentului se încheie la data anunțării câștigătorilor, iar procedura de validare și plată a premiilor se desfășoară conform Art. 7.
+2.5. Regulamentul, autentificat de notarul public, se publică pe hackstage.ai și produce efecte de la data autentificării. Înscrierile efectuate prin formularul de pe hackstage.ai înainte de autentificare rămân valabile, cu condiția ca fiecare membru al echipei să confirme acceptarea Regulamentului, conform Art. 4.3. Participanții care nu sunt de acord cu Regulamentul se pot retrage, fără nicio consecință, anunțând Organizatorul la hello@hackstage.ai.
+Art. 3. Eligibilitate și excluderi
+3.1. Pot participa persoanele fizice care îndeplinesc cumulativ următoarele condiții:
+au împlinit vârsta de 18 ani până la data de 12 decembrie 2026 și au capacitate deplină de exercițiu sau, dacă sunt minori, cu vârsta de minim 16 ani împliniți, participă cu acordul scris al părintelui ori al reprezentantului legal, conform Art. 3.7;
+pot fi prezente fizic în București pe toată durata evenimentului;
+fac parte dintr-o echipă de 2–6 persoane înscrisă conform Art. 4;
+acceptă Regulamentul.
+3.2. Nu pot participa:
+angajații și colaboratorii Organizatorului și ai societăților afiliate acestuia indiferent dacă sunt sau nu implicați în organizarea Evenimentului;
+membrii juriului, mentorii și rudele lor până la gradul IV inclusiv și soții/soțiile acestora;
+persoanele care au încălcat anterior regulile unui eveniment organizat de Organizator și au fost excluse, în scris, de la acel eveniment.
+3.3. O persoană poate face parte dintr-o singură echipă.
+3.4. Organizatorul poate verifica identitatea și vârsta participanților la check-in, pe baza unui act de identitate. Verificarea se face prin prezentarea actului, fără reținerea unei copii a acestuia. Persoanele care nu îndeplinesc condițiile de eligibilitate nu pot participa și nu pot primi premii.
+3.5. Participantul care, după înscriere, ajunge într-o situație prevăzută la Art. 3.2 (de exemplu, după anunțarea componenței juriului, a mentorilor sau a partenerilor) anunță imediat Organizatorul. Neanunțarea poate duce la descalificare.
+3.6. Organizatorul poate solicita documente care dovedesc îndeplinirea condițiilor de eligibilitate. Participantul care a furnizat informații false sau inexacte poate fi descalificat, inclusiv după anunțarea câștigătorilor, caz în care premiul se restituie.
+3.7. Participanți minori. Persoanele care nu au împlinit 18 ani pot participa numai cu acordul scris al părintelui sau al reprezentantului legal, dat prin Acordul de participare din Anexa 3, semnat în prealabil și prezentat la check-in. Fără acest acord, minorul nu are acces în locație. Acordul acoperă participarea, prelucrarea datelor, folosirea imaginii minorului, plata premiului și, după caz, eventuala licență de la Art. 8.4, consimțită prin reprezentantul legal, în condițiile legii. Pentru minori, acordul privind folosirea imaginii, prevăzut la Art. 11.7, se dă de reprezentantul legal prin semnarea Anexei 3. Organizatorul nu preia supravegherea minorilor: pe durata Evenimentului și ori de câte ori minorul părăsește locația, răspunderea pentru acesta revine părintelui, reprezentantului legal sau persoanei adulte desemnate. În orice decizie privind un participant minor prevalează interesul superior al copilului. Pentru tutore, Acordul se prezintă împreună cu actul care atestă această calitate. Organizatorul poate verifica identitatea semnatarului și calitatea acestuia; nu se solicită și nu se reține o copie a actului de identitate al părintelui sau al reprezentantului legal.
+Art. 4. Înscrierea și selecția echipelor
+4.1. Înscrierea este gratuită și se face exclusiv prin formularul de pe hackstage.ai, până pe 7 decembrie 2026, ora 23:59. Înscrierile primite după acest termen nu sunt luate în considerare.
+4.2. Fiecare echipă desemnează un căpitan, care completează formularul în numele echipei, cu următoarele informații: numele echipei, numărul de membri, provocarea aleasă dintre cele de la Art. 5.1 și linkul către o platformă sau un proiect dezvoltat anterior de echipă. Căpitanul declară că are acordul tuturor membrilor pentru înscriere și pentru transmiterea datelor lor.
+4.3. Fiecare membru al echipei trebuie să confirme individual acceptarea Regulamentului prin linkul de confirmare trimis pe email după primirea datelor de la Art. 4.6. Un membru care nu confirmă nu poate participa.
+4.4. Se acceptă o singură înscriere per echipă și per adresă de email.
+4.5. Numărul de locuri este limitat. Organizatorul selectează echipele pe baza platformei sau a proiectului trimis prin link conform Art. 4.2. Acesta poate fi din orice domeniu, fără să fie necesară o legătură cu industria de entertainment, servește doar la selecție și nu poate fi folosit ca proiect în cadrul Evenimentului. Selecția se face în mod obiectiv și nediscriminatoriu, pe baza următoarelor criterii:
+calitatea tehnică și gradul de funcționare ale platformei prezentate la înscriere;
+complexitatea proiectului și competențele tehnice pe care le demonstrează echipa;
+deschiderea declarată a membrilor echipei pentru o colaborare cu Organizatorul, conform Art. 4.2.
+4.6. Echipele selectate primesc invitația pe email până pe 9 decembrie 2026, ora 12:00, și trebuie să o confirme, prin butonul din email, în termen de 24 de ore de la primire. După confirmare, echipa primește un loc la Eveniment numai dacă există locuri disponibile, conform Art. 4.5, iar confirmarea invitației nu garantează, prin ea însăși, participarea. Locurile neconfirmate în acest termen pot fi oferite altor echipe. Lista finală a echipelor se stabilește până pe 10 decembrie 2026, ora 23:59. La confirmare, căpitanul transmite Organizatorului numele complet, vârsta și datele de contact (email și telefon) ale fiecărui membru al echipei, precum și lista echipamentelor și a componentelor hardware pe care echipa le aduce la Eveniment, pe lângă laptopurile personale (de exemplu, plăci de dezvoltare, senzori, dispozitive sau periferice). La înscriere, căpitanul declară, prin bifarea unei rubrici dedicate, dacă membrii echipei sunt deschiși la o eventuală colaborare cu Organizatorul. Deschiderea către colaborare este un criteriu important de selecție, conform Art. 1.9 și Art. 4.5.
+Echipele care nu primesc invitația până la acest termen nu au fost selectate. Organizatorul nu este obligat să motiveze decizia de selecție.
+4.7. Componența echipei poate fi modificată până pe 11.12.2026, ora 12:00, cu acordul Organizatorului, cu condiția ca echipa să rămână de 2–6 persoane. Dacă un membru nu se prezintă, echipa poate participa doar dacă are cel puțin 2 membri prezenți.
+4.8. Fiecare echipă confirmată primește un singur cod QR de acces, pe care căpitanul îl transmite membrilor echipei. Accesul în locație se face pe baza codului QR și a verificării de la Art. 3.4. Începând cu 12 decembrie 2026, retragerea se face conform Art. 13.4.
+Art. 5. Desfășurarea hackathonului
+5.1. Fiecare echipă construiește, în intervalele de lucru stabilite la Art. 2.2, un prototip funcțional pentru una dintre următoarele provocări:
+Fani și comunități (Fans & Audience)
+Instrumente pentru artiști și talente (Tools for Artists & Talents)
+Parteneriate cu branduri (Brand Partnerships)
+Evenimente live și festivaluri (Live & Festivals)
+Conținut și producție (Content & Production)
+Altă idee relevantă pentru industria de entertainment, aprobată de Organizator
+5.2. Toată munca la proiect se desfășoară în timpul Evenimentului. Echipele pot veni cu ideea, schițe și cercetări preliminare, dar nu cu un produs deja construit. Se pot folosi biblioteci, framework-uri și componente open-source sau publice existente, cu respectarea licențelor acestora. Nu poate fi folosit codul dezvoltat de participanți înainte de Eveniment pentru provocarea aleasă, chiar dacă a fost publicat ca open-source. Echipele menționează în descrierea proiectului bibliotecile, componentele open-source, seturile de date și instrumentele AI folosite, precum și ce parte a proiectului a fost generată sau asistată de AI.
+5.3. Echipele pot folosi orice instrument AI și software, prin conturi și abonamente proprii. Participanții își aduc propriile laptopuri și echipamente.
+5.4. Organizatorul asigură spațiul de lucru, conexiunea la internet, electricitatea, băuturile și gustările pe durata programului din locație, conform Art. 2.2. Transportul și cazarea nu sunt acoperite. Pe parcursul Evenimentului, Organizatorul poate oferi participanților apă, băuturi, gustări și alte produse alimentare, fără a garanta mese complete sau meniuri adaptate unor nevoi alimentare speciale. Participanții selectați sunt informați, înainte de Eveniment, cu privire la programul detaliat al acestuia, inclusiv pauzele de masă. Fiecare participant este singurul responsabil pentru alimentele și băuturile pe care alege să le consume, inclusiv pentru verificarea ingredientelor și a eventualelor alergii, intoleranțe sau restricții alimentare proprii. Organizatorul nu colectează informații despre alergii sau restricții alimentare și nu răspunde pentru eventualele reacții cauzate de consumul acestor produse. Participanții își pot aduce propria mâncare sau pot comanda, pe cheltuiala proprie, mâncare cu livrare la locație.
+5.5. La finalul perioadei de lucru, fiecare echipă predă link către prototip / repository / prezentare / video demo, până la ora stabilită în Art. 2.2. Proiectele predate după termen nu intră în jurizare. Dacă repository-ul este privat, echipa acordă acces de citire juriului și Organizatorului, la conturile comunicate de Organizator, până la termenul de predare. Proiectul predat (repository, prototip și materiale) rămâne disponibil și accesibil Organizatorului cel puțin pe durata Perioadei de opțiune de la Art. 8.4.
+5.6. Pe durata perioadei de lucru, membrii juriului trec pe la echipe și selectează treptat, pe măsură ce se apropie termenul de predare, maximum 11 echipe care își prezintă proiectul în demo-ul live, în funcție de stadiul și potențialul proiectelor, evaluate pe baza criteriilor de la Art. 6.2. Echipele neselectate nu intră în etapa finală de jurizare. Fiecare echipă selectată susține o prezentare live de maximum 4 minute, urmată de maximum 3 minute de întrebări din partea juriului. Timpul alocat este egal pentru toate echipele, iar ordinea prezentărilor se anunță de Organizator.
+5.7. La realizarea proiectului participă exclusiv membrii echipei. Mentorii și alte persoane pot oferi doar îndrumare, fără să contribuie direct la proiect.
+5.8. Este interzisă folosirea echipamentelor sau a programelor care pot perturba rețeaua, desfășurarea Evenimentului ori activitatea altor echipe. Conectarea la rețeaua locației a altor echipamente decât laptopurile participanților se face doar cu acordul Organizatorului.
+Art. 6. Jurizarea
+6.1. Juriul este format din 11 membri, reprezentanți ai Organizatorului, ai partenerilor și specialiști din industrie. Componența juriului se publică pe hackstage.ai.
+6.2. Proiectele sunt evaluate pe baza următoarelor criterii:
+Criteriu
+Ce se evaluează
+Pondere
+Impact
+Cât de mult crește audiența, implicarea sau vizualizările, ori serviciul pentru artiști, talente și clienți
+30%
+Funcționalitate
+Gradul de funcționare al prototipului, urmărit de juriu pe parcursul perioadei de lucru, pe măsură ce proiectele se apropie de termenul de predare, și confirmat în demo-ul live
+25%
+Originalitate
+Noutatea ideii și a abordării
+20%
+Aplicabilitate
+Cât de realist poate fi implementată soluția în industrie
+15%
+Prezentare
+Claritatea pitch-ului și a demo-ului
+10%
+6.3. Fiecare jurat acordă puncte individual, pe o grilă de la 1 la 4 pentru fiecare criteriu. Pentru fiecare proiect se calculează media punctajelor acordate de jurații care l-au evaluat, iar clasamentul final rezultă din media ponderată a acestora. La egalitate, decide punctajul mediu la Impact, apoi cel la Funcționalitate. Dacă egalitatea persistă, juriul decide prin vot cu majoritate simplă, consemnat în procesul-verbal de la Art. 6.6.
+6.4. Un jurat aflat în conflict de interese cu o echipă se abține de la evaluarea acesteia. Membrii juriului semnează, înainte de Eveniment, o declarație de imparțialitate și de confidențialitate.
+6.5. Decizia juriului privind evaluarea proiectelor este finală. Contestațiile privind respectarea Regulamentului se pot trimite la hello@hackstage.ai în 24 de ore de la anunțarea câștigătorilor și se soluționează în 5 zile lucrătoare. Contestația cuprinde numele echipei, datele de contact ale persoanei care o formulează și motivele acesteia. Răspunsul se comunică prin email.
+6.6. Punctajele acordate și clasamentul final se consemnează într-un proces-verbal de jurizare, semnat de membrii juriului, care se păstrează de Organizator.
+Art. 7. Premiile
+7.1. Valoarea totală a premiilor este de 15.000 € brut, inclusiv impozitul aferent, împărțită conform tabelului de mai jos:
+Loc
+Premiu (brut)
+Locul 1
+10.000 €
+Locul 2
+3.000 €
+Locul 3
+2.000 €
+7.2. Premiile se acordă în bani, prin transfer bancar, numai după validarea câștigătorilor conform Art. 7.5. Pentru câștigătorii rezidenți în România, plata se face în lei, la cursul de schimb comunicat de Banca Națională a României din ziua efectuării plății. Câștigătorilor nerezidenți premiul li se poate plăti în euro.
+7.3. Premiul se acordă echipei în componența finală, confirmată în scris de toți membrii acesteia, și se împarte în cote egale între membrii acesteia prezenți la Eveniment și validați conform Regulamentului, cu excepția cazului în care toți membrii comunică Organizatorului, în scris, înainte de plată, o altă împărțire. Fiecare membru primește partea sa direct, în contul propriu, iar impozitul se calculează individual, pentru partea fiecăruia.
+7.4. Organizatorul reține și virează impozitul datorat pe veniturile din premii, conform Codului fiscal (Legea nr. 227/2015, art. 108–110, cu modificările și completările ulterioare), prin reținere la sursă, asupra venitului net (diferența dintre valoarea premiului și suma neimpozabilă de 600 lei), și depune declarațiile fiscale aferente. Pentru câștigătorii nerezidenți, impozitul se reține conform Titlului VI din Codul fiscal sau, dacă aceștia prezintă certificatul de rezidență fiscală până la data plății, conform convenției de evitare a dublei impuneri aplicabile. Orice alte obligații fiscale legate de premii revin exclusiv câștigătorilor. Prin participare, câștigătorii sunt de acord cu mecanismul de impozitare aplicat de Organizator. Contribuția de asigurări sociale de sănătate (CASS), dacă este datorată potrivit legii, rămâne în sarcina câștigătorului.
+7.5. Pentru plată, fiecare membru al echipei câștigătoare furnizează informațiile solicitate de organizator cum ar fi: numele complet, CNP-ul (sau numărul de identificare fiscală, pentru nerezidenți), copia actului de identitate și IBAN-ul. Pentru nerezidenți se transmite și certificatul de rezidență fiscală, dacă se solicită aplicarea unei convenții de evitare a dublei impuneri. Datele se folosesc exclusiv pentru plata premiului și pentru îndeplinirea obligațiilor fiscale. Fără aceste date, premiul nu poate fi plătit. Pentru câștigătorii minori, datele și documentele se transmit de părinte sau de reprezentantul legal, iar premiul se plătește în contul indicat de acesta.
+7.6. Premiile nu pot fi schimbate cu alte bunuri sau servicii. Câștigătorii care nu transmit datele în termen de 7 zile lucrătoare de la solicitarea acestora de către Organizator pierd dreptul la premiu. Premiile se plătesc în termen de 30 de zile de la primirea datelor complete, pe baza unui proces-verbal de predare-primire sau a unei declarații de câștigător, semnate de fiecare câștigător sau, pentru câștigătorii minori, de părintele sau de reprezentantul legal.
+7.7. Un premiu nu se acordă dacă proiectul clasat pe locul respectiv obține un punctaj mediu ponderat mai mic de 2,5 puncte, calculat conform Art. 6.2 și 6.3, sau dacă echipa care l-ar câștiga a încălcat Regulamentul. Dacă o echipă câștigătoare este descalificată înainte de plata premiului, premiul se acordă echipei următoare în clasament, dacă proiectul acesteia atinge pragul de mai sus. Premiile neacordate rămân la dispoziția Organizatorului.
+7.8. Oportunități de colaborare. Organizatorul poate propune unor participanți oferte de colaborare sau de angajare pentru proiecte din industria de entertainment. Aceste oferte sunt opționale, nu fac parte din premii și nu sunt garantate. Ele se negociază separat, iar participanții nu sunt obligați să le accepte. Ofertele pot fi făcute oricărui participant, indiferent de clasamentul echipei sale.
+7.9. Numele echipelor câștigătoare și premiile acordate se publică pe hackstage.ai în termen de 15 zile lucrătoare de la validarea câștigătorilor. Prin participare, câștigătorii sunt de acord cu această publicare.
+7.10. Membrii echipelor câștigătoare participă, în termenul comunicat de Organizator, la o discuție cu acesta privind o posibilă colaborare sau angajare în cadrul Organizatorului sau al societăților afiliate acestuia. Discuția se poate desfășura și online. Participarea la discuție nu obligă la acceptarea vreunei oferte.
+Art. 8. Confidențialitate. Proprietatea intelectuală
+8.1. Prin participare, fiecare echipă acordă Organizatorului și partenerilor săi o licență neexclusivă, gratuită, valabilă la nivel mondial, de a prezenta numele, descrierea, capturile de ecran și înregistrările demo-ului în materiale de comunicare și promovare a Evenimentului, pe orice suport și canal de comunicare, pe întreaga durată de protecție a drepturilor, cu menționarea numelui echipei. Licența este irevocabilă și include dreptul Organizatorului și al partenerilor de a folosi datele furnizate în formularul de înscriere și în sesiunile de pitch și demo pentru promovarea Evenimentului, a Organizatorului, a partenerilor și a evenimentelor viitoare ale acestora. În acest sens, Organizatorul și partenerii pot, fără a se limita la acestea: (i) să aducă la cunoștința publicului, cu titlu gratuit sau oneros, sub orice formă, înregistrările video ale pitch-urilor și demo-urilor, precum și Evenimentul final, în tot sau în parte; (ii) să scrie și să publice articole despre desfășurarea Evenimentului și despre proiectele și pitch-urile participanților; (iii) să facă publice echipele câștigătoare și valoarea premiilor câștigate. Folosirea numelui și imaginii participanților se face conform Art. 11.7 și Anexei 2.
+8.2. Participanții garantează că ideea, conceptul și prototipul sunt creația echipei din care fac parte și nu încalcă în niciun fel drepturile de proprietate intelectuală ale terților, atât la nivel național (inclusiv Legea nr. 8/1996 privind dreptul de autor și drepturile conexe), cât și la nivel internațional (tratate, convenții). Participanții răspund integral pentru orice pretenție a terților legată de proiectele lor, inclusiv pentru respectarea legalității, licențelor open-source și a termenilor instrumentelor AI folosite.
+8.3. Ideile, comentariile, sugestiile și materialele incluse în formularul de înscriere sau prezentate la Eveniment nu sunt confidențiale. Participanții înțeleg și acceptă că orice altă persoană, inclusiv Organizatorul, partenerii, ceilalți participanți și membrii juriului, poate dezvolta, poate să fi dezvoltat sau poate avea în curs de dezvoltare proiecte similare sau identice, fără obligații față de participanți. Organizatorul nu răspunde dacă o informație cuprinsă în proiectele sau pitch-urile participanților este folosită de un terț, inclusiv pentru dezvoltarea unor afaceri similare.
+8.4. Drepturile asupra proiectelor. Drepturile patrimoniale de autor asupra proiectelor realizate în cadrul Evenimentului aparțin membrilor echipelor care le-au creat. Participanții sunt liberi să folosească, să dezvolte, să comercializeze și să valorifice proiectul în orice mod, singuri sau împreună cu orice terț, fără acordul Organizatorului și fără nicio obligație de plată față de acesta, cu excepția materialelor și mărcilor aparținând Organizatorului sau Beneficiarilor, inclusiv a materialelor indicate conform Art. 9.1, și a conținutului generat pe baza acestora, care rămân supuse Art. 9.1–9.3 și nu pot fi folosite după Eveniment.
+Prin participare, fiecare participant acordă Organizatorului, pentru proiectul echipei sale, indiferent de clasament, un drept de opțiune valabil 12 luni de la data Evenimentului („Perioada de opțiune”) de a dobândi o licență neexclusivă, exclusiv pentru uz intern, asupra proiectului, inclusiv asupra platformei sau instrumentului dezvoltat, a codului sursă, promptului, infrastructurii și a materialelor aferente, la nivel mondial și pe întreaga durată de protecție a drepturilor.
+Licența permite Organizatorului, societăților afiliate acestuia și persoanelor pe care Organizatorul sau afiliații săi le reprezintă („Beneficiarii”) să folosească, să modifice și să dezvolte proiectul numai în activitatea lor proprie. Beneficiarii nu au dreptul să vândă, să distribuie, să sublicențieze către terți sau să ofere proiectul pe piață ca produs ori serviciu. Licența nu limitează în niciun fel drepturile participanților asupra proiectului.
+Prețul licenței este de 1.000 € brut pe proiect, împărțit în mod egal între membrii echipei, și se plătește în lei, la cursul de schimb comunicat de BNR pentru ziua plății. Pentru membrii minori, partea cuvenită se plătește în contul indicat de părinte sau de reprezentantul legal.
+Organizatorul își exercită opțiunea prin notificare transmisă prin email membrilor echipei, iar licența se acordă printr-un contract scris, în condițiile de mai sus, pe care membrii echipei se obligă să îl semneze în termen de 15 zile de la notificare. Pentru membrii minori, contractul se semnează de minor împreună cu părintele sau reprezentantul legal, care își dă încuviințarea, și, dacă legea o cere, cu autorizarea instanței de tutelă.
+Dacă Organizatorul nu își exercită opțiunea în Perioada de opțiune, acesta păstrează doar licența de promovare de la Art. 8.1. În afara prețului licenței, datorat numai dacă Organizatorul își exercită opțiunea, și a premiului, pentru câștigători, participanții nu au dreptul la nicio altă remunerație, redevență, cotă din venituri sau pretenție față de Organizator în legătură cu folosirea proiectului în limitele licenței.
+Prețul licenței este distinct de premiu: prețul reprezintă remunerația pentru licența asupra drepturilor patrimoniale de autor și se impozitează ca venit din drepturi de proprietate intelectuală, potrivit Codului fiscal, Organizatorul reținând la sursă și virând impozitul și contribuțiile datorate, după caz; premiul se acordă pentru rezultatul obținut în concurs, conform Art. 7, și se impozitează ca venit din premii.
+Opțiunea nu privește componentele open-source, bibliotecile și materialele terților și nici codul creat de participanți înainte de Eveniment. Drepturile morale de autor rămân autorilor, în condițiile legii.
+Art. 9. Conținutul terților, datele și instrumentele AI
+9.1. Participanții nu folosesc în proiecte muzică, imagini, voci, nume, mărci sau alte materiale ale artiștilor și ale terților fără permisiune. Fac excepție materialele indicate de Organizator pentru Eveniment, inclusiv materialele publicate pe canalele oficiale ale artiștilor din portofoliul Global Records, care pot fi folosite doar în acest scop.
+9.2. Generarea cu AI a vocii, imaginii sau asemănării unei persoane reale este permisă numai pentru artiștii din portofoliul Global Records, exclusiv în cadrul proiectelor realizate la Eveniment și în limitele indicate de Organizator. Conținutul astfel generat se folosește numai pentru realizarea, prezentarea și jurizarea proiectelor și nu poate fi publicat sau folosit de participanți în afara Evenimentului fără acordul scris al Organizatorului. Pentru orice altă persoană reală, generarea cu AI a vocii, imaginii sau asemănării acesteia (deepfake) este interzisă, cu respectarea dreptului la propria imagine (conform Codului civil, coroborat cu dispozițiile Legii nr. 8/1996 privind dreptul de autor și drepturile conexe). Conținutul generat sau manipulat cu AI se marchează ca atare, conform obligațiilor de transparență din Regulamentul (UE) 2024/1689 privind inteligența artificială.
+9.3. Datele, materialele și accesele puse la dispoziție de Organizator sau de parteneri sunt confidențiale. Ele se folosesc doar pe durata Evenimentului și se șterg la final, dacă Organizatorul nu indică altfel.
+9.4. Participanții respectă termenii de utilizare ai instrumentelor AI și ai serviciilor pe care le folosesc. Ei răspund pentru licențele acestora și pentru costurile abonamentelor proprii.
+9.5. Participanții nu introduc date personale ale unor persoane reale în instrumente AI fără un temei legal, conform GDPR. Pentru teste se folosesc date fictive.
+Art. 10. Codul de conduită
+10.1. HACKSTAGE este un spațiu sigur și respectuos pentru toți participanții, indiferent de gen, identitate de gen, orientare sexuală, vârstă, dizabilitate, aspect fizic, etnie, religie sau nivel de experiență.
+10.2. Sunt interzise:
+hărțuirea, inclusiv cea sexuală, intimidarea și discriminarea de orice fel;
+limbajul sau imaginile ofensatoare, în spațiu și în proiecte;
+fotografierea sau filmarea, de către participanți, a altor persoane fără acordul acestora;
+consumul de alcool și de substanțe interzise, precum și participarea la Eveniment sub influența alcoolului, a drogurilor sau a altor substanțe interzise;
+introducerea în locație a armelor, a obiectelor periculoase, a substanțelor inflamabile sau a echipamentelor electrice care prezintă riscuri pentru participanți;
+deteriorarea spațiului sau a echipamentelor;
+plagiatul, frauda și încălcarea Regulamentului.
+10.3. Orice situație poate fi raportată, inclusiv confidențial la fața locului sau pe mail la hello@hackstage.ai.
+10.4. Organizatorul poate avertiza, descalifica sau îndepărta din locație orice participant care încalcă Codul de conduită, fără compensații. O echipă poate fi descalificată dacă încălcarea îi aparține sau dacă a avut un avantaj din ea. Decizia se comunică participantului sau echipei, cu motivarea ei, și poate fi contestată conform Art. 6.5.
+Art. 11. Date personale, foto-video și recrutare
+11.1. Organizatorul prelucrează datele personale ale participanților conform Regulamentului (UE) 2016/679 (GDPR), Legii nr. 190/2018 și Politicii de confidențialitate publicate pe hackstage.ai.
+11.2. Date prelucrate: la înscriere, numele echipei, numărul de membri, provocarea aleasă și linkul trimis; după selecție, numele complet, adresa de email și numărul de telefon ale membrilor, transmise de căpitan; la check-in, datele din actul de identitate necesare verificării de la Art. 3.4, data nașterii și, opțional, datele persoanei de contact în caz de urgență, din Anexa 1; pe durata Evenimentului, datele din lista de prezență de la Art. 12.6 lit. c). Pentru câștigători se adaugă datele de la Art. 7.5. Pentru participanții minori se prelucrează și datele părintelui sau ale reprezentantului legal și ale persoanei de contact din Anexa 3 și, pentru tutore, actul care atestă această calitate (Art. 3.7), precum și datele de identificare și de contact ale persoanei adulte desemnate în Anexa 3.
+11.3. Scopurile și temeiurile legale:
+Scop
+Temei legal
+Organizarea Evenimentului, selecția și comunicarea cu echipele
+Executarea contractului (Regulamentul)
+Plata premiilor și obligațiile fiscale
+Obligație legală
+Siguranța și verificarea identității la check-in
+Interes legitim
+Promovarea Evenimentului prin fotografii și înregistrări
+Executarea contractului (Regulamentul) și interes legitim (Art. 11.7)
+Păstrarea datelor pentru oportunități de recrutare
+Consimțământ separat, opțional
+11.4. Datele se păstrează 12 luni de la Eveniment, cu excepția datelor fiscale, păstrate conform legii, și a celor pentru recrutare, păstrate 24 de luni sau până la retragerea consimțământului. Fotografiile și înregistrările folosite în materialele de promovare se păstrează și se folosesc pe durata prevăzută la Art. 11.7.
+11.5. Datele pot fi transmise juriului și partenerilor doar în măsura necesară organizării și jurizării, precum și furnizorilor Organizatorului (găzduire, email), în baza unor contracte de prelucrare încheiate conform GDPR, precum și autorităților publice, când legea o impune. Datele nu se transferă în afara Spațiului Economic European decât cu garanțiile prevăzute de GDPR.
+11.6. Participanții au dreptul de acces, rectificare, ștergere, restricționare, portabilitate și opoziție, dreptul de a-și retrage consimțământul și dreptul de a depune o plângere la ANSPDCP. Cererile se trimit la hello@hackstage.ai și primesc răspuns în termen de o lună, conform GDPR. Organizatorul nu ia decizii bazate exclusiv pe prelucrarea automată a datelor, inclusiv crearea de profiluri.
+11.7. Fotografii și înregistrări. Evenimentul este fotografiat, filmat și poate fi transmis live. Prin participare și prin acceptarea Regulamentului, participanții sunt de acord, conform Codului civil, coroborat cu dispozițiile Legii nr. 8/1996 privind dreptul de autor și drepturile conexe, ca imaginea, vocea și numele lor, surprinse în fotografiile și înregistrările realizate în locație, să fie folosite gratuit de Organizator și de parteneri pentru promovarea Evenimentului, a Organizatorului și a edițiilor viitoare, pe site, pe rețelele sociale, în presă și în orice alte materiale de comunicare, pe întreaga durată de protecție legală stabilită de Legea nr. 8/1996 pentru înregistrările audiovizuale. Pentru participanții minori, acordul se dă de reprezentantul legal prin semnarea Anexei 3. Drepturile de autor și drepturile conexe asupra fotografiilor și înregistrărilor realizate de Organizator sau în numele acestuia aparțin Organizatorului iar participantii nu le vor putea utiliza in nume propriu.
+11.8. Recrutare. Declarația privind deschiderea către o colaborare cu Organizatorul, de la Art. 4.2 și din Anexa 1, face parte din mecanismul de selecție (Art. 1.9 și 4.5) și se prelucrează în baza Regulamentului. Păstrarea datelor participanților după Eveniment, pentru oportunități ulterioare de angajare sau colaborare, se face numai cu acordul lor separat și opțional, exprimat printr-o bifă în formular sau la check-in (Anexa 1). Refuzul acestui acord nu afectează participarea sau jurizarea.
+Art. 12. Răspundere și siguranță
+12.1. Participanții răspund pentru bunurile personale, inclusiv laptopuri și echipamente. Organizatorul nu răspunde pentru pierderea, furtul sau deteriorarea acestora, cu excepția cazurilor de intenție sau culpă gravă a Organizatorului.
+12.2. Organizatorul nu răspunde pentru:
+întreruperi ale internetului, ale curentului electric sau ale serviciilor terților, inclusiv ale instrumentelor AI;
+pierderea datelor sau a codului;
+costurile de transport, cazare și abonamente ale participanților.
+12.3. Participanții respectă regulile locației, instrucțiunile de siguranță și indicațiile personalului. Participanții răspund pentru pagubele pe care le produc. Prejudiciul se constată printr-un proces-verbal însoțit de fotografii și, dacă este necesar, de o evaluare a costurilor de reparare sau înlocuire. Pentru participanții minori răspund, în condițiile legii, părinții sau reprezentanții legali.
+12.4. Participanții declară că starea lor de sănătate le permite să participe la Eveniment, pe durata programului de la Art. 2.2.
+12.5. Locația este deschisă non-stop pe toată durata Evenimentului, de pe 12 decembrie 2026, de la ora 08:00, până pe 13 decembrie 2026, la încheierea Evenimentului, inclusiv pe timpul nopții. Participanții pot rămâne în locație și pot părăsi și reveni în locație oricând, cu respectarea procedurii de acces stabilite de Organizator. Participanții minori pot rămâne în locație pe timpul nopții singuri doar cu acordul părintelui sau reprezentantului legal, în condițiile prevăzute în Anexa 3 și la Art. 12.6 lit. e).
+12.6. Procedura de acces.
+La check-in, fiecare participant primește un ecuson de identificare, pe care îl poartă la vedere pe toată durata Evenimentului și îl prezintă la fiecare intrare în locație.
+Accesul se face doar prin intrarea principală.
+Participanții care părăsesc locația în timpul programului se înregistrează la ieșire și la revenire pe lista de prezență.
+Pierderea ecusonului se anunță imediat Organizatorului, care emite unul nou după verificarea identității.
+Accesul persoanelor care nu sunt înscrise în Eveniment (însoțitori, prieteni, membri externi ai echipei) nu este permis, cu excepția însoțitorilor participanților minori desemnați în Anexa 3, care se înregistrează la check-in pe baza actului de identitate, nu fac parte din echipă și nu contribuie la proiect, precum și a altor persoane autorizate în prealabil de Organizator.
+Participanții minori pot sosi în locație și o pot părăsi, inclusiv pe timpul nopții, numai în modalitatea aleasă de părinte sau de reprezentantul legal în Anexa 3, secțiunea D, și, după caz, împreună cu persoana adultă desemnată conform Art. 3.7.
+12.7. Nicio prevedere a Regulamentului nu limitează sau exclude răspunderea Organizatorului pentru prejudiciile cauzate integrității corporale sau sănătății unei persoane ori pentru prejudiciile cauzate cu intenție sau din culpă gravă, conform Codului civil.
+Art. 13. Modificare, anulare și forță majoră
+13.1. Organizatorul poate modifica Regulamentul prin act adițional, autentificat de notarul public, care face parte integrantă din Regulament. Modificările se publică pe hackstage.ai și se comunică prin email echipelor înscrise, cu cel puțin 24 de ore înainte de intrarea în vigoare. Modificările nu pot reduce premiile anunțate pentru echipele deja selectate și nu afectează drepturile dobândite de participanți.
+13.2. Organizatorul poate amâna, scurta sau anula Evenimentul în caz de forță majoră sau caz fortuit, în sensul Codului civil, sau dacă se înscriu mai puțin de 5 echipe eligibile. Participanții sunt anunțați prin email cât mai repede posibil.
+13.3. În caz de anulare, Organizatorul nu datorează despăgubiri participanților, inclusiv pentru transport sau cazare.
+13.4. Retragerea din concurs
+a) Retragerea unui membru. Un participant se poate retrage oricând, anunțând Organizatorul la hello@hackstage.ai sau, în timpul Evenimentului, direct personalului Organizatorului de la fața locului. Retragerea îl exclude din jurizare și de la împărțirea premiului. Echipa își continuă participarea dacă rămâne cu cel puțin 2 membri prezenți, conform Art. 4.7.
+b) Retragerea echipei. Până pe 11 decembrie 2026, inclusiv, căpitanul poate anula locul echipei prin email. Începând cu 12 decembrie 2026, retragerea echipei se comunică de căpitan, în scris la hello@hackstage.ai sau direct personalului Organizatorului de la fața locului, înainte de termenul de predare a proiectelor de la Art. 5.5. Echipa retrasă nu mai intră în jurizare și nu poate primi premii.
+Art. 14. Litigii și dispoziții finale
+14.1. Regulamentul este guvernat de legea română.
+14.2. Eventualele neînțelegeri se rezolvă pe cale amiabilă. Dacă acest lucru nu este posibil, litigiile se soluționează de instanțele judecătorești competente din București, în condițiile Codului de procedură civilă.
+14.3. Dacă o prevedere a Regulamentului este declarată nulă, celelalte prevederi rămân valabile.
+14.4. Regulamentul este disponibil în limba română și în limba engleză. În caz de diferențe, prevalează versiunea în limba română.
+14.5. Anexele fac parte integrantă din Regulament.
+14.6. Comunicările către participanți se fac la adresa de email indicată la înscriere sau la confirmarea de la Art. 4.6. Comunicările pot fi transmise și în limba engleză.
+Data:
+SELLY MEDIA NETWORK S.R.L., prin Șerban Laurențiu-Octavian, în calitate de Administrator
+Anexa 1. Acord de participare și de respectare a Regulamentului – participanți majori (se semnează la check-in)
+A. Date despre participant
+Nume și prenume: […]
+Data nașterii: […]
+Echipa: […]
+Telefon: […] E-mail: […]
+B. Contact în caz de urgență (opțional)
+Persoana de contact: […] Telefon: […]
+Organizatorul nu colectează informații medicale sau despre alergii (Art. 5.4).
+C. Acceptarea Regulamentului
+Subsemnatul/Subsemnata declar că particip voluntar la HACKSTAGE 2026, desfășurat în perioada 12–13 decembrie 2026, că am citit și am înțeles integral Regulamentul oficial și că sunt de acord să respect toate prevederile acestuia, inclusiv:
+☐ condițiile de eligibilitate și regulile privind componența echipei;
+☐ mecanismul de desfășurare și de jurizare, precum și deciziile juriului;
+☐ Codul de conduită și criteriile de descalificare;
+☐ regulile privind conținutul terților, datele și folosirea instrumentelor AI;
+☐ prevederile privind proprietatea intelectuală de la Art. 8.4, inclusiv dreptul de opțiune al Organizatorului, valabil 12 luni de la Eveniment, de a dobândi o licență neexclusivă, exclusiv pentru uz intern, asupra proiectului echipei mele, la prețul preagreat de 1.000 € brut pe proiect;
+☐ Actul adițional nr. 1 la Regulament, publicat pe hackstage.ai, pe care l-am citit și îl accept;
+☐ faptul că scopul principal al Evenimentului este recrutarea de talente; declar că sunt deschis/deschisă unei eventuale colaborări cu Organizatorul, fără obligația de a accepta o ofertă;
+☐ obligația de a păstra confidențialitatea datelor și materialelor puse la dispoziție de Organizator.
+Declar că proiectul echipei este creat în timpul Evenimentului și nu încalcă drepturile terților.
+D. Echipamente și răspunderea pentru daune
+Înțeleg că, pe durata Evenimentului, Organizatorul pune la dispoziția echipei spațiul de lucru, energia electrică, conexiunea la internet și, după caz, alte echipamente sau materiale, care rămân proprietatea Organizatorului, a locației sau a partenerilor. Mă angajez să le folosesc cu grijă și să respect instrucțiunile primite. Dacă distrug sau deteriorez din culpa mea echipamente ori materiale puse la dispoziție, voi achita contravaloarea acestora la valoarea reală sau de înlocuire, inclusiv, după caz, costurile de reparare, înlocuire și transport. Prejudiciul se constată conform Art. 12.3.
+E. Durata Evenimentului
+Evenimentul se desfășoară pe 12 și 13 decembrie 2026, conform programului de la Art. 2.2, iar locația este deschisă non-stop, inclusiv pe timpul nopții, conform Art. 12.5. Pot părăsi și reveni în locație conform Art. 12.5. Organizatorul nu asigură transport sau cazare, iar în afara locației răspund singur pentru deplasarea și siguranța mea.
+☐ Am luat la cunoștință.
+F. Consecințele nerespectării Regulamentului
+Înțeleg că nerespectarea Regulamentului sau a prezentului Acord poate duce la avertisment, descalificare sau îndepărtarea mea din locație, conform Art. 10.4, fără a înlătura obligația de reparare a prejudiciilor de la Secțiunea D.
+G. Fotografii și înregistrări
+Am luat la cunoștință că Evenimentul este fotografiat, filmat și poate fi transmis live și că imaginea mea este folosită conform Art. 11.7 și Anexei 2.
+☐ Am luat la cunoștință.
+H. Prelucrarea datelor cu caracter personal
+Datele din prezentul Acord sunt prelucrate de Organizator conform GDPR, Legii nr. 190/2018 și Art. 11 din Regulament, pentru organizarea și desfășurarea în siguranță a Evenimentului. Îmi pot exercita drepturile prevăzute la Art. 11.6.
+☐ Am citit Art. 11 din Regulament și Politica de confidențialitate.
+Opțional
+☐ sunt de acord ca Organizatorul să îmi păstreze datele pentru oportunități de angajare sau colaborare, timp de 24 de luni;
+☐ doresc să primesc informații despre edițiile viitoare HACKSTAGE.
+I. Declarație finală
+Prin semnarea prezentului Acord confirm că am împlinit 18 ani, că am citit și am înțeles integral prezentul Acord și că particip la HACKSTAGE 2026 cu respectarea Regulamentului, inclusiv a prevederilor privind răspunderea pentru daune de la Secțiunea D.
+J. Semnătură
+Nume și prenume (majuscule): […]
+Data: […] Locul: […] Semnătura: […]
+Anexa 2. Informare privind fotografiile și înregistrările
+Subsemnatul/Subsemnata [nume și prenume]:
+☐ am luat la cunoștință că Evenimentul este fotografiat, filmat și poate fi transmis live și că imaginea mea este folosită de Organizator conform Art. 11.7 din Regulament.
+Data: […] Semnătura: […]
+Anexa 3. Acord parental (semnat de părinte / reprezentantul legal și prezentat la check-in)
+A. Date despre participantul minor
+Nume și prenume: […]
+Data nașterii: […]
+Echipa: […]
+B. Date despre părinte / reprezentantul legal
+Nume și prenume: […]
+În calitate de: ☐ părinte ☐ tutore ☐ împuternicit al reprezentanților legali ai minorului de la Secțiunea A
+Adresa de domiciliu:
+Țara: […], Localitatea: […],
+Strada: […], Numărul: […],
+Blocul: […], Apartamentul: […], Județul: […]
+Identificat/ă cu:
+C.I. seria […] nr. […] (pentru participanții români)
+Pașaport nr. […], eliberat de […] (pentru participanții internaționali)
+Telefon (la care pot fi contactat/ă pe toată durata Evenimentului): […] E-mail: […]
+C. Acordul de participare
+Subsemnatul/Subsemnata, în calitate de părinte / reprezentant legal al minorului de la Secțiunea A, îmi dau acordul și încuviințarea ca acesta să participe la HACKSTAGE 2026 (12–13 decembrie 2026).
+Declar că am citit în întregime Regulamentul oficial al HACKSTAGE 2026, publicat pe hackstage.ai/rules, astfel cum a fost modificat prin Actul adițional nr. 1, că l-am înțeles și că îl accept integral și fără rezerve, încuviințând totodată acceptarea acestuia de către minor. Accept în mod expres regulile privind conduita și descalificarea, regulile privind minorii, dreptul de opțiune al Organizatorului și eventuala licență neexclusivă rezultată (Art. 8.4), pentru care îmi dau acordul, precum și regulile privind plata premiilor (Art. 7.5). Mă angajez să asigur respectarea de către minor a Regulamentului.
+Declar că exercit singur autoritatea părintească sau că am acordul celuilalt părinte pentru prezentul acord.
+Îmi asum deplina răspundere pentru minor pe toată durata Evenimentului, inclusiv pentru orice incident sau vătămare pe care minorul ar suferi-o din cauza lipsei de supraveghere, precum și pentru orice prejudiciu cauzat de minor, din culpa sa, Organizatorului, locației sau altor participanți, fără a aduce atingere Art. 12.7 din Regulament.
+Dacă minorul distruge sau deteriorează din culpa sa echipamente ori materiale puse la dispoziție de Organizator, mă oblig să achit costul reparării sau înlocuirii acestora, inclusiv transportul (Art. 12.3).
+D. Durata Evenimentului și supravegherea minorului
+☐ Am luat la cunoștință că locația rămâne deschisă pentru Eveniment toată noaptea și că Organizatorul nu preia supravegherea minorului: pe toată durata Evenimentului, inclusiv noaptea, și ori de câte ori minorul părăsește locația, acesta se află în răspunderea părintelui / reprezentantului legal. Sunt de acord ca minorul să participe la Eveniment și să rămână în locație, inclusiv pe timpul nopții, neînsoțit de mine sau de o altă persoană adultă, precum și să părăsească și să revină singur în locație. Îmi asum întreaga răspundere pentru minor pe această durată.
+Acest angajament se completează, se semnează și se predă la punctele de check-in.
+Nume și prenume: […]
+Semnătura: […]
+Data: […]
+E. Fotografii și înregistrări
+Sunt de acord ca minorul să fie fotografiat sau filmat la Eveniment, iar materialele să fie folosite de Organizator pentru promovarea Evenimentului și a edițiilor viitoare (site, rețele sociale, presă), conform Art. 11.7.
+☐ Am luat la cunoștință și sunt de acord.
+F. Prelucrarea datelor cu caracter personal
+Datele minorului (nume, data nașterii, echipa), ale reprezentantului legal (nume, adresă, date din actul de identitate, date de contact) și ale persoanei adulte desemnate din prezentul Acord sunt prelucrate de Organizator conform GDPR, Legii nr. 190/2018 și Art. 11 din Regulament, pentru organizarea Evenimentului, siguranța participanților. Drepturile minorului se exercită de reprezentantul legal. Prin semnare confirm că am fost informat/ă corect și complet și că înțeleg drepturile de care beneficiez privind protecția datelor mele și ale minorului (Art. 11.6).
+G. Semnături
+Părinte / reprezentant legal – nume și prenume (majuscule): […]
+Data: […] Locul: […] Semnătura: […]
+Înapoi la hackstage.ai
