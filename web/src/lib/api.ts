@@ -26,11 +26,11 @@ export function mediaUrl(path: string | null | undefined): string | null {
   return `${full}${sep}k=${encodeURIComponent(key)}`;
 }
 
-async function post<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(method: "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(serverUrl.replace(/\/$/, "") + path, {
-      method: "POST",
+      method,
       headers: authHeaders({ "content-type": "application/json" }),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -40,10 +40,20 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const msg = data?.error?.message as string | undefined;
+    if (method === "DELETE" && res.status === 404 && !msg) {
+      throw new Error("Camera sau încărcarea nu a fost găsită.");
+    }
     throw new Error(msg ?? `Eroare ${res.status}`);
   }
   return data as T;
 }
+
+const post = <T>(path: string, body?: unknown) => request<T>("POST", path, body);
+
+export const removeSource = (id: string) =>
+  request<{ source_id: string }>("DELETE", `/api/sources/${encodeURIComponent(id)}`);
+export const removeUpload = (id: string) =>
+  request<{ upload_id: string }>("DELETE", `/api/uploads/${encodeURIComponent(id)}`);
 
 export const approveClip = (id: string) => post<Clip>(`/api/clips/${id}/approve`);
 export const rejectClip = (id: string) => post<Clip>(`/api/clips/${id}/reject`);

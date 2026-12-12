@@ -58,7 +58,7 @@ export function SourceHealthPanel({ onAddAngle }: { onAddAngle?: () => void }) {
             className="flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm font-bold text-accent-ink hover:brightness-105"
           >
             <Plus className="size-4" />
-            <span>Adaugă un unghi</span>
+            <span>Adaugă o cameră</span>
           </button>
         )}
       </div>
@@ -91,7 +91,7 @@ export function SourceHealthPanel({ onAddAngle }: { onAddAngle?: () => void }) {
                     {sync.label}
                   </StatusBadge>
                   <span className="ml-auto text-[13px] text-ink-muted">
-                    {ANGLE_LABEL[src.angle] ?? src.angle} · {INPUT_LABEL[src.input_kind]}
+                    {src.angle !== "unknown" && `${ANGLE_LABEL[src.angle]} · `}{INPUT_LABEL[src.input_kind]}
                   </span>
                 </div>
 

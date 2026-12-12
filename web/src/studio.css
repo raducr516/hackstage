@@ -56,7 +56,6 @@ main[data-testid=space-Montaj]{background:#090a0b;--size:13px;scrollbar-color:#4
 .sample{color:#a7aab2;margin-left:10px;font-size:13px;font-weight:450}
 .created{font-size:13px}
 #montaj-v [data-testid=program-bg-work]{font-size:13px;font-weight:440}
-#montaj-v [data-testid=program-overlay-title]{font-size:clamp(17px,1.4vw,25px);text-shadow:0 1px 5px #000,0 1px 15px #000}
 #montaj-v [data-testid=safe-zones] [data-zone]{background:rgba(0,0,0,.1)!important}
 #montaj-v [data-testid=safe-zones] svg{opacity:.55}
 #montaj-v .inspector{width:45%;min-width:293px;max-width:374px;flex:none;padding:20px;gap:18px;background:#17181b}

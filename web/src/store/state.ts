@@ -43,6 +43,7 @@ export function nextMomentScores(
 let nextLocalMarkerId = 1;
 
 interface Store {
+  activeUploadId: string | null;
   state: State | null;
   link: Link;
   serverUrl: string;
@@ -185,6 +186,10 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
   const d = ev.data;
   switch (ev.type) {
     case "clock": return { ...state, clock: d as ShowClock };
+    case "source.removed": {
+      const { source_id } = d as { source_id: string };
+      return { ...state, sources: state.sources.filter((s) => s.id !== source_id) };
+    }
     case "source.updated": return applySource(state, d as Source);
     case "segment.added": return { ...state, segments: [...state.segments, d as Segment] };
     case "shot.added":
@@ -218,6 +223,10 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "cost.updated": return { ...state, cost: d as Cost };
     case "process.updated": return { ...state, processes: upsert(state.processes, d as ProcessStatus, (x) => x.name) };
     case "figures.updated": return { ...state, figures: d as Figures };
+    case "upload.removed": {
+      const { upload_id } = d as { upload_id: string };
+      return { ...state, uploads: (state.uploads ?? []).filter((u) => u.id !== upload_id) };
+    }
     case "upload.created":
     case "upload.updated":
     case "upload.aligned":
@@ -251,6 +260,7 @@ export const serverUrl = import.meta.env.DEV && typeof window !== "undefined" &&
 
 export const useGrefier = create<Store>((set) => ({
   state: null,
+  activeUploadId: null,
   link: "connecting",
   serverUrl,
   lastError: null,
@@ -327,6 +337,9 @@ export const useGrefier = create<Store>((set) => ({
     });
     function step(s: Store): Partial<Store> {
       const next = reduce(s.state, ev);
+      if (ev.type === "upload.removed" && (ev.data as { upload_id: string }).upload_id === s.activeUploadId) {
+        return { state: next, activeUploadId: null };
+      }
       if (ev.type === "hello") {
         // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic; marcajele locale se golesc la orice hello
         const helloClips = next?.clips ?? [];
@@ -334,6 +347,7 @@ export const useGrefier = create<Store>((set) => ({
         if (fresh) {
           return {
             state: next,
+            activeUploadId: null,
             selectedClipId: null,
             selectedMomentId: null,
             selectionSource: "auto",

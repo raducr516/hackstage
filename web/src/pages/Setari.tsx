@@ -196,7 +196,7 @@ function styleIdOfProfile(profile: Profile | null): string {
   return typeof rec.id === "string" && rec.id ? rec.id : "plain";
 }
 
-/** Spațiul Setări (B11): profil și stil, plafon și moduri de cost, starea surselor și „Adaugă un unghi”. */
+/** Spațiul Setări (B11): profil și stil, plafon și moduri de cost, starea surselor și „Adaugă o cameră”. */
 export function Setari() {
   const state = useGrefier((s) => s.state);
   const profiles = useMemo(() => state?.profiles ?? [], [state?.profiles]);
@@ -891,7 +891,7 @@ export function Setari() {
         {/* Rândul 2: Verdictul judecătorului (0.14.0) */}
         <ClipJudgePanel clips={state?.clips ?? []} />
 
-        {/* Rândul 3: Starea surselor (decalaj, derivă, goluri) + buton „Adaugă un unghi” */}
+        {/* Rândul 3: Starea surselor (decalaj, derivă, goluri) + buton „Adaugă o cameră” */}
         <SourceHealthPanel onAddAngle={() => setAddAngleOpen(true)} />
       </div>
 

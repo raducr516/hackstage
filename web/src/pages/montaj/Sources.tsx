@@ -6,6 +6,7 @@ import { PanelFrame } from "@/components/PanelFrame";
 import { HlsVideo } from "@/components/HlsVideo";
 import { StatusBadge, type Tone } from "@/components/StatusBadge";
 import { AddAngleDialog } from "@/components/AddAngleDialog";
+import { RemoveButton } from "@/components/RemoveButton";
 import { cutClip, mediaUrl } from "@/lib/api";
 import { ANGLE_LABEL, RIGHTS_SHORT } from "@/lib/derive";
 import { num, wallClock } from "@/lib/format";
@@ -47,20 +48,40 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
   /** o singură coloană (≤ 3 surse): monitorul se micșorează ca toate trei să încapă pe înălțime */
   single: boolean; selected: boolean; toggle: () => void; position: number;
 }) {
+  const shots = useGrefier((s) => s.state?.shots);
+  const preview = useMemo(() => {
+    let angle = src.angle;
+    let thumbnail: string | null = null;
+    let angleAt = -Infinity, imageAt = -Infinity;
+    for (const shot of shots ?? []) {
+      if (shot.source_id !== src.id) continue;
+      if (src.angle === "unknown" && shot.angle !== "unknown" && shot.end_t > angleAt) {
+        angle = shot.angle;
+        angleAt = shot.end_t;
+      }
+      if (src.capture_state === "ended" && shot.thumbnail && shot.end_t > imageAt) {
+        thumbnail = mediaUrl(shot.thumbnail);
+        imageAt = shot.end_t;
+      }
+    }
+    return { angle, thumbnail };
+  }, [shots, src.id, src.angle, src.capture_state]);
+  const [brokenImage, setBrokenImage] = useState<string | null>(null);
+  const image = preview.thumbnail !== brokenImage ? preview.thumbnail : null;
   const [live, setLive] = useState(false);
   const [pos, setPos] = useState<number | null>(null);
   const onState = useCallback((s: "playing" | "failed") => setLive(s === "playing"), []);
   const sync: { label: string; tone: Tone } = src.sync_reference ? { label: "referință", tone: "ok" } : SYNC[src.sync_state];
   const down = src.capture_state !== "running" ? CAPTURE_DOWN[src.capture_state] : null;
   // sursa doar de sunet (mixul) n-are copie mică; după verificarea de pornire n-are lățime
-  const audioOnly = PLAYABLE.has(src.capture_state) && !src.width;
+  const audioOnly = PLAYABLE.has(src.capture_state) && !src.width && !src.proxy_url && !image;
   // modul exemplu n-are copii mici (fixtures/ n-are video)
-  const url = !example && PLAYABLE.has(src.capture_state) && !audioOnly ? mediaUrl(src.proxy_url) : null;
+  const url = !image && !example && PLAYABLE.has(src.capture_state) && !audioOnly ? mediaUrl(src.proxy_url) : null;
   // flux nou sau oprit (captura încheiată, căzută): imaginea veche nu mai e „vie”
   useEffect(() => { setLive(false); setPos(null); }, [url]);
   // hls.js pune primul segment al listei la 0, deci cadrul arătat e la first + poziție;
   // fără imagine, sursa încheiată își arată ora ultimului cadru
-  const frameT = span ? (live && pos !== null ? span.first + pos : src.capture_state === "ended" ? span.last : null) : null;
+  const frameT = span && !image ? (live && pos !== null ? span.first + pos : src.capture_state === "ended" ? span.last : null) : null;
   const frameTime = startedAt && frameT !== null ? wallClock(startedAt, frameT) : null;
   const syncTitle = src.sync_reference
     ? "Referința: sunetul acestei surse e ceasul serii"
@@ -71,30 +92,34 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
   return (
     <article
       data-expanded={selected}
-      role="button"
-      aria-pressed={selected}
-      tabIndex={0}
-      title={selected ? "Arată toate sursele" : "Mărește sursa"}
-      onClick={toggle}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          toggle();
-        }
-      }}
-      data-testid={`monitor-${src.id}`}
       className="flex min-w-0 flex-col gap-1.5"
+      data-testid={`monitor-${src.id}`}
+      onClick={toggle}
     >
-      <div className={cn("relative aspect-video overflow-hidden rounded-sm bg-black ring-1 ring-white/15", single && "mx-auto w-[min(100%,calc(((100cqh-64px)/3-62px)*16/9))]")}>
+      <div
+        role="button"
+        aria-label={src.name}
+        aria-pressed={selected}
+        tabIndex={0}
+        title={selected ? "Arată toate sursele" : "Mărește sursa"}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggle();
+          }
+        }}
+        className={cn("relative aspect-video overflow-hidden rounded-sm bg-black ring-1 ring-white/15", single && "mx-auto w-[min(100%,calc(((100cqh-64px)/3-62px)*16/9))]")}>
         <HlsVideo src={url} onState={onState} onTime={setPos} className="absolute inset-0 size-full object-cover" />
-        {!live && (
+        {image && <img src={image} alt={src.name} onError={() => setBrokenImage(image)}
+          className="absolute inset-0 size-full object-cover" />}
+        {!image && !live && (
           <div data-overlay className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-ink-muted">
             <VideoOff className="size-5" />
             <span className="text-sm">{audioOnly ? "Doar sunet" : down ? `Captură ${down}` : url ? "Se încarcă imaginea…" : "Fără imagine încă"}</span>
           </div>
         )}
-        <span data-overlay className="absolute left-1.5 top-1.5 rounded-sm bg-black/70 px-1.5 py-0.5 text-[13px] font-semibold text-ink-soft">
-          {String(position).padStart(2, "0")} {ANGLE_LABEL[src.angle]}
+        <span data-overlay className="absolute left-1.5 top-1.5 max-w-[90%] truncate rounded-sm bg-black/70 px-1.5 py-0.5 text-[13px] font-semibold text-ink-soft">
+          {String(position).padStart(2, "0")} {preview.angle !== "unknown" && ANGLE_LABEL[preview.angle]}
         </span>
         {frameTime && (
           <span data-overlay data-testid="frame-time" title={live ? "Ora cadrului" : "Ora ultimului cadru"} className="tabular absolute bottom-1.5 right-1.5 rounded-sm bg-black/70 px-1.5 py-0.5 text-sm font-semibold text-ink">
@@ -120,6 +145,11 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
           {RIGHTS_SHORT[src.rights]}
         </span>
       </div>
+      {selected && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <RemoveButton source={src} />
+        </div>
+      )}
       {src.message && <p className="text-sm text-warn">{src.message}</p>}
     </article>
   );
@@ -221,7 +251,7 @@ export function SourcesPanel() {
               testId="sources-empty"
               icon={<VideoOff className="size-6" />}
               title="Nicio sursă activă"
-              description="Pornește o seară dintr-un preset sau adaugă un unghi mai jos."
+              description="Pornește o seară dintr-un preset sau adaugă o cameră mai jos."
             />
           </div>
         ) : (
@@ -251,7 +281,7 @@ export function SourcesPanel() {
             className="flex w-full items-center justify-center gap-1.5 rounded border border-rule bg-panel-2 px-3 py-1.5 text-sm font-semibold text-ink hover:border-accent/60 hover:text-accent"
           >
             <Plus className="size-4 shrink-0" />
-            <span>Adaugă un unghi</span>
+            <span>Adaugă o cameră</span>
           </button>
         </div>
       </div>

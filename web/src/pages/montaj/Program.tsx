@@ -31,8 +31,8 @@ const PARTS: { key: keyof ScoreParts; label: string; max: number }[] = [
 ];
 
 
-function ClipMonitor({ clip, title, guides, seek, videoSeek, cutLabel, work }: {
-  clip: Clip | null; title: string; guides: boolean;
+function ClipMonitor({ clip, guides, seek, videoSeek, cutLabel, work }: {
+  clip: Clip | null; guides: boolean;
   seek: { offsetS: number; nonce: number } | null;
   videoSeek: { offsetS: number; nonce: number } | null;
   cutLabel: string | null;
@@ -159,11 +159,6 @@ function ClipMonitor({ clip, title, guides, seek, videoSeek, cutLabel, work }: {
             </span>
           )}
         </div>
-      )}
-      {videoVisible && (
-        <p data-overlay data-testid="program-overlay-title" className="pointer-events-none absolute left-[11.6%] right-[11.6%] top-[14.6%] max-h-[28.5%] overflow-hidden break-words text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
-          {title}
-        </p>
       )}
       {guides && videoVisible && <SafeZones />}
     </div>
@@ -304,7 +299,7 @@ export function ProgramPanel() {
       <div className="h-full [container-type:size]">
       <div className="programGrid flex h-full min-h-0 gap-3 p-2.5 2xl:gap-4 2xl:p-3">
         <div className="flex h-full min-h-0 shrink-0 items-start justify-center">
-          <ClipMonitor clip={clip} title={title} guides={guides} seek={seek} videoSeek={videoSeek} cutLabel={cutLabel} work={work} />
+          <ClipMonitor clip={clip} guides={guides} seek={seek} videoSeek={videoSeek} cutLabel={cutLabel} work={work} />
         </div>
 
         <div className="inspector flex min-w-[260px] flex-1 flex-col gap-2.5 overflow-y-auto 2xl:min-w-[280px] 2xl:gap-4">
