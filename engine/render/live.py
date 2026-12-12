@@ -66,6 +66,7 @@ def edits_without_clip(conn) -> list[tuple[c.Edit, dict]]:
 # ---------------------------------------------------------------- the last word (AW)
 
 REDO_SUFFIX = "-r"
+KEPT_PREFIX = ".kept-"  # AM: the verified first render, until the redo is chosen or not
 VERDICTS = {"bun": "good", "de refăcut": "redo", "necontrolat": "unchecked"}
 WORDS = {"good": "bun", "redo": "de refăcut", "unchecked": "necontrolat"}
 
@@ -221,7 +222,8 @@ class Renderer:
             forbidden = [(ed.cuts[i].source_id, ed.cuts[i].start_t, ed.cuts[i].end_t,
                           crop_w(ed.cuts[i]) if ed.cuts[i].widened else None)
                          for i in j.replace_cuts if 0 <= i < len(ed.cuts)]
-            if not forbidden:  # only the sound: no cut to replace
+            if not forbidden or ed.id.endswith(REDO_SUFFIX):
+                # only the sound, or (review AW no. 1) already a replacement: no further plan
                 self._event(ed, clip_id, j)
                 status = first_status(v, self.judge_cfg())
                 self._say(line + ": " + " ".join(j.reasons) + " Nu e un cadru de înlocuit; "
@@ -245,20 +247,72 @@ class Renderer:
                           + ("clipul intră „de văzut”." if status else "clipul intră așa cum e."))
                 return j, status, {"judge": took}
             from engine.edit import data as edit_data
-            edit_data.save_edit(self.ev, new, reframe_s=getattr(self, "replan_s", None))
+            # review AW no. 1, A10 no. 3: the attempt, the first verdict (whole, for the
+            # comparison) and the replacement edit are written in one transaction, so a
+            # failed second render or a restarted renderer resumes it through the
+            # second check and the same comparison (never a third plan)
+            first_j = j.model_copy(update={"elapsed_s": took})
+            kept_dir = self.kept_dir(ed)
+            edit_data.save_edit(self.ev, new, reframe_s=getattr(self, "replan_s", None),
+                                also=lambda conn: self._remember_redo(conn, new, ed, first_j, v,
+                                                                      kept_dir))
             self._say(line + ": " + " ".join(j.reasons) + f" Se cere un plan nou ({new.id}), fără "
                       f"cadrele {', '.join(str(i + 1) for i in j.replace_cuts)} așa cum erau.")
             self._event(ed, None, j)
-            redo = Redo(new, j.model_copy(update={"elapsed_s": took}))
+            redo = Redo(new, first_j)
             redo.replan_s = time.monotonic() - t1
+            redo.keep_to = kept_dir  # AM: the verified first render waits there
             raise redo
         return safe(check)
+
+    def kept_dir(self, first_ed: c.Edit) -> Path:
+        from engine.queue import store as _store
+        return _store.clips_dir(self.ev.root) / f"{KEPT_PREFIX}{first_ed.id}"
+
+    def _remember_redo(self, conn, new: c.Edit, first_ed: c.Edit, first: c.ClipJudge,
+                       v1: dict, kept: Path) -> None:
+        """Inside the transaction that saves `new` (review A10 no. 3)."""
+        redos = db.get_meta(conn, "redos") or {}
+        redos[new.id] = {"first_edit": first_ed.model_dump(mode="json"),
+                         "first": first.model_dump(mode="json"), "first_v": v1,
+                         "kept": str(kept), "choice": None,
+                         "replan_s": getattr(self, "replan_s", 0.0) or 0.0}
+        db.set_meta(conn, "redos", redos)
+
+    def redo_rec(self, edit_id: str) -> dict:
+        return (db.get_meta(self.ev.conn, "redos") or {}).get(edit_id) or {}
+
+    def _choose_first(self, redo_id: str, kept: c.ClipJudge, status) -> dict:
+        """AM (review AJ no. 1): the choice "the first render enters" is written
+        before the first render is brought back, so a retry or a restart brings it
+        back again without a new render of the redo or a new judgement."""
+        conn = self.ev.conn
+        choice = {"judge": kept.model_dump(mode="json"),
+                  "status": status.value if status is not None else None}
+        with db.write(conn):
+            redos = db.get_meta(conn, "redos") or {}
+            if redo_id in redos:
+                redos[redo_id]["choice"] = choice
+                db.set_meta(conn, "redos", redos)
+        return choice
+
+    def redo_of(self, ed: c.Edit) -> tuple[c.Edit, c.ClipJudge, float] | None:
+        """Review AW no. 1: (first edit, first verdict, replanning seconds) of a
+        replacement edit, as kept when it was made; None for a first edit."""
+        got = (db.get_meta(self.ev.conn, "redos") or {}).get(ed.id)
+        if not got:
+            return None
+        return (c.Edit.model_validate(got["first_edit"]), c.ClipJudge.model_validate(got["first"]),
+                float(got.get("replan_s") or 0.0))
 
     def replan(self, ed: c.Edit, forbidden: list[tuple]) -> c.Edit:
         from engine.edit import data as edit_data
         t0 = time.monotonic()
         timings: dict = {}
-        new = edit_data.make_edit(self.ev, ed.moment_id, timings=timings, forbidden=forbidden)
+        # review AW no. 3: the redo holds the only render slot, so it plans on the
+        # stored camera answer or the local measure, never a new request
+        new = edit_data.make_edit(self.ev, ed.moment_id, timings=timings, forbidden=forbidden,
+                                  stored_only=True)
         new = new.model_copy(update={"id": ed.id + REDO_SUFFIX})
         self.replan_s = round(time.monotonic() - t0, 2)
         return new
@@ -274,13 +328,16 @@ class Renderer:
                         for i in first.replace_cuts if 0 <= i < len(first_ed.cuts)]
             v = self._judge(tmp, ed, clip_id)
             took = round(time.monotonic() - t0, 2)
-            # AJ, do no harm: the redone render enters only if it is better than the first
+            # AJ, do no harm: the redone render enters only if it is better than the first;
+            # AM: the first verdict is read from the redo's record (it survives restarts),
+            # and without it nothing proves the redo better
             from engine.judge.compare import better
             cfg = self.judge_cfg()
-            v1 = (getattr(self, "first_v", {}) or {}).get(ed.moment_id)
-            ok, why = better(v1, v, cfg) if v1 else (True, "")
+            v1 = self.redo_rec(ed.id).get("first_v") or \
+                (getattr(self, "first_v", {}) or {}).get(ed.moment_id)
+            ok, why = better(v1, v, cfg) if v1 else (False, "primul verdict nu mai e păstrat")
             if not ok:
-                status = first_status(v1, cfg)
+                status = first_status(v1, cfg) if v1 else c.ClipStatus.review
                 kept = first.model_copy(update={
                     "reason": f"{first.reason} Refacerea nu a fost mai bună ({why}); "
                               "a intrat primul clip, neschimbat.",
@@ -311,10 +368,11 @@ class Renderer:
             return j, status, {"judge": round(first.elapsed_s + took, 2), "redo": round(redo_s, 2)}
         return safe(check)
 
-    def keep_first(self, ed: c.Edit, kept: tuple):
+    def keep_first(self, ed: c.Edit, kept: tuple, v1: dict | None = None):
         """AJ: the check of the first edit rendered again after a redo that was not
-        better: no new judgement; the first verdict is written next to the clip."""
-        v1 = (getattr(self, "first_v", {}) or {}).get(ed.moment_id)
+        better (AM: only when the kept first render is gone): no new judgement; the
+        first verdict is written next to the clip."""
+        v1 = v1 or (getattr(self, "first_v", {}) or {}).get(ed.moment_id)
 
         def check(tmp: Path):
             try:
@@ -329,6 +387,56 @@ class Renderer:
                 pass
             return kept
         return check
+
+    def _second(self, first_ed: c.Edit, new: c.Edit, first: c.ClipJudge, m: dict, prof,
+                clip_id: str, redo_s: float) -> tuple[c.Clip, c.Edit]:
+        """AW + AJ + AM: the replacement rendered and compared with the first; the
+        first render enters when the redo is not better or does not come out (review
+        AJ no. 1: a failed ffmpeg during the redo never makes a fresh job or `-r-r`)."""
+        from engine.render.edit import render_edit
+        conn = self.ev.conn
+        rec = self.redo_rec(new.id)
+        choice = rec.get("choice")
+        if choice is None:
+            try:
+                return render_edit(conn, self.ev.root, new, m, self.ev.sources(), prof,
+                                   now_t=self.ev.now_t, clip_id=clip_id,
+                                   check=self.check_second(first_ed, new, first, clip_id,
+                                                           redo_s)), new
+            except KeepFirst as keep:  # AJ: the redo was not better: the first edit enters
+                choice = self._choose_first(new.id, keep.first, keep.status)
+            except _Interrupted:
+                raise
+            except Exception as exc:  # noqa: BLE001  the redo did not come out
+                v1 = rec.get("first_v")
+                status = first_status(v1, self.judge_cfg()) if v1 else c.ClipStatus.review
+                why = failure_text(exc)
+                kept = first.model_copy(update={
+                    "reason": f"{first.reason} Refacerea nu a ieșit ({why}); "
+                              "a intrat primul clip, neschimbat."})
+                choice = self._choose_first(new.id, kept, status)
+                self._event(first_ed, clip_id, kept)
+                self._say(f"Planul nou al fazei {new.moment_id} nu a ieșit ({why}). Intră primul "
+                          "clip, neschimbat" + (", „de văzut”." if status else "."))
+        return self._bring_back(first_ed, new, choice, m, prof, clip_id, redo_s), first_ed
+
+    def _bring_back(self, first_ed: c.Edit, new: c.Edit, choice: dict, m: dict, prof,
+                    clip_id: str, redo_s: float) -> c.Clip:
+        """The first render enters: the kept, verified one when it is there (no ffmpeg),
+        else the first edit rendered again without a judgement."""
+        from engine.render.edit import KEPT_FILE, adopt_kept, render_edit
+        rec = self.redo_rec(new.id)
+        kept_j = c.ClipJudge.model_validate(choice["judge"])
+        status = c.ClipStatus(choice["status"]) if choice.get("status") else None
+        extra = {"judge": kept_j.elapsed_s, "redo": round(redo_s, 2)}
+        kd = Path(rec.get("kept") or self.kept_dir(first_ed))
+        if (kd / KEPT_FILE).is_file():
+            return adopt_kept(self.ev.conn, self.ev.root, kd, clip_id, kept_j, status, extra, m,
+                              now_t=self.ev.now_t)
+        return render_edit(self.ev.conn, self.ev.root, first_ed, m, self.ev.sources(), prof,
+                           now_t=self.ev.now_t, clip_id=clip_id,
+                           check=self.keep_first(first_ed, (kept_j, status, extra),
+                                                 rec.get("first_v")))
 
     def queue(self) -> list[tuple[c.Edit, dict]]:
         """What waits to be rendered, in render order: "gata" first, then "de văzut"."""
@@ -356,25 +464,21 @@ class Renderer:
             return None  # a clip on demand is rendering: wait for the slot
         from engine.render.edit import render_edit
         prof = self.profiles.get(ed.profile_id, self.profiles["label"])
+        resumed = self.redo_of(ed) if self.judging else None
+        queued = ed  # the edit the failures count on (AM: the replacement, once it exists)
         try:
-            try:
-                clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
-                                   now_t=self.ev.now_t, clip_id=clip_id,
-                                   check=self.check_first(ed, m, clip_id) if self.judging else None)
-            except Redo as redo:  # AW: one new plan, rendered and judged again
-                first_ed, ed = ed, redo.edit
-                redo_s = getattr(redo, "replan_s", 0.0)
+            if resumed is not None:  # review AW no. 1: a replacement always gets the second check
+                first_ed, first, redo_s = resumed
+                clip, ed = self._second(first_ed, ed, first, m, prof, clip_id, redo_s)
+            else:
+                check = self.check_first(ed, m, clip_id) if self.judging else None
                 try:
                     clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
-                                       now_t=self.ev.now_t, clip_id=clip_id,
-                                       check=self.check_second(first_ed, ed, redo.first, clip_id, redo_s))
-                except KeepFirst as keep:  # AJ: the redo was not better: the first edit enters
-                    ed = keep.edit
-                    kept = (keep.first, keep.status, {"judge": keep.first.elapsed_s,
-                                                      "redo": round(redo_s, 2)})
-                    clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
-                                       now_t=self.ev.now_t, clip_id=clip_id,
-                                       check=self.keep_first(ed, kept))
+                                       now_t=self.ev.now_t, clip_id=clip_id, check=check)
+                except Redo as redo:  # AW: one new plan, rendered and judged again
+                    queued = redo.edit
+                    clip, ed = self._second(ed, redo.edit, redo.first, m, prof, clip_id,
+                                            getattr(redo, "replan_s", 0.0))
         except _Interrupted:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -382,7 +486,7 @@ class Renderer:
             # that times out, a missing program or a full disk are failures of
             # this clip, not of the process: retried, then the moment is dropped
             # with the reason, and the later edits still get their clips
-            self._failed(ed, m, failure_text(exc))
+            self._failed(queued, m, failure_text(exc))
             return None
         finally:
             store.release_render(conn, clip_id)

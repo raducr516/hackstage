@@ -231,7 +231,9 @@ def test_the_render_follows_the_whole_trajectory(tmp_path):
     start = float(subprocess.run([ffprobe_bin(), "-v", "error",
                                   "-show_entries", "stream=start_time", "-of", "csv=p=0", str(src)],
                                  capture_output=True, text=True).stdout.split()[0])
-    cp = re_.CutPlan(None, Span([src], start, start + 4.0), 120, 0, box, move)
+    from types import SimpleNamespace  # A10: a source with its size takes the 1/3-pixel road
+    cp = re_.CutPlan(SimpleNamespace(width=1280, height=720), Span([src], start, start + 4.0), 120, 0,
+                     box, move)
     sound = Span([src], start, start + 4.0)
     cmd = re_.build_edit_command(ffmpeg_bin(), [cp], sound, 120)
     cmd = [x for x in cmd]
@@ -249,6 +251,15 @@ def test_the_render_follows_the_whole_trajectory(tmp_path):
     centres = [float(np.argmax(f[96].astype(float))) for f in frames[::10]]
     off = [abs(x - 54) for x in centres]
     assert max(off) <= 5, centres  # within 5 of 108 columns: 50 px of 1080
+    # A10 (review 19:00): the window moves on every frame, no stair steps: the bar's
+    # sub-pixel centre (weighted, full width) moves less than 2 output pixels per frame
+    full = subprocess.run([ffmpeg_bin(), "-v", "error", "-i", str(tmp_path / "clean.mp4"),
+                           "-vf", "crop=1080:8:0:956,format=gray", "-f", "rawvideo", "-"],
+                          capture_output=True, timeout=60).stdout
+    rows = np.frombuffer(full, dtype=np.uint8).reshape(-1, 8, 1080).mean(axis=1)
+    xs = np.arange(1080)
+    cen = [(r * xs).sum() / max(r.sum(), 1) for r in rows.astype(float)]
+    assert max(abs(b - a) for a, b in zip(cen[1:-1], cen[2:])) < 2.0
 
 
 # ---------------------------------------------------------------- the people's rules (block A9)

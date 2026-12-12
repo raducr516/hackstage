@@ -48,7 +48,9 @@ Nu antrenăm modele. Ponderile publicate se încarcă exclusiv din cache-ul loca
 | RT-DETRv2 R18, `PekingU/rtdetr_v2_r18vd` (revizia `5650961`) | detecția persoanelor (`engine/signals/people.py`, A9) | Apache-2.0 | metadatele Hugging Face (`license: apache-2.0`) |
 | YuNet, `face_detection_yunet_2023mar.onnx` | detecția fețelor și gurii (`engine/signals/people.py`, A9) | MIT (Shiqi Yu) | `opencv/opencv_zoo` (`models/face_detection_yunet/LICENSE`); fișier local în `~/.cache/grefier/models/` |
 
-Nu folosim niciun model local de limbaj sau imagine-text (renunțat la 16:38, `STATE-A.md`), nici Whisper, MediaPipe, madmom (doar necomercial), Ultralytics YOLO (AGPL-3.0) sau Demucs.
+Din blocul A10 (tag `am`, unit în `main` la punctul de control C6) se adaugă al șaselea model: Whisper large-v3-turbo (`mlx-community/whisper-large-v3-turbo`, MIT), pentru subtitrările pe porțiunile vorbite, încărcat tot doar din cache-ul local și doar când clipul are vorbire.
+
+Nu folosim niciun model local de limbaj sau imagine-text (renunțat la 16:38, `STATE-A.md`), nici MediaPipe, madmom (doar necomercial), Ultralytics YOLO (AGPL-3.0) sau Demucs.
 
 ## Programe folosite ca proces separat
 
@@ -97,6 +99,8 @@ Licențe cu obligații (folosite nemodificate, ca biblioteci separate):
 Nicio licență GPL, AGPL sau „doar necomercial” printre pachetele Python instalate. Cele 20 de pachete din `uv.lock` neinstalate pe Mac sunt doar pentru Linux/Windows (`triton`, `cuda-*`, `nvidia-*` proprietar NVIDIA, `colorama`) și nu se folosesc.
 
 **Diferență de integrat de pe `origin/work-a` (`e9f5c6d`, tag `aw`)**: adaugă dependența directă `anthropic>=2.20.0` (versiunea `2.20.0` în `uv.lock`, încă neunită și neinstalată pe `work-b`). După unire, metadatele și dependențele tranzitive ale `anthropic` se verifică în `.venv` și se adaugă în tabelul de mai sus.
+
+**Adăugate de motor și unite în `main` la punctele de control C4–C6 (tag `am`, 12 decembrie, 19:41)**, după metadatele din `.venv`: `anthropic` 2.20.0 (Apache-2.0), acum instalat; `mlx-whisper` 0.4.3 (MIT) cu `mlx` 0.32.5 (MIT), `numba` 0.68.1 (BSD), `llvmlite` 0.50.0 (BSD-2-Clause și Apache-2.0 cu excepția LLVM) și `tiktoken` 0.14.0 (MIT), pentru subtitrări. Fonturile stratului de text de pe clip: Archivo (SemiBold, ExtraBold) și Archivo Black, SIL Open Font License 1.1, cu textele licenței în `assets/fonts/OFL.txt` și `assets/fonts/OFL-ArchivoBlack.txt`. Dependențele tranzitive ale acestor pachete nu sunt încă trecute în tabelul de mai sus.
 
 ## Pachetele npm (`web/`)
 

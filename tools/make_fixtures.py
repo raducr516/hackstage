@@ -36,7 +36,13 @@ def dump(model_or_list, name: str, folder: Path = FIX) -> None:
     )
 
 
+def styles() -> dict:
+    """A10: the style of each profile, from config/styles.json."""
+    return json.loads((ROOT / "config" / "styles.json").read_text(encoding="utf-8"))
+
+
 def profiles() -> list[c.Profile]:
+    st = styles()
     return [
         c.Profile(
             id="label", name="Label",
@@ -44,6 +50,7 @@ def profiles() -> list[c.Profile]:
                 weights=c.ScoreWeights(), min_len_s=15, max_len_s=35,
                 target_len_s=25, borrowed_shots=False,
             ),
+            style=st["label"],
         ),
         c.Profile(
             id="ugc", name="UGC",
@@ -51,6 +58,7 @@ def profiles() -> list[c.Profile]:
                 weights=c.ScoreWeights(hook=30, strength=25, clarity=15, reaction=20, quality=10),
                 min_len_s=10, max_len_s=25, target_len_s=15, borrowed_shots=True,
             ),
+            style=st["ugc"],
         ),
     ]
 
@@ -266,12 +274,18 @@ def judgements() -> list[c.ClipJudged]:
 
 
 def clips(duration: float) -> list[c.Clip]:
-    texts = c.ClipTexts(top_text="Când a picat drop-ul",
-                        post_text="Drop-ul serii. Montat automat cu AI.", name_band="")
+    texts = c.ClipTexts(top_text="Solistul cu șapcă aprinde sala la refren",
+                        post_text="Drop-ul serii. Montat automat cu AI.",
+                        name_band="Before You Accuse Me · cinestudy, sesiune live",
+                        top_origin="claude", top_local="Drop-ul piesei")
+    lay = c.TextLayout(top_slot="top", top_size_px=64, top_lines=2)
     base = dict(moment_id="mom-0001", edit_id="edit-0001", profile_id="label",
                 rights="own", texts=texts, duration_s=round(duration, 3))
     return [
-        c.Clip(id="clip-0001", style_id="label-default", status="ready",
+        c.Clip(id="clip-0001", style_id="label", status="ready", text_rev=1, text_layout=lay,
+               subtitles=[c.SubtitleCue(id="cue-1", start_s=1.0, end_s=2.4, text="Mulțumim, București!",
+                                        words=[c.SubtitleWord(start_s=1.0, end_s=1.8, text="Mulțumim,"),
+                                               c.SubtitleWord(start_s=1.8, end_s=2.4, text="București!")])],
                files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
                                  final="/media/clips/clip-0001/final.mp4",
                                  poster="/media/clips/clip-0001/poster.jpg"),
@@ -280,13 +294,15 @@ def clips(duration: float) -> list[c.Clip]:
                judge=c.ClipJudge(verdict="good", reason="Bun.", model="claude-opus-5-5",
                                  elapsed_s=5.4, cost_usd=0.019, checked_at=at(118)),
                created_at=at(118), **base),
-        c.Clip(id="clip-0002", style_id="label-noapte", status="review",
+        c.Clip(id="clip-0002", style_id="ugc", status="review", text_rev=2,
+               text_layout=c.TextLayout(top_slot="per_cut", top_size_px=60, top_lines=2,
+                                        per_cut=["top", "low", "top"], covers=[1]),
                files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
                                  final="/media/clips/clip-0002/final.mp4",
                                  poster="/media/clips/clip-0002/poster.jpg"),
                timings_s={"text": 5.2, "judge": 11.3, "redo": 3.1, "total": 22.4, "latency": 71.6},
                judge=judge_after_redo(), created_at=at(131), **base),
-        c.Clip(id="clip-0003", style_id="label-default", status="rendering",
+        c.Clip(id="clip-0003", style_id="label", status="rendering",
                files=c.ClipFiles(), timings_s={}, created_at=at(170), **base),
     ]
 
@@ -335,7 +351,7 @@ def chat() -> c.Chat:
 
 def cost() -> c.Cost:
     return c.Cost(mode="local", spent_usd=1.6123, spent_last_hour_usd=0.4021,
-                  cap_total_usd=60, cap_hour_usd=6, calls=5, requests_total=41,
+                  cap_total_usd=90, cap_hour_usd=90, calls=5, requests_total=41,
                   evening_spent_usd=0.1312, evening_by_use={"vision": 0.0652, "judge": 0.066})
 
 

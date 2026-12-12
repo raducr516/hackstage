@@ -369,12 +369,12 @@ def release(conn: sqlite3.Connection, moment_id: str) -> None:
 
 
 def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.Source],
-         a: float, b: float, note=None) -> dict | None:
+         a: float, b: float, note=None, stored_only: bool = False) -> dict | None:
     """Claude's table of the cameras for one moment: the stored one, else one new
     request (when allowed), else None (the local measure decides). `note(text)`
     writes to the journal."""
     have = stored(conn, moment_id)
-    if have is not None:
+    if have is not None or stored_only:  # review AW no. 3: a redo never asks again
         return have
     ok, why = vision_allowed(conn)
     if not ok:

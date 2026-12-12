@@ -78,7 +78,9 @@ def test_profiles_label_and_ugc():
     for p in profiles.values():
         w = p.rules.weights
         assert w.hook + w.strength + w.clarity + w.reaction + w.quality == 100
-        assert p.style is None  # style is added by block A10
+        # A10: every profile has its style; the fonts are in the project folder
+        assert p.style and all(k in p.style for k in ("safe_zones", "top_text", "band", "mark"))
+        assert p.style["mark"]["text"] == "montat automat cu AI"
 
 
 def test_event_types_match_payload_map():

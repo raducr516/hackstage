@@ -351,7 +351,17 @@ def _fake_render(made):
         tmp.mkdir(parents=True, exist_ok=True)
         (tmp / "clean.mp4").write_bytes(b"not a video")
         made.append(ed)
-        judged, status, extra = check(tmp) if check else (None, None, {})
+        try:
+            judged, status, extra = check(tmp) if check else (None, None, {})
+        except BaseException as exc:  # AM: as render_edit, a render dropped for a redo is kept
+            if getattr(exc, "keep_to", None) is not None:
+                from engine.render.edit import keep_render
+                keep_render(tmp, Path(exc.keep_to), c.Clip(
+                    id=clip_id, moment_id=ed.moment_id, edit_id=ed.id, profile_id="label",
+                    style_id="plain", files=c.ClipFiles(), status="ready", rights="own",
+                    texts=c.ClipTexts(top_text="", post_text=""), duration_s=9.0,
+                    timings_s={"total": 1.0}, created_at="2026-12-12T18:00:00+02:00"))
+            raise
         clip = c.Clip(id=clip_id, moment_id=ed.moment_id, edit_id=ed.id, profile_id="label",
                       style_id="plain", files=c.ClipFiles(), status=status or "ready", rights="own",
                       texts=c.ClipTexts(top_text="", post_text=""), duration_s=9.0,
@@ -379,12 +389,12 @@ def _verdict_on_cut(i, code="body_only"):
     return {"verdict": "de refăcut", "replace_cuts": [i], "reason": "De refăcut: 1 probleme.",
             "reasons": [f"Cadrul {i + 1} (a, 3,0–6,0 s): în cadru se văd doar haine, păr sau o "
                         "imagine neclară, fără față."], "elapsed_s": 0.1, "cost_usd": 0.02,
-            "model": claude.MODEL, "clip_start_t": 0.0, "cuts": _cuts({i: code}), "sound": None}
+            "model": claude.MODEL, "clip_start_t": 0.0, "cuts": _cuts({i: code}), "sound": {"defects": []}}
 
 
 def _good():
     return {"verdict": "bun", "replace_cuts": [], "reasons": [], "reason": "Bun.", "elapsed_s": 0.1,
-            "clip_start_t": 0.0, "cuts": _cuts({}), "sound": None}
+            "clip_start_t": 0.0, "cuts": _cuts({}), "sound": {"defects": []}}
 
 
 @pytest.mark.parametrize("second", ["redo", "good"])
@@ -396,7 +406,7 @@ def test_a_redo_makes_one_new_plan_without_the_cut_then_enters_to_be_seen(tmp_pa
     made, plans = [], []
     monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
 
-    def make_edit(ev_, moment_id, timings=None, forbidden=None):
+    def make_edit(ev_, moment_id, timings=None, forbidden=None, **kw):
         plans.append(forbidden)
         old = edit_data.edits(ev_.conn)[0]
         cuts = list(old.cuts)
@@ -415,8 +425,9 @@ def test_a_redo_makes_one_new_plan_without_the_cut_then_enters_to_be_seen(tmp_pa
     assert made[1].cuts[1].source_id != first.cuts[1].source_id     # not used as it was
     if second == "redo":
         # AJ, do no harm: the redo is not better (the same defect): the first render
-        # enters, unchanged, with the first judgement, for a person (a hard defect)
-        assert [e.id for e in made] == [first.id, first.id + "-r", first.id]
+        # enters, unchanged, with the first judgement, for a person (a hard defect);
+        # AM: the kept first render enters, without a third render
+        assert [e.id for e in made] == [first.id, first.id + "-r"]
         assert clip.edit_id == first.id and clip.status == c.ClipStatus.review
         assert clip.judge.verdict == "redo" and clip.judge.attempt == 1
         assert clip.judge.reasons and "doar haine" in clip.judge.reasons[0]
@@ -445,7 +456,7 @@ def test_nothing_can_replace_the_cut_no_second_render_and_to_be_seen(tmp_path, m
     made = []
     monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
     monkeypatch.setattr(edit_data, "make_edit",
-                        lambda ev_, mid, timings=None, forbidden=None: edit_data.edits(ev_.conn)[0])
+                        lambda ev_, mid, timings=None, forbidden=None, **kw: edit_data.edits(ev_.conn)[0])
     r = rl.Renderer(ev, judge=True)
     monkeypatch.setattr(r, "_judge", lambda tmp, ed, clip_id: _verdict_on_cut(1))
     clip = r.step()

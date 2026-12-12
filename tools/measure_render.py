@@ -133,7 +133,8 @@ def measure_clip(clip: dict, edit, sources: dict, folder: Path) -> tuple[list[st
     from engine.render.edit import crop_box, frame_bounds
     from engine.render.verify import sound_gaps
     lines, bad = [], []
-    ks = frame_bounds(edit)
+    FPS = float(clip.get("fps") or 30)  # A10: the clip keeps its sources' rate
+    ks = frame_bounds(edit, FPS)
     clean = folder / "clean.mp4"
     final = folder / "final.mp4"
     frames = gray_frames(clean)

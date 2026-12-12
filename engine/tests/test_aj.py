@@ -81,7 +81,7 @@ def _run(tmp_path, monkeypatch, verdicts, new_source="b"):
     made = []
     monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
 
-    def make_edit(ev_, moment_id, timings=None, forbidden=None):
+    def make_edit(ev_, moment_id, timings=None, forbidden=None, **kw):
         old = edit_data.edits(ev_.conn)[0]
         cuts = list(old.cuts)
         cuts[1] = cuts[1].model_copy(update={"source_id": new_source})
@@ -98,8 +98,9 @@ def test_a_rejected_face_then_a_rejected_replacement_the_first_render_enters(tmp
     first_v = _verdict_on_cut(1, "face_cut")
     second_v = _verdict_on_cut(1, "body_only")        # the replacement: only a shirt
     clip, made, first, rl, ev = _run(tmp_path, monkeypatch, [first_v, second_v])
-    assert [e.id for e in made] == [first.id, first.id + "-r", first.id]
-    assert clip.edit_id == first.id and made[-1] == first      # the first plan, unchanged
+    # AM: the verified first render was kept and enters as it is, without a third render
+    assert [e.id for e in made] == [first.id, first.id + "-r"]
+    assert clip.edit_id == first.id and made[0] == first       # the first plan, unchanged
     assert clip.judge.verdict == "redo" and clip.judge.attempt == 1
     assert clip.judge.reasons == first_v["reasons"]            # the first judgement's reasons
     assert clip.status == c.ClipStatus.review                  # a cut face is left: a person looks
