@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.6.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.8.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.6.0";
+export const CONTRACT_VERSION = "0.8.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
@@ -49,7 +49,11 @@ export interface ProfileRules {
 export interface Profile { id: string; name: string; rules: ProfileRules; style?: unknown | null }
 
 export interface CropKey { t: number; cx: number; cy: number; w: number }
-export interface Cut { source_id: string; start_t: number; end_t: number; angle: Angle; beats: number; borrowed: boolean; crop: CropKey[]; visibility: number; reason: string }
+export interface Cut {
+  source_id: string; start_t: number; end_t: number; angle: Angle; beats: number;
+  borrowed: boolean; crop: CropKey[]; visibility: number; reason: string;
+  picture_start_t?: number | null; offset_s?: number | null;
+}
 export interface Edit { id: string; moment_id: string; profile_id: string; tempo_bpm?: number | null; clip_start_t: number; clip_end_t: number; audio_source_id: string; cuts: Cut[] }
 
 export interface Clip {

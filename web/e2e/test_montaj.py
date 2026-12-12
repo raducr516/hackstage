@@ -174,7 +174,7 @@ def test_montaj_1920(app_url):
             assert got == f"{round(moment['score'][key])}/{maxes[key]}", (key, got)
         conf = f"{moment['confidence']:.2f}".replace(".", ",")
         assert page.get_by_test_id("confidence").inner_text().startswith(conf)
-        assert page.get_by_test_id("safe-zones").is_visible()
+        assert page.get_by_label("Zone rezervate").is_checked()
         assert page.get_by_test_id("approve").is_enabled()
         box = page.locator("[data-testid=panel-program] .aspect-\\[9\\/16\\]").bounding_box()
         assert box and abs(box["width"] / box["height"] - 9 / 16) < 0.01

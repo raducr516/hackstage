@@ -1,6 +1,6 @@
 // Desenul cronologiei pe canvas. Pur față de DOM: primește contextul, scena, vederea, și
 // întoarce ce a desenat (dreptunghiurile), pentru clic, hover și teste.
-import { duration, wallClock } from "@/lib/format";
+import { duration, num, wallClock } from "@/lib/format";
 import { barAt, momentTitle } from "@/lib/derive";
 import type { MomentStatus } from "@/lib/contract";
 import {
@@ -86,9 +86,15 @@ function rulerLabel(s: Scene, t: number, step: number): string {
 
 export interface RulerBar { t: number; bar: number; label: string | null }
 
+/** Tempoul efectiv al cronologiei: când există un montaj activ cu `tempo_bpm == null`, nu cădem pe tempoul sursei. */
+function effectiveTempo(s: Scene): number | null {
+  if (s.edit) return s.edit.tempo_bpm ?? null;
+  return s.beats?.tempo_bpm ?? null;
+}
+
 /** Măsurile riglei în modul „clipul”, folosind exact barAt (aceeași funcție ca în „De ce așa”). */
 export function clipRulerBars(s: Scene, v: View, width: number): RulerBar[] {
-  const tempo = s.edit?.tempo_bpm ?? s.beats?.tempo_bpm;
+  const tempo = effectiveTempo(s);
   if (s.mode !== "clip" || !tempo) return [];
   const t0 = v.t0, t1 = v.t0 + width / v.pps;
   const bars = downbeats(s.beats, t0, t1);
@@ -100,7 +106,9 @@ export function clipRulerBars(s: Scene, v: View, width: number): RulerBar[] {
   for (const t of bars) {
     const n = barAt(s.beats ?? undefined, t, tempo);
     if (n == null) continue;
-    const show = firstBar == null ? (n - 1) % every === 0 : Math.abs(n - firstBar) % every === 0;
+    const show = firstBar == null
+      ? (n - 1) % every === 0
+      : (Math.abs(n - firstBar) % every === 0 && !(barPx < 84 && n === firstBar + 1));
     out.push({ t, bar: n, label: show ? (n === firstBar ? `măsura ${n}` : String(n)) : null });
   }
   return out;
@@ -122,8 +130,8 @@ function ruler(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row) {
     if (b > a) hatch(ctx, a, row.y, b - a, row.h, "rgba(176,174,168,0.22)");
   }
 
-  const tempo = s.edit?.tempo_bpm ?? s.beats?.tempo_bpm;
-  const bars = downbeats(s.beats, t0, t1);
+  const tempo = effectiveTempo(s);
+  const bars = tempo ? downbeats(s.beats, t0, t1) : [];
   const barPx = tempo ? (240 / tempo) * v.pps : 0;
 
   if (s.mode === "clip" && bars.length && tempo) {
@@ -188,8 +196,8 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
       ctx.fillRect(a, row.y + 1, b - a, row.h - 2);
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = sel ? C.accent : "rgba(240,239,236,0.34)";
-      ctx.lineWidth = sel ? 2 : 1;
+      ctx.strokeStyle = sel ? C.accent : "rgba(240,239,236,0.50)";
+      ctx.lineWidth = sel ? 2 : 1.5;
       ctx.strokeRect(a + 0.5, row.y + 1.5, Math.max(1, b - a - 1), row.h - 3);
       ctx.restore();
     } else if (isMuted) {
@@ -279,7 +287,7 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     ctx.fillRect(bx, by, w, 18);
     ctx.fillStyle = "#0b0b0c";
     ctx.fillText(label, bx + 5, by + 9.5);
-    hits.push({ kind: "marker", id: `marker-${j.seq}`, t0: j.t, t1: j.t, x0: x - 3, x1: bx + w, y0: by, y1: by + 18 });
+    hits.push({ kind: "marker", id: j.id, t0: j.t, t1: j.t, x0: x - 3, x1: bx + w, y0: by, y1: by + 18 });
   }
 
   // titlurile fazelor, deasupra curbei și a marcajelor, pe un fond ca să rămână lizibile
@@ -289,8 +297,8 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     const isMuted = m.status === "expired" || m.status === "dropped";
     const baseText = `${momentTitle(m)} · ${Math.round(m.score_total)}`;
     const fullText = isPending ? `${baseText} · în așteptare` : baseText;
-    const text = (isPending && ctx.measureText(fullText).width <= b - a - 12)
-      ? fullText
+    const text = isPending
+      ? (ctx.measureText(fullText).width <= b - a - 12 ? fullText : fit(ctx, `◌ ${baseText}`, b - a - 12))
       : fit(ctx, baseText, b - a - 12);
     if (!text) continue;
     const w = ctx.measureText(text).width;
@@ -362,7 +370,10 @@ function blocks(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, rows: Row[], 
       }
       if (b.kind === "cut" && h >= 16) {
         ctx.font = FONT_BOLD;
-        const label = b.beats ? `${b.beats} b` : "";
+        const hasTempo = s.edit ? s.edit.tempo_bpm != null : false;
+        const label = hasTempo
+          ? (b.beats ? `${num(b.beats, b.beats % 1 ? 1 : 0)} b` : "")
+          : (s.edit ? `${num(b.t1 - b.t0, 1)} s` : "");
         const text = label ? fit(ctx, label, w - 10) : "";
         if (text) { ctx.fillStyle = "#0b0b0c"; ctx.fillText(text, bx + 5, y0 + h / 2 + 0.5); }
       }

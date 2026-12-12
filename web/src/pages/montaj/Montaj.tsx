@@ -21,17 +21,17 @@ export function Montaj() {
       <Group orientation="vertical" id="montaj-v" className="h-full">
         <Panel id="top" defaultSize="72%" minSize="40%">
           <Group orientation="horizontal" id="montaj-h" className="h-full">
-            <Panel id="sources" defaultSize="23%" minSize={280}><SourcesPanel /></Panel>
+            <Panel id="sources" defaultSize="20%" minSize={260}><SourcesPanel /></Panel>
             <Handle dir="x" />
-            <Panel id="program" defaultSize="38%" minSize={560}><ProgramPanel /></Panel>
+            <Panel id="program" defaultSize="41%" minSize={520}><ProgramPanel /></Panel>
             <Handle dir="x" />
             <Panel id="right" defaultSize="39%" minSize={420}>
               <Group orientation="vertical" id="montaj-right" className="h-full">
-                <Panel id="moments" defaultSize="42%" minSize={180}><MomentsPanel /></Panel>
+                <Panel id="moments" defaultSize="38%" minSize={170}><MomentsPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="why" defaultSize="33%" minSize={120}><WhyPanel /></Panel>
+                <Panel id="why" defaultSize="32%" minSize={120}><WhyPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="clips" defaultSize="25%" minSize={120}><ClipListPanel /></Panel>
+                <Panel id="clips" defaultSize="30%" minSize={120}><ClipListPanel /></Panel>
               </Group>
             </Panel>
           </Group>

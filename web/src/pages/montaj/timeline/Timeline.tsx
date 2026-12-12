@@ -3,7 +3,7 @@ import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { createMarker, mediaUrl } from "@/lib/api";
-import { ANGLE_LABEL, momentTitle } from "@/lib/derive";
+import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle, playbackOffsetS, programTarget } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -13,6 +13,7 @@ import {
 import { clipRulerBars, paint, type Hit } from "./draw";
 
 const THUMB_CACHE_LIMIT = 180;
+const ASTA_DEBOUNCE_MS = 400;
 
 /** Cronologia pe canvas (B4): modurile „seara” și „clipul”, zoom/derulare, clic pe fază și pe cadru. */
 export function TimelinePanel() {
@@ -32,37 +33,57 @@ export function TimelinePanel() {
 
   const selectedClipId = useGrefier((s) => s.selectedClipId);
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
+  const localMarkers = useGrefier((s) => s.localMarkers);
   const programSeek = useGrefier((s) => s.programSeek);
   const selectMoment = useGrefier((s) => s.selectMoment);
   const seekProgram = useGrefier((s) => s.seekProgram);
   const addLocalMarker = useGrefier((s) => s.addLocalMarker);
   const [astaNote, setAstaNote] = useState<string | null>(null);
   const [astaBusy, setAstaBusy] = useState(false);
+  const astaInFlightRef = useRef(false);
+  const astaLastTriggerRef = useRef(0);
+  const astaAbortRef = useRef<AbortController | null>(null);
 
   const markAsta = useCallback(async () => {
+    const nowMs = Date.now();
+    if (astaInFlightRef.current) return;
+    if (nowMs - astaLastTriggerRef.current < ASTA_DEBOUNCE_MS) return;
     const cur = useGrefier.getState().state;
-    if (!cur || astaBusy) return;
+    if (!cur) return;
+    astaLastTriggerRef.current = nowMs;
     const t = cur.clock.now_t;
     if (cur.clock.mode === "example") {
       addLocalMarker(t, "Asta!");
       setAstaNote("Mod exemplu: marcaj doar pe ecran");
       return;
     }
+    const reqStartedAt = cur.clock.started_at;
+    const controller = new AbortController();
+    astaAbortRef.current = controller;
+    astaInFlightRef.current = true;
     setAstaBusy(true);
     try {
-      const res = await createMarker({ t, text: "Asta!" });
+      const res = await createMarker({ t, note: "Asta!" }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (useGrefier.getState().state?.clock.started_at !== reqStartedAt) return;
       if ("fallback" in res) {
         addLocalMarker(t, "Asta!");
-        setAstaNote("Marcaj local (ruta serverului vine la A6)");
+        setAstaNote("Marcaj local (server fără /api/markers)");
       } else {
         setAstaNote("Marcaj trimis");
       }
     } catch (e) {
+      if (controller.signal.aborted) return;
+      if (useGrefier.getState().state?.clock.started_at !== reqStartedAt) return;
       setAstaNote((e as Error).message);
     } finally {
-      setAstaBusy(false);
+      if (astaAbortRef.current === controller) {
+        astaAbortRef.current = null;
+        astaInFlightRef.current = false;
+        setAstaBusy(false);
+      }
     }
-  }, [addLocalMarker, astaBusy]);
+  }, [addLocalMarker]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,33 +97,54 @@ export function TimelinePanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [markAsta]);
 
-  useEffect(() => { setAstaNote(null); }, [startedAt]);
+  useEffect(() => {
+    setAstaNote(null);
+    return () => {
+      astaAbortRef.current?.abort();
+      astaAbortRef.current = null;
+      astaInFlightRef.current = false;
+      astaLastTriggerRef.current = 0;
+      setAstaBusy(false);
+    };
+  }, [startedAt]);
 
-  const clip = useMemo(() => {
-    if (!clips) return null;
-    if (selectedClipId) {
-      const c = clips.find((x) => x.id === selectedClipId);
-      if (c) return c;
-    }
-    const viewable = clips.filter((c) => c.status !== "rendering" && c.status !== "rejected");
-    return viewable[viewable.length - 1] ?? clips[clips.length - 1] ?? null;
-  }, [clips, selectedClipId]);
-
-  const edit = useMemo(
-    () => (edits && clip?.edit_id ? edits.find((e) => e.id === clip.edit_id) ?? null : null),
-    [edits, clip],
+  const target = useMemo(
+    () => programTarget(
+      clips && edits && moments ? { clips, edits, moments } : null,
+      selectedClipId,
+      selectedMomentId,
+    ),
+    [clips, edits, moments, selectedClipId, selectedMomentId],
   );
+  const clip = target.clip;
+  const edit = target.edit;
 
   const [mode, setMode] = useState<Mode>("evening");
-  const effectiveMode: Mode = mode === "clip" && !clip ? "evening" : mode;
-  const activeMomentId = selectedMomentId ?? clip?.moment_id ?? null;
-  const selectedCutId = clip && edit && programSeek?.clipId === clip.id && programSeek.cutIndex != null
+  const effectiveMode: Mode = mode === "clip" && !clip && !edit ? "evening" : mode;
+  const activeMomentId = useMemo(
+    () => activeMoment(moments ? { moments } : null, selectedMomentId)?.id ?? null,
+    [moments, selectedMomentId],
+  );
+  const seekMatches = !!programSeek && (
+    (!!clip && programSeek.clipId === clip.id && (!programSeek.editId || (!!edit && clip.edit_id === edit.id && programSeek.editId === edit.id)))
+    || (!clip && !!edit && programSeek.editId === edit.id)
+  );
+  const selectedCutId = edit && seekMatches && programSeek.cutIndex != null
     ? `${edit.id}#${programSeek.cutIndex}` : null;
+
+  // La clic pe un rând din „De ce așa”, comutăm automat Cronologia pe „Clipul” ca evidențierea cadrului să fie vizibilă
+  const seekNonce = programSeek?.nonce ?? 0;
+  const seekFocusTimeline = !!programSeek?.focusTimeline;
+  useEffect(() => {
+    if (seekNonce > 0 && seekFocusTimeline && (clip || edit)) {
+      setMode("clip");
+    }
+  }, [seekNonce, seekFocusTimeline, clip, edit]);
 
   const scene = useMemo<Scene | null>(() => {
     if (!hasState || !shots || !moments || !journal || !signals || !beats || !sources) return null;
-    return buildScene({ shots, moments, journal, signals, beats, sources, startedAt }, effectiveMode, clip, edit);
-  }, [hasState, shots, moments, journal, signals, beats, sources, startedAt, effectiveMode, clip, edit]);
+    return buildScene({ shots, moments, journal, localMarkers, signals, beats, sources, startedAt }, effectiveMode, clip, edit);
+  }, [hasState, shots, moments, journal, localMarkers, signals, beats, sources, startedAt, effectiveMode, clip, edit]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -129,8 +171,8 @@ export function TimelinePanel() {
     [size.h, rows],
   );
 
-  // resetăm auto-fit când schimbăm modul, clipul în modul „clipul” sau seara
-  const clipKey = effectiveMode === "clip" ? clip?.id ?? "" : "";
+  // resetăm auto-fit când schimbăm modul, clipul/montajul în modul „clipul” sau seara
+  const clipKey = effectiveMode === "clip" ? (clip?.id ?? edit?.id ?? "") : "";
   useEffect(() => { autoFitRef.current = true; }, [effectiveMode, clipKey, startedAt]);
 
   // invalidăm cache-ul miniaturilor la schimbarea serii (started_at)
@@ -139,7 +181,9 @@ export function TimelinePanel() {
     thumbsRef.current.clear();
   }, [startedAt]);
 
-  const bpm = effectiveMode === "clip" ? (edit?.tempo_bpm ?? scene?.beats?.tempo_bpm) : scene?.beats?.tempo_bpm;
+  const bpm = effectiveMode === "clip"
+    ? (edit ? (edit.tempo_bpm ?? null) : (scene?.beats?.tempo_bpm ?? null))
+    : (scene?.beats?.tempo_bpm ?? null);
   const empty = !scene || (scene.blocks.length === 0 && scene.moments.length === 0 && !scene.potential);
 
   // observăm dimensiunea zonei vizibile (lățimea viewport-ului canvas și înălțimea containerului de scroll)
@@ -220,16 +264,20 @@ export function TimelinePanel() {
       return null;
     };
 
-    const pb = getProgramPlayback();
+    const pbOffset = playbackOffsetS(getProgramPlayback(), clip, edit);
     const playhead = effectiveMode === "clip"
-      ? (clip && pb.clipId === clip.id && pb.currentTime != null
-        ? scene.start + pb.currentTime
-        : clip && programSeek?.clipId === clip.id
+      ? (pbOffset != null
+        ? scene.start + pbOffset
+        : seekMatches && programSeek
           ? scene.start + programSeek.offsetS
           : nowT >= scene.start && nowT <= scene.end
             ? nowT
             : scene.start)
       : nowT;
+    const liveCutIdx = effectiveMode === "clip" && edit && pbOffset != null
+      ? cutIndexAt(edit, pbOffset)
+      : null;
+    const highlightedCutId = liveCutIdx != null && edit ? `${edit.id}#${liveCutIdx}` : selectedCutId;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -241,11 +289,11 @@ export function TimelinePanel() {
       playhead,
       hoverId: hoverIdRef.current,
       selectedMomentId: activeMomentId,
-      selectedCutId,
+      selectedCutId: highlightedCutId,
       thumb,
     });
     ctx.restore();
-  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, programSeek, activeMomentId, selectedCutId]);
+  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, edit, programSeek, seekMatches, activeMomentId, selectedCutId]);
 
   useEffect(() => {
     drawNowRef.current = drawNow;
@@ -334,7 +382,8 @@ export function TimelinePanel() {
       const angle = ANGLE_LABEL[h.block.angle] ?? h.block.angle;
       const len = num(h.t1 - h.t0, 1);
       if (h.kind === "cut") {
-        const beatsTxt = h.block.beats ? ` · ${num(h.block.beats, h.block.beats % 1 ? 1 : 0)} bătăi` : "";
+        const hasTempo = scene.edit ? scene.edit.tempo_bpm != null : true;
+        const beatsTxt = hasTempo && h.block.beats ? ` · ${num(h.block.beats, h.block.beats % 1 ? 1 : 0)} bătăi` : "";
         return `Cadru ${duration(h.t0 - scene.start)} · ${angle}${beatsTxt} (${len} s)`;
       }
       return `${wallClock(scene.startedAt, h.t0)} · ${angle} (${len} s)`;
@@ -355,8 +404,16 @@ export function TimelinePanel() {
       if (m) selectMoment(m.id);
       return;
     }
-    if (hit.kind === "cut" && scene.clip) {
-      seekProgram(scene.clip.id, Math.max(0, hit.t0 - scene.start), hit.block?.cutIndex ?? null);
+    if (hit.kind === "cut" && (scene.clip || scene.edit)) {
+      const targetClipId = scene.clip && (!scene.edit || scene.clip.edit_id === scene.edit.id)
+        ? scene.clip.id
+        : null;
+      seekProgram(
+        targetClipId,
+        Math.max(0, hit.t0 - scene.start),
+        hit.block?.cutIndex ?? null,
+        { editId: scene.edit?.id ?? null },
+      );
       return;
     }
     if (hit.kind === "shot" && hit.block) {
@@ -369,12 +426,10 @@ export function TimelinePanel() {
           (c) => c.source_id === sourceId && t >= c.start_t - 1e-3 && t <= c.end_t + 1e-3,
         );
         if (cutIdx < 0) continue;
-        const matchClip = clips.find((c) => c.edit_id === e.id);
-        if (matchClip) {
-          const clamped = Math.max(e.clip_start_t, Math.min(e.clip_end_t, t));
-          seekProgram(matchClip.id, clamped - e.clip_start_t, cutIdx);
-          return;
-        }
+        const matchClip = clips.find((c) => c.edit_id === e.id && c.status !== "rejected") ?? null;
+        const clamped = Math.max(e.clip_start_t, Math.min(e.clip_end_t, t));
+        seekProgram(matchClip?.id ?? null, clamped - e.clip_start_t, cutIdx, { editId: e.id });
+        return;
       }
       const matchSingle = clips.find(
         (c) => !c.edit_id && c.source_id === sourceId && c.start_t != null && c.end_t != null && t >= c.start_t && t <= c.end_t,
@@ -463,18 +518,22 @@ export function TimelinePanel() {
     (window as unknown as { __timeline?: unknown }).__timeline = {
       getState: () => {
         const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
-        const pb = getProgramPlayback();
+        const pbOffset = playbackOffsetS(getProgramPlayback(), clip, edit);
         const playhead = scene
           ? (effectiveMode === "clip"
-            ? (clip && pb.clipId === clip.id && pb.currentTime != null
-              ? scene.start + pb.currentTime
-              : clip && programSeek?.clipId === clip.id
+            ? (pbOffset != null
+              ? scene.start + pbOffset
+              : seekMatches && programSeek
                 ? scene.start + programSeek.offsetS
                 : nowT >= scene.start && nowT <= scene.end
                   ? nowT
                   : scene.start)
             : nowT)
           : null;
+        const liveCutIdx = effectiveMode === "clip" && edit && pbOffset != null
+          ? cutIndexAt(edit, pbOffset)
+          : null;
+        const highlightedCutId = liveCutIdx != null && edit ? `${edit.id}#${liveCutIdx}` : selectedCutId;
         return {
           mode: effectiveMode,
           view: { ...viewRef.current },
@@ -483,6 +542,8 @@ export function TimelinePanel() {
           viewportHeight: size.h,
           rows,
           hits: hitsRef.current,
+          activeMomentId,
+          highlightedCutId,
           rulerBars: scene ? clipRulerBars(scene, viewRef.current, size.w) : [],
           scene: scene ? { ...scene, end: effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end } : null,
           playhead,
@@ -492,16 +553,16 @@ export function TimelinePanel() {
       setMode: (m: Mode) => setMode(m),
       paintNow: () => drawNow(),
     };
-  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, programSeek, drawNow]);
+  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, edit, programSeek, seekMatches, activeMomentId, selectedCutId, drawNow]);
 
   return (
     <PanelFrame testId="panel-timeline"
       title={
         <>
           Cronologie
-          {effectiveMode === "clip" && clip && (
+          {effectiveMode === "clip" && (edit || clip) && (
             <span className="tabular ml-2 text-sm font-semibold text-ink-muted">
-              {edit ? `${edit.cuts.length} cadre · ${num(edit.clip_end_t - edit.clip_start_t, 1)} s` : `${num(clip.duration_s, 1)} s`}
+              {edit ? `${edit.cuts.length} cadre · ${num(edit.clip_end_t - edit.clip_start_t, 1)} s` : clip ? `${num(clip.duration_s, 1)} s` : ""}
             </span>
           )}
         </>
@@ -510,11 +571,13 @@ export function TimelinePanel() {
         <div className="flex items-center gap-2">
           {hoverText && <span data-testid="timeline-hover" className="tabular max-w-[260px] truncate text-ink-soft">{hoverText}</span>}
           {astaNote && <span data-testid="asta-note" title={astaNote} className="max-w-[260px] truncate text-[13px] text-warn">{astaNote}</span>}
-          <button type="button" data-testid="mark-asta" disabled={!hasState || astaBusy} onClick={() => void markAsta()}
-            title="Marchează momentul curent pe cronologie (tasta M)"
-            className="flex shrink-0 items-center gap-1.5 rounded bg-[#f97316]/15 px-2.5 py-1 text-sm font-bold text-[#fb923c] ring-1 ring-inset ring-[#f97316]/60 transition-colors hover:bg-[#f97316]/25 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40">
-            <Flag className="size-3.5" /> Asta! <kbd className="rounded-sm bg-black/25 px-1 text-[13px]">M</kbd>
-          </button>
+          <div className="mr-1 border-r border-rule pr-3">
+            <button type="button" data-testid="mark-asta" disabled={!hasState || astaBusy} onClick={() => void markAsta()}
+              title="Marchează momentul curent pe cronologie (tasta M)"
+              className="flex shrink-0 items-center gap-1.5 rounded bg-[#f97316]/22 px-2.5 py-1 text-sm font-bold text-[#fdba74] ring-1 ring-inset ring-[#f97316]/80 transition-colors hover:bg-[#f97316]/32 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40">
+              <Flag className="size-3.5" /> Asta! <kbd className="rounded-sm bg-[#f97316]/25 px-1 text-[13px] text-ink">M</kbd>
+            </button>
+          </div>
           <div role="tablist" aria-label="Mod cronologie" className="flex overflow-hidden rounded bg-bg ring-1 ring-rule">
             <button type="button" role="tab" aria-selected={effectiveMode === "evening"} data-testid="timeline-mode-evening"
               onClick={() => setMode("evening")}
@@ -525,7 +588,7 @@ export function TimelinePanel() {
               Seara
             </button>
             <button type="button" role="tab" aria-selected={effectiveMode === "clip"} data-testid="timeline-mode-clip"
-              disabled={!clip} onClick={() => setMode("clip")}
+              disabled={!clip && !edit} onClick={() => setMode("clip")}
               className={cn("border-l border-rule px-3 py-1 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                 effectiveMode === "clip"
                   ? "bg-accent/20 text-accent ring-1 ring-inset ring-accent/60"

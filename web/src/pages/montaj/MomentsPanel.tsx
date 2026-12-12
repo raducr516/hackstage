@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
@@ -32,7 +32,7 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
   const originLabel = MOMENT_ORIGIN_LABEL[moment.origin] ?? moment.origin ?? "local";
 
   return (
-    <div data-testid="moment-card" data-moment-id={moment.id} className="flex min-h-0 flex-col gap-2 overflow-y-auto px-3 py-2.5">
+    <div data-testid="moment-card" data-moment-id={moment.id} className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-3 py-1 2xl:gap-1.5 2xl:py-2">
       <div className="flex items-start justify-between gap-2">
         <h3 className="min-w-0 truncate text-[16px] font-extrabold leading-tight text-ink" title={title}>
           {title}
@@ -42,16 +42,20 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
         </StatusBadge>
       </div>
 
-      <div className="tabular flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-ink-soft">
-        <span className="font-semibold text-ink">{kindLabel}</span>
-        {showSubject && <span className="text-ink-soft">· {moment.subject}</span>}
-        <span>· {duration(moment.start_t)}–{duration(moment.end_t)} (vârf {duration(moment.peak_t)})</span>
-        <span aria-hidden="true" className="text-ink-muted">·</span>
-        <span data-testid="moment-card-origin" className="text-ink-muted">
+      <div className="tabular flex min-w-0 items-center gap-x-1.5 whitespace-nowrap text-[14px] leading-tight text-ink-soft">
+        <span className="shrink-0 font-semibold text-ink">{kindLabel}</span>
+        <span
+          className="min-w-0 truncate text-ink-soft"
+          title={`${showSubject ? `${moment.subject} · ` : ""}${duration(moment.start_t)}–${duration(moment.end_t)} (vârf ${duration(moment.peak_t)})`}
+        >
+          {showSubject ? `· ${moment.subject} ` : ""}· {duration(moment.start_t)}–{duration(moment.end_t)} (vârf {duration(moment.peak_t)})
+        </span>
+        <span aria-hidden="true" className="shrink-0 text-ink-muted">·</span>
+        <span data-testid="moment-card-origin" className="shrink-0 text-ink-soft">
           {originLabel}
         </span>
-        <span aria-hidden="true" className="text-ink-muted">·</span>
-        <span data-testid="moment-card-elapsed" className="text-ink-muted">
+        <span aria-hidden="true" className="shrink-0 text-ink-muted">·</span>
+        <span data-testid="moment-card-elapsed" className="shrink-0 text-ink-soft">
           {elapsedLabel(elapsedS)}
         </span>
       </div>
@@ -65,21 +69,24 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
             <span className="ml-0.5 text-sm font-semibold text-ink-muted">/100</span>
           </div>
           <div data-testid="moment-card-confidence"
-            className={cn("tabular mt-1.5 text-[13px] font-bold", confidence >= 0.6 ? "text-ink-soft" : "text-warn")}>
+            className={cn("tabular mt-1.5 text-[14px] font-bold", confidence >= 0.6 ? "text-ink-soft" : "text-warn")}>
             {num(confidence, 2)} încredere
           </div>
         </div>
 
-        <ul data-testid="moment-card-parts" className="flex flex-col gap-1">
+        <ul data-testid="moment-card-parts" className="flex flex-col gap-0.5">
           {SCORE_PARTS.map((p) => {
             const v = moment.score?.[p.key] ?? 0;
             return (
-              <li key={p.key} className="grid grid-cols-[88px_minmax(0,1fr)_42px] items-center gap-x-2">
-                <span className="truncate text-[13px] leading-tight text-ink-soft">{p.shortLabel}</span>
+              <li key={p.key} className="grid grid-cols-[96px_minmax(0,1fr)_48px] items-center gap-x-2">
+                <span className="truncate text-[14px] leading-none text-ink-soft 2xl:leading-tight">{p.shortLabel}</span>
                 <div className="h-2 overflow-hidden rounded-full bg-panel-2">
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }} />
+                  <div
+                    className={cn("h-full rounded-full", scoreTotal >= 70 ? "bg-accent/80" : "bg-ink-soft/65")}
+                    style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }}
+                  />
                 </div>
-                <span className="tabular text-right text-[13px] font-semibold leading-tight text-ink">
+                <span className="tabular text-right text-[14px] font-semibold leading-none text-ink 2xl:leading-tight">
                   {num(v, 0)}<span className="text-ink-muted">/{p.max}</span>
                 </span>
               </li>
@@ -89,7 +96,7 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
       </div>
 
       {moment.reason && (
-        <p data-testid="moment-card-reason" className="text-[14px] leading-snug text-ink-soft">
+        <p data-testid="moment-card-reason" className="text-[14px] leading-tight text-ink-soft 2xl:leading-snug">
           {moment.reason}
         </p>
       )}
@@ -110,13 +117,20 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
 
 /** Lista fazelor serii (cele mai noi sus) + Cartonașul fazei active (B5). */
 export function MomentsPanel() {
-  const state = useGrefier((s) => s.state);
+  const rawMoments = useGrefier((s) => s.state?.moments);
+  const clock = useGrefier((s) => s.state?.clock);
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
   const selectMoment = useGrefier((s) => s.selectMoment);
 
-  const moments = [...(state?.moments ?? [])].reverse();
-  const current = activeMoment(state, selectedMomentId);
-  const pendingCount = moments.filter((m) => m.status === "pending" || m.status === "detected").length;
+  const moments = useMemo(() => (rawMoments ? [...rawMoments].reverse() : []), [rawMoments]);
+  const current = useMemo(
+    () => activeMoment(rawMoments ? { moments: rawMoments } : null, selectedMomentId),
+    [rawMoments, selectedMomentId],
+  );
+  const pendingCount = useMemo(
+    () => moments.filter((m) => m.status === "pending" || m.status === "detected").length,
+    [moments],
+  );
 
   return (
     <PanelFrame testId="panel-moments" title="Fazele serii"
@@ -126,12 +140,12 @@ export function MomentsPanel() {
           {pendingCount > 0 && ` · ${pendingCount} în așteptare`}
         </span>
       }>
-      {moments.length === 0 || !state ? (
+      {moments.length === 0 || !clock ? (
         <p className="p-4 text-ink-muted">
           Nicio fază detectată încă. Când apare o fază nouă, se deschide singură aici cu scorul și motivul ei.
         </p>
       ) : (
-        <div className="grid h-full min-h-0 grid-cols-[minmax(220px,42%)_minmax(0,1fr)] divide-x divide-rule">
+        <div className="grid h-full min-h-0 grid-cols-[minmax(165px,36%)_minmax(0,1fr)] divide-x divide-rule 2xl:grid-cols-[minmax(200px,35%)_minmax(0,1fr)]">
           <div data-testid="moments-list" className="min-h-0 overflow-y-auto divide-y divide-rule/80">
             {moments.map((m) => {
               const title = momentTitle(m);
@@ -170,7 +184,7 @@ export function MomentsPanel() {
             })}
           </div>
 
-          {current && <MomentCard moment={current} clock={state.clock} />}
+          {current && <MomentCard moment={current} clock={clock} />}
         </div>
       )}
     </PanelFrame>

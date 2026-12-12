@@ -2,6 +2,7 @@
 // Desenul (draw.ts) și testele folosesc exact aceleași funcții, deci poziția unui bloc
 // pe ecran se poate compara cu timpul lui.
 import type { Angle, Beats, Clip, Edit, JournalLine, Moment, Shot, SignalSeries, Signals, Source } from "@/lib/contract";
+import type { LocalMarker } from "@/store/state";
 
 export type Mode = "evening" | "clip";
 
@@ -60,6 +61,8 @@ export interface Block {
   cutIndex?: number;
 }
 
+export interface TimelineMarker { id: string; t: number; text: string }
+
 export interface Scene {
   mode: Mode;
   /** intervalul care are sens de arătat */
@@ -68,7 +71,7 @@ export interface Scene {
   angles: Angle[];
   blocks: Block[];
   moments: Moment[];
-  markers: JournalLine[];
+  markers: TimelineMarker[];
   potential: SignalSeries | null;
   loudness: SignalSeries | null;
   beats: Beats | null;
@@ -82,6 +85,7 @@ export interface SceneInputs {
   shots: Shot[];
   moments: Moment[];
   journal: JournalLine[];
+  localMarkers?: LocalMarker[];
   signals: Signals;
   beats: Beats[];
   sources: Source[];
@@ -89,18 +93,24 @@ export interface SceneInputs {
 }
 
 function eveningSeries(signals: Signals, name: string): SignalSeries | null {
-  return signals.series.find((s) => s.name === name && !s.source_id) ?? null;
+  return signals.series.find((s) => s.name === name && !s.source_id && s.values.length > 0) ?? null;
 }
 
-/** Pista de sunet: loudness (LUFS, fixtures), altfel level_1s sau level (dBFS, live 0.6.0) pe referință. */
+/** Pista de sunet: doar serii nevide; loudness de seară, apoi sursa de referință (loudness/level_1s/level), apoi orice sursă. */
 function pickSoundSeries(signals: Signals, sources: Source[]): SignalSeries | null {
-  const loudness = eveningSeries(signals, "loudness") ?? signals.series.find((s) => s.name === "loudness");
-  if (loudness) return loudness;
+  const nonEmpty = signals.series.filter((s) => s.values.length > 0);
+  const eveningLoudness = nonEmpty.find((s) => s.name === "loudness" && !s.source_id);
+  if (eveningLoudness) return eveningLoudness;
   const ref = sources.find((s) => s.sync_reference)?.id;
-  for (const name of ["level_1s", "level"]) {
-    const onRef = ref ? signals.series.find((s) => s.name === name && s.source_id === ref) : undefined;
-    if (onRef) return onRef;
-    const any = signals.series.find((s) => s.name === name);
+  const names = ["loudness", "level_1s", "level"];
+  if (ref) {
+    for (const name of names) {
+      const onRef = nonEmpty.find((s) => s.name === name && s.source_id === ref);
+      if (onRef) return onRef;
+    }
+  }
+  for (const name of names) {
+    const any = nonEmpty.find((s) => s.name === name);
     if (any) return any;
   }
   return null;
@@ -120,9 +130,17 @@ function sortAngles(set: Set<Angle>): Angle[] {
 }
 
 export function buildScene(inp: SceneInputs, mode: Mode, clip: Clip | null, edit: Edit | null): Scene {
+  const serverMarkers: TimelineMarker[] = inp.journal
+    .filter((j) => j.kind === "marker")
+    .map((j) => ({ id: `marker-${j.seq}`, t: j.t, text: j.text }));
+  const localMarkers: TimelineMarker[] = (inp.localMarkers ?? []).map((m) => ({
+    id: m.id,
+    t: m.t,
+    text: m.text,
+  }));
   const base = {
     moments: inp.moments,
-    markers: inp.journal.filter((j) => j.kind === "marker"),
+    markers: [...serverMarkers, ...localMarkers],
     potential: eveningSeries(inp.signals, "potential"),
     loudness: pickSoundSeries(inp.signals, inp.sources),
     startedAt: inp.startedAt,

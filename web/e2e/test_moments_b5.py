@@ -1,5 +1,8 @@
-"""B5 „Gata când”: Cartonașul fazei, lista fazelor serii, butonul „Asta!” (plus tasta M),
-faza în așteptare marcată discret în cronologie și actualizările de contract 0.6.0.
+"""B5 „Gata când” + reparații B5 & contract 0.7.0 (A6):
+Cartonașul fazei, lista fazelor serii, sincronizare la deschidere, selecție automată la
+moment.created, butonul „Asta!” + tasta M (dublu-clic, POST /api/markers {t, note} 202/422/409/405,
+schimbare de seară, marcaje locale separate de journal), faza în așteptare în cronologie,
+fallback Sunet (filtrare serii goale + prioritate sync_reference) și timp scurs exact/progresiv.
 
 Rulare: .venv/bin/python -m pytest web/e2e/test_moments_b5.py -q
 """
@@ -10,9 +13,10 @@ import pytest
 from test_montaj import OVERLAP_JS, SHOTS, app_url, chrome_path, fixture  # noqa: F401
 
 
-def test_moments_list_card_and_pending_selection(app_url):  # noqa: F811
-    """1. Pe modul exemplu: lista fazelor arată ambele faze; selectarea fazei pending (fără clip)
-    îi afișează cartonașul complet și generează captura montaj-faza-1920x1080.png fără suprapuneri."""
+def test_moments_list_card_sync_and_elapsed(app_url):  # noqa: F811
+    """1. La deschidere: Fazele serii și Cronologia au exact aceeași fază activă (mom-0002);
+    barele sub 70 nu folosesc accent galben; timpul scurs e exact și crește progresiv;
+    captura montaj-faza-1920x1080.png fără suprapuneri sau tăieri."""
     pw = pytest.importorskip("playwright.sync_api")
     moments_fix = {m["id"]: m for m in fixture("moments")}
 
@@ -23,8 +27,19 @@ def test_moments_list_card_and_pending_selection(app_url):  # noqa: F811
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(app_url + "/montaj")
 
-        page.wait_for_function("document.querySelectorAll('[data-testid=clip-row]').length === 3", timeout=20000)
-        page.wait_for_function("document.querySelectorAll('[data-testid=moment-row]').length === 2", timeout=20000)
+        page.wait_for_function(
+            "document.querySelectorAll('[data-testid=clip-row]').length === 3"
+            " && document.querySelectorAll('[data-testid=moment-row]').length === 2"
+            " && window.__grefier.getState().state?.clock.now_t >= 180"
+            " && window.__timeline && window.__timeline.getState().hits.length > 0",
+            timeout=20000,
+        )
+
+        # Sincronizare exactă la deschidere (fără niciun clic manual): ambele sunt pe mom-0002
+        card = page.get_by_test_id("moment-card")
+        assert card.is_visible()
+        assert card.get_attribute("data-moment-id") == "mom-0002"
+        assert page.evaluate("window.__timeline.getState().activeMomentId") == "mom-0002"
 
         # Lista fazelor: cele mai noi sus (mom-0002 apoi mom-0001)
         rows = page.get_by_test_id("moment-row")
@@ -42,14 +57,6 @@ def test_moments_list_card_and_pending_selection(app_url):  # noqa: F811
         assert "84" in text_1
         assert "montată" in text_1
 
-        # Selectăm faza pending (mom-0002, fără clip) prin clic în listă
-        rows.nth(0).click()
-        page.wait_for_timeout(80)
-        assert page.evaluate("window.__grefier.getState().selectedMomentId") == "mom-0002"
-
-        card = page.get_by_test_id("moment-card")
-        assert card.is_visible()
-        assert card.get_attribute("data-moment-id") == "mom-0002"
         m2 = moments_fix["mom-0002"]
         assert card.get_by_test_id("moment-card-status").inner_text().strip() == "în așteptare"
         assert card.get_by_test_id("moment-card-score").inner_text().replace("\n", "") == "68/100"
@@ -59,6 +66,9 @@ def test_moments_list_card_and_pending_selection(app_url):  # noqa: F811
         for i, key in enumerate(maxes):
             got = parts.nth(i).locator("span.tabular").inner_text().replace("\n", "")
             assert got == f"{round(m2['score'][key])}/{maxes[key]}", (key, got)
+            # scor 68 < 70: bara e neutră (bg-ink-soft/65), nu galbenă
+            bar_cls = parts.nth(i).locator("div > div").get_attribute("class") or ""
+            assert "bg-ink-soft/65" in bar_cls
 
         conf_el = card.get_by_test_id("moment-card-confidence")
         assert "0,55" in conf_el.inner_text()
@@ -66,28 +76,42 @@ def test_moments_list_card_and_pending_selection(app_url):  # noqa: F811
         assert m2["reason"] in card.get_by_test_id("moment-card-reason").inner_text()
         assert "local" in card.get_by_test_id("moment-card-origin").inner_text()
 
-        # Timpul scurs: lizibil, fără valori absurde („acum 30 s” pe fixtures la now_t=180)
-        elapsed = card.get_by_test_id("moment-card-elapsed").inner_text().strip()
-        assert elapsed.startswith("acum "), elapsed
-        assert "ani" not in elapsed and "zile" not in elapsed
-
-        # safety_flags vizibil când nu e gol
-        flags = card.get_by_test_id("moment-card-flags")
-        assert flags.is_visible()
-        assert flags.inner_text().strip() != ""
+        # Timp scurs exact pe fixtures: started_at 21:30:00 + 180s = 21:33:00; mom-0002 created_at 21:32:30 -> acum 30 s
+        assert card.get_by_test_id("moment-card-elapsed").inner_text().strip() == "acum 30 s"
 
         # Fără text suprapus sau tăiat la 1920×1080 + captura dedicată
         overlap = page.evaluate(OVERLAP_JS)
         SHOTS.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(SHOTS / "montaj-faza-1920x1080.png"))
 
-        # Clic pe mom-0001 selectează faza și aduce clipul ei în Program
+        # Timp scurs progresiv când ceasul serii avansează
+        page.evaluate("""() => {
+          const st = window.__grefier.getState();
+          st.apply({ type: 'clock', seq: 9010, t: 195, data: { ...st.state.clock, now_t: 195 } });
+        }""")
+        page.wait_for_function(
+            "document.querySelector('[data-testid=moment-card-elapsed]')?.textContent?.trim() === 'acum 45 s'",
+            timeout=3000,
+        )
+        page.evaluate("""() => {
+          const st = window.__grefier.getState();
+          st.apply({ type: 'clock', seq: 9011, t: 215, data: { ...st.state.clock, now_t: 215 } });
+        }""")
+        page.wait_for_function(
+            "document.querySelector('[data-testid=moment-card-elapsed]')?.textContent?.trim() === 'acum 1m 05s'",
+            timeout=3000,
+        )
+
+        # Clic pe mom-0001 selectează faza în ambele panouri, aduce clipul în Program și colorează barele cu accent
         rows.nth(1).click()
         page.wait_for_timeout(80)
         assert page.evaluate("window.__grefier.getState().selectedMomentId") == "mom-0001"
+        assert page.evaluate("window.__timeline.getState().activeMomentId") == "mom-0001"
         assert card.get_attribute("data-moment-id") == "mom-0001"
         assert card.get_by_test_id("moment-card-status").inner_text().strip() == "montată"
         assert page.get_by_test_id("panel-program").get_attribute("data-clip-id") in ("clip-0001", "clip-0002")
+        bar_cls_high = card.get_by_test_id("moment-card-parts").locator("li").nth(0).locator("div > div").get_attribute("class") or ""
+        assert "bg-accent/80" in bar_cls_high
 
         browser.close()
 
@@ -95,9 +119,9 @@ def test_moments_list_card_and_pending_selection(app_url):  # noqa: F811
     assert not overlap["bad"], "\n".join(overlap["bad"])
 
 
-def test_moment_created_auto_appears_c2(app_url):  # noqa: F811
-    """2. La sosirea unui moment.created nou (simulând C2), faza apare singură în listă
-    și în cartonaș, cu scor, origine Redactor și motiv, fără interacțiune manuală."""
+def test_moment_created_auto_appears_after_manual_selection(app_url):  # noqa: F811
+    """2. Chiar după o selecție manuală anterioară, un moment.created nou (non-dropped/expired)
+    mută automat atât cartonașul cât și cronologia pe noua fază (C2); o fază dropped nu fură selecția."""
     pw = pytest.importorskip("playwright.sync_api")
 
     with pw.sync_playwright() as p:
@@ -106,9 +130,19 @@ def test_moment_created_auto_appears_c2(app_url):  # noqa: F811
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(app_url + "/montaj")
-        page.wait_for_function("document.querySelectorAll('[data-testid=moment-row]').length === 2", timeout=20000)
+        page.wait_for_function(
+            "document.querySelectorAll('[data-testid=moment-row]').length === 2"
+            " && window.__grefier.getState().state?.clock.now_t >= 180",
+            timeout=20000,
+        )
 
-        # Fără selecție manuală: un moment.created nou apare automat în cartonaș și sus în listă
+        # Selecție manuală anterioară pe mom-0001
+        page.get_by_test_id("moment-row").nth(1).click()
+        page.wait_for_timeout(80)
+        assert page.get_by_test_id("moment-card").get_attribute("data-moment-id") == "mom-0001"
+        assert page.evaluate("window.__timeline.getState().activeMomentId") == "mom-0001"
+
+        # Sosire moment.created nou (status: ready) -> sar amândouă pe mom-c2
         page.evaluate("""() => {
           const st = window.__grefier.getState();
           st.apply({
@@ -136,7 +170,8 @@ def test_moment_created_auto_appears_c2(app_url):  # noqa: F811
           });
         }""")
         page.wait_for_function(
-            "document.querySelector('[data-testid=moment-card]')?.getAttribute('data-moment-id') === 'mom-c2'",
+            "document.querySelector('[data-testid=moment-card]')?.getAttribute('data-moment-id') === 'mom-c2'"
+            " && window.__timeline.getState().activeMomentId === 'mom-c2'",
             timeout=5000,
         )
 
@@ -151,13 +186,45 @@ def test_moment_created_auto_appears_c2(app_url):  # noqa: F811
         assert "Redactor" in card.get_by_test_id("moment-card-origin").inner_text()
         assert card.get_by_test_id("moment-card-status").inner_text().strip() == "gata"
 
+        # Un moment.created cu status dropped nu fură selecția
+        page.evaluate("""() => {
+          const st = window.__grefier.getState();
+          st.apply({
+            type: 'moment.created',
+            seq: 9002,
+            t: 175,
+            data: {
+              id: 'mom-drop',
+              kind: 'surge',
+              start_t: 170,
+              peak_t: 173,
+              end_t: 178,
+              status: 'dropped',
+              subject: 'zgomot',
+              score: { hook: 8, strength: 8, clarity: 6, reaction: 4, quality: 5 },
+              score_total: 31,
+              confidence: 0.35,
+              reason: 'Sub prag.',
+              top_text: 'Sub prag',
+              post_text: '',
+              safety_flags: [],
+              origin: 'local',
+              created_at: '2026-12-12T21:32:55+02:00',
+            },
+          });
+        }""")
+        page.wait_for_timeout(80)
+        assert card.get_attribute("data-moment-id") == "mom-c2"
+        assert page.evaluate("window.__timeline.getState().activeMomentId") == "mom-c2"
+
         browser.close()
     assert not errors, errors
 
 
-def test_asta_button_hotkey_and_live_fallback(app_url):  # noqa: F811
-    """3. Butonul „Asta!” și tasta M: în mod exemplu adaugă marcaj local imediat;
-    în mod live face POST /api/markers (201 așteaptă WS fără dublură; 404 cade pe marcaj local)."""
+def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
+    """3. Asta! și tasta M: dublu-clic/deduplicare, marcaje locale separate de state.journal
+    (nu blochează journal.appended), POST /api/markers {t, note} în live (202 cu WS înainte și după,
+    422/409 eroare fără marcaj fals, 405 fallback), și schimbarea serii ignoră răspunsul întârziat."""
     pw = pytest.importorskip("playwright.sync_api")
 
     with pw.sync_playwright() as p:
@@ -166,90 +233,205 @@ def test_asta_button_hotkey_and_live_fallback(app_url):  # noqa: F811
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(app_url + "/montaj")
-        # așteptăm să se termine reluarea exemplu ca un clock ulterior să nu suprascrie modul live simulat
         page.wait_for_function(
             "window.__grefier && window.__grefier.getState().state?.clock.now_t >= 180"
             " && window.__timeline && window.__timeline.getState().hits.length > 0",
             timeout=20000,
         )
 
-        before_markers = page.evaluate(
+        journal_len_0 = page.evaluate("window.__grefier.getState().state.journal.length")
+        server_markers_0 = page.evaluate(
             "window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
         )
-        # Clic pe butonul „Asta!” în mod exemplu
-        page.get_by_test_id("mark-asta").click()
-        page.wait_for_function(
-            f"window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length === {before_markers + 1}",
-            timeout=5000,
-        )
+
+        # Dublu-clic rapid pe Asta! + tasta M imediat în mod exemplu -> un singur marcaj local
+        page.get_by_test_id("mark-asta").dblclick()
+        page.keyboard.press("m")
+        page.wait_for_function("window.__grefier.getState().localMarkers.length === 1", timeout=3000)
+        page.wait_for_timeout(120)
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == 1
+        # state.journal rămâne neatins!
+        assert page.evaluate("window.__grefier.getState().state.journal.length") == journal_len_0
         assert "Mod exemplu" in page.get_by_test_id("asta-note").inner_text()
 
-        # Tasta M adaugă încă un marcaj, iar repeat=true e ignorat
+        # După fereastra de deduplicare (400 ms), tasta M adaugă al doilea marcaj; repeat=true e ignorat
+        page.wait_for_timeout(450)
         page.keyboard.press("m")
-        page.wait_for_function(
-            f"window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length === {before_markers + 2}",
-            timeout=5000,
-        )
+        page.wait_for_function("window.__grefier.getState().localMarkers.length === 2", timeout=3000)
         page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'm', repeat: true}))")
-        page.wait_for_timeout(100)
-        assert page.evaluate(
-            "window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
-        ) == before_markers + 2
+        page.wait_for_timeout(80)
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == 2
+        assert page.evaluate("window.__grefier.getState().state.journal.length") == journal_len_0
 
-        # Marcajele apar pe cronologie (hits kind === 'marker')
+        # Marcajele locale apar pe cronologie și NU blochează evenimentele journal.appended reale
         page.wait_for_function(
-            f"window.__timeline.getState().hits.filter(h => h.kind === 'marker').length === {before_markers + 2}",
+            f"window.__timeline.getState().hits.filter(h => h.kind === 'marker').length === {server_markers_0 + 2}",
             timeout=5000,
         )
+        next_seq = page.evaluate("Math.max(...window.__grefier.getState().state.journal.map(j => j.seq)) + 1")
+        page.evaluate(f"""() => {{
+          window.__grefier.getState().apply({{
+            type: 'journal.appended', seq: {next_seq}, t: 181,
+            data: {{ seq: {next_seq}, t: 181, kind: 'system', source_id: null, angle: null,
+                    text: 'Linie reală după marcaj local', values: {{}}, confidence: 1, source_t: null }},
+          }});
+        }}""")
+        assert page.evaluate(
+            f"window.__grefier.getState().state.journal.some(j => j.seq === {next_seq})"
+        ) is True
 
-        # Mod live simulat: POST /api/markers -> 201 (nu adaugă dublură local) vs 404 (fallback local)
+        # --- Mod live simulat: POST /api/markers {t, note} conform contract 0.7.0 ---
         page.evaluate("""() => {
           const st = window.__grefier.getState();
           st.apply({ type: 'clock', seq: 9100, t: 185, data: { ...st.state.clock, mode: 'live', now_t: 185 } });
           window.__markerCalls = [];
-          window.__markerStatus = 201;
+          window.__markerHandler = null;
           const origFetch = window.fetch.bind(window);
           window.fetch = async (url, init) => {
             if (String(url).includes('/api/markers')) {
-              window.__markerCalls.push(JSON.parse(init?.body || '{}'));
-              return new Response(JSON.stringify({ ok: true }), {
-                status: window.__markerStatus,
-                headers: { 'content-type': 'application/json' },
-              });
+              const body = JSON.parse(init?.body || '{}');
+              window.__markerCalls.push(body);
+              return window.__markerHandler(body, init);
             }
             return origFetch(url, init);
           };
         }""")
-        count_before_live = page.evaluate(
-            "window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
-        )
-        page.get_by_test_id("mark-asta").click()
-        page.wait_for_function("window.__markerCalls.length === 1", timeout=5000)
-        page.wait_for_timeout(120)
-        # 201: așteaptă WS, fără dublură locală
-        assert page.evaluate(
-            "window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
-        ) == count_before_live
-        call0 = page.evaluate("window.__markerCalls[0]")
-        assert call0 == {"t": 185, "text": "Asta!"}
 
-        # 404 fallback: adaugă marcaj local + nota discretă
-        page.evaluate("window.__markerStatus = 404;")
+        # 3a. 202 cu WS care vine ÎNAINTE de răspunsul HTTP + dublu-clic în zbor -> un singur POST, fără dublură
+        page.wait_for_timeout(450)
+        page.evaluate("""() => {
+          window.__markerHandler = () => new Promise((resolve) => {
+            window.__resolveMarker = () => resolve(new Response(
+              JSON.stringify({ marker_id: 'mk-0001', t: 185 }),
+              { status: 202, headers: { 'content-type': 'application/json' } },
+            ));
+          });
+        }""")
+        local_before = page.evaluate("window.__grefier.getState().localMarkers.length")
+        page.get_by_test_id("mark-asta").click()
+        page.keyboard.press("m")  # blocat sincron cât cererea e în zbor
+        page.wait_for_function("window.__markerCalls.length === 1", timeout=3000)
+        # WS moment.created sosește înainte de răspunsul 202
+        page.evaluate("""() => {
+          window.__grefier.getState().apply({
+            type: 'moment.created', seq: 9101, t: 185,
+            data: {
+              id: 'moment-0003', kind: 'marker', start_t: 175, peak_t: 185, end_t: 195,
+              status: 'ready', subject: 'Asta!',
+              score: { hook: 18, strength: 18, clarity: 15, reaction: 12, quality: 10 },
+              score_total: 73, confidence: 0.9, reason: 'Marcat de operator.',
+              top_text: 'Asta!', post_text: 'Montat automat cu AI.', safety_flags: [],
+              origin: 'marker', created_at: '2026-12-12T21:33:05+02:00',
+            },
+          });
+          window.__resolveMarker();
+        }""")
+        page.wait_for_function(
+            "document.querySelector('[data-testid=asta-note]')?.textContent?.trim() === 'Marcaj trimis'",
+            timeout=3000,
+        )
+        assert page.evaluate("window.__markerCalls.length") == 1
+        assert page.evaluate("window.__markerCalls[0]") == {"t": 185, "note": "Asta!"}
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+
+        # 3b. 202 cu WS journal.appended care vine DUPĂ răspunsul HTTP -> fără dublură locală
+        page.wait_for_timeout(450)
+        page.evaluate("""() => {
+          window.__markerHandler = () => Promise.resolve(new Response(
+            JSON.stringify({ marker_id: 'mk-0002', t: 185 }),
+            { status: 202, headers: { 'content-type': 'application/json' } },
+          ));
+        }""")
+        page.get_by_test_id("mark-asta").click()
+        page.wait_for_function("window.__markerCalls.length === 2", timeout=3000)
+        page.wait_for_timeout(60)
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+        assert page.get_by_test_id("asta-note").inner_text().strip() == "Marcaj trimis"
+
+        # 3c. 422 invalid_request -> mesajul serverului, fără marcaj fals
+        page.wait_for_timeout(450)
+        page.evaluate("""() => {
+          window.__markerHandler = () => Promise.resolve(new Response(
+            JSON.stringify({ error: { code: 'invalid_request', message: 'Timpul marcajului e în viitor.' } }),
+            { status: 422, headers: { 'content-type': 'application/json' } },
+          ));
+        }""")
         page.get_by_test_id("mark-asta").click()
         page.wait_for_function(
-            f"window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length === {count_before_live + 1}",
-            timeout=5000,
+            "document.querySelector('[data-testid=asta-note]')?.textContent?.includes('viitor')",
+            timeout=3000,
         )
-        assert "A6" in page.get_by_test_id("asta-note").inner_text()
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+
+        # 3d. 409 invalid_state -> mesajul serverului, fără marcaj fals
+        page.wait_for_timeout(450)
+        page.evaluate("""() => {
+          window.__markerHandler = () => Promise.resolve(new Response(
+            JSON.stringify({ error: { code: 'invalid_state', message: 'Nu rulează nicio seară.' } }),
+            { status: 409, headers: { 'content-type': 'application/json' } },
+          ));
+        }""")
+        page.get_by_test_id("mark-asta").click()
+        page.wait_for_function(
+            "document.querySelector('[data-testid=asta-note]')?.textContent?.includes('nicio seară')",
+            timeout=3000,
+        )
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+
+        # 3e. 405 -> fallback local în localMarkers (NU în state.journal)
+        page.wait_for_timeout(450)
+        journal_before_405 = page.evaluate("window.__grefier.getState().state.journal.length")
+        page.evaluate("""() => {
+          window.__markerHandler = () => Promise.resolve(new Response(
+            JSON.stringify({ error: { code: 'http_405', message: 'Method Not Allowed' } }),
+            { status: 405, headers: { 'content-type': 'application/json' } },
+          ));
+        }""")
+        page.get_by_test_id("mark-asta").click()
+        page.wait_for_function(
+            f"window.__grefier.getState().localMarkers.length === {local_before + 1}",
+            timeout=3000,
+        )
+        assert page.evaluate("window.__grefier.getState().state.journal.length") == journal_before_405
+
+        # 3f. Schimbare de seară (started_at nou) cu răspuns HTTP întârziat ignorat
+        page.wait_for_timeout(450)
+        page.evaluate("""() => {
+          window.__markerHandler = () => new Promise((resolve) => {
+            window.__resolveStale = () => resolve(new Response(
+              JSON.stringify({ error: { code: 'http_405', message: 'Old' } }),
+              { status: 405, headers: { 'content-type': 'application/json' } },
+            ));
+          });
+        }""")
+        page.get_by_test_id("mark-asta").click()
+        page.wait_for_function("window.__markerCalls.length === 6", timeout=3000)
+        # Vine hello cu altă seară (alt started_at)
+        page.evaluate("""() => {
+          const st = window.__grefier.getState();
+          st.apply({
+            type: 'hello', seq: 9200, t: 10,
+            data: {
+              ...st.state,
+              clock: { ...st.state.clock, mode: 'live', now_t: 10, started_at: '2026-12-13T21:30:00+02:00' },
+            },
+          });
+        }""")
+        page.wait_for_function("window.__grefier.getState().localMarkers.length === 0", timeout=3000)
+        # Răspunsul întârziat din seara veche se rezolvă acum -> trebuie ignorat complet
+        page.evaluate("window.__resolveStale();")
+        page.wait_for_timeout(120)
+        assert page.evaluate("window.__grefier.getState().localMarkers.length") == 0
+        assert page.get_by_test_id("asta-note").count() == 0
 
         browser.close()
     assert not errors, errors
 
 
-def test_timeline_pending_style_and_contract_060(app_url):  # noqa: F811
+def test_timeline_pending_style_and_signals_fallback(app_url):  # noqa: F811
     """4 & 5. Faza pending are stil discret distinct în cronologie; contract 0.6.0:
-    source.updated mută t pe liniile de jurnal cu source_t (păstrând ordinea seq) și pe beats;
-    pista Sunet folosește level_1s (dBFS) când loudness lipsește."""
+    source.updated mută t pe liniile de jurnal cu source_t și pe beats;
+    pista Sunet filtrează seriile goale (values: []) și prioritizează sync_reference."""
     pw = pytest.importorskip("playwright.sync_api")
 
     with pw.sync_playwright() as p:
@@ -263,10 +445,10 @@ def test_timeline_pending_style_and_contract_060(app_url):  # noqa: F811
             timeout=20000,
         )
 
-        # 4. Diferență vizuală între faza edited (mom-0001) și pending (mom-0002) pe canvas:
-        #    deselectăm orice fază și comparăm pixelii de fundal (edited are accent cald mai vizibil decât pending)
+        # 4. Diferență vizuală între faza edited (mom-0001) și pending (mom-0002) pe canvas
+        page.evaluate("window.__grefier.getState().selectMoment('mom-0001');")
+        page.wait_for_function("window.__timeline.getState().activeMomentId === 'mom-0001'", timeout=3000)
         diff = page.evaluate("""() => {
-          window.__grefier.getState().selectMoment(null);
           window.__timeline.paintNow();
           const st = window.__timeline.getState();
           const canvas = document.querySelector('[data-testid=timeline-canvas]');
@@ -274,7 +456,6 @@ def test_timeline_pending_style_and_contract_060(app_url):  # noqa: F811
           const dpr = window.devicePixelRatio || 1;
           const sample = (id) => {
             const h = st.hits.find(x => x.kind === 'phase' && x.id === id);
-            // eșantionăm în partea de jos a blocului (sub eticheta de titlu și departe de peak_t)
             const x = Math.round((h.x0 + 8) * dpr);
             const y = Math.round((h.y1 - 6) * dpr);
             const px = ctx.getImageData(x, y, 1, 1).data;
@@ -284,7 +465,6 @@ def test_timeline_pending_style_and_contract_060(app_url):  # noqa: F811
         }""")
         assert diff["edited"]["status"] == "edited"
         assert diff["pending"]["status"] == "pending"
-        # edited are tentă caldă (R > B cu diferență vizibilă), pending e neutru/discret
         assert (diff["edited"]["r"] - diff["edited"]["b"]) > (diff["pending"]["r"] - diff["pending"]["b"]) + 4
 
         # 5a. Contract 0.6.0: source.updated mută t pe liniile de jurnal cu source_t (păstrând ordinea seq) și pe beats
@@ -341,23 +521,30 @@ def test_timeline_pending_style_and_contract_060(app_url):  # noqa: F811
         assert shift_res["downbeats"] == [15.5]
         assert shift_res["no_rhythm"] == [{"start_t": 35, "end_t": 40}]
 
-        # 5b. Contract 0.6.0: pista Sunet acceptă level_1s (dBFS) când loudness lipsește
+        # 5b. Fallback Sunet: loudness cu values: [] e ignorat; sursa sync_reference are prioritate
+        #     (chiar dacă altă sursă are level_1s, iar referința are doar level)
         page.evaluate("""() => {
           const st = window.__grefier.getState();
-          const refId = st.state.sources.find(s => s.sync_reference)?.id || st.state.sources[0].id;
+          const sources = st.state.sources.map((s, idx) => ({ ...s, sync_reference: idx === 1 }));
+          const otherId = sources[0].id;
+          const refId = sources[1].id;
           const nextState = {
             ...st.state,
+            sources,
             signals: {
               series: [
-                ...st.state.signals.series.filter(s => s.name !== 'loudness'),
-                { name: 'level_1s', unit: 'dBFS', t0: 0, dt: 1, source_id: refId,
-                  values: Array.from({ length: 180 }, () => -12) },
+                ...st.state.signals.series.filter(s => !['loudness', 'level_1s', 'level'].includes(s.name)),
+                { name: 'loudness', unit: 'LUFS', t0: 0, dt: 1, source_id: null, values: [] },
+                { name: 'level_1s', unit: 'dBFS', t0: 0, dt: 1, source_id: otherId,
+                  values: Array.from({ length: 180 }, () => -20) },
+                { name: 'level', unit: 'dBFS', t0: 0, dt: 0.5, source_id: refId,
+                  values: Array.from({ length: 360 }, () => -10) },
               ],
             },
           };
           st.apply({ type: 'hello', seq: 9600, t: 180, data: nextState });
         }""")
-        page.wait_for_function("window.__timeline.getState().scene?.loudness?.name === 'level_1s'", timeout=5000)
+        page.wait_for_function("window.__timeline.getState().scene?.loudness?.name === 'level'", timeout=5000)
         sound_res = page.evaluate("""() => {
           window.__timeline.paintNow();
           const tl = window.__timeline.getState();
@@ -365,17 +552,18 @@ def test_timeline_pending_style_and_contract_060(app_url):  # noqa: F811
           const canvas = document.querySelector('[data-testid=timeline-canvas]');
           const ctx = canvas.getContext('2d');
           const dpr = window.devicePixelRatio || 1;
-          // pixel puțin deasupra liniei de mijloc din rândul Sunet: trebuie să fie colorat de anvelopă
           const x = Math.round((tl.width / 2) * dpr);
           const y = Math.round((soundRow.y + soundRow.h / 2 - 4) * dpr);
           const px = ctx.getImageData(x, y, 1, 1).data;
           return {
             name: tl.scene.loudness?.name ?? null,
+            source_id: tl.scene.loudness?.source_id ?? null,
+            ref_id: window.__grefier.getState().state.sources.find(s => s.sync_reference)?.id ?? null,
             r: px[0], g: px[1], b: px[2],
           };
         }""")
-        assert sound_res["name"] == "level_1s"
-        # fundalul pistei e #202023 (32,32,35); anvelopa de sunet e mult mai deschisă (> 80)
+        assert sound_res["name"] == "level"
+        assert sound_res["source_id"] == sound_res["ref_id"]
         assert sound_res["r"] > 80 and sound_res["g"] > 80
 
         browser.close()
