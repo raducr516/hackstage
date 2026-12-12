@@ -100,6 +100,7 @@ class SourceInfo:
     height: int | None = 720
     archive: list[tuple[float, float]] = field(default_factory=list)  # show clock spans
     continuous: bool = False   # A8U: a separate camera, one continuous shot (no director)
+    avoid_regions: list = field(default_factory=list)  # A10 (backlog A9 nr. 4): promo band, logo
 
     @property
     def edited(self) -> bool:

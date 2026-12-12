@@ -105,7 +105,7 @@ def profile_of(conn: sqlite3.Connection) -> c.Profile:
     return profiles.get(want, profiles["label"])
 
 
-def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
+def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: str | None = None) -> EditInput:
     conn = ev.conn
     media = {r["id"]: r["media"] for r in conn.execute("SELECT id, media FROM sources")}
     sources = []
@@ -116,7 +116,8 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
             sync_confidence=s.sync_confidence, reference=s.sync_reference,
             has_video=media.get(s.id) == "av" and s.capture_state != "refused",
             width=s.width, height=s.height, archive=archive_spans(conn, s.id),
-            continuous=bool(getattr(s, "continuous", False))))
+            continuous=bool(getattr(s, "continuous", False)),
+            avoid_regions=[r.model_dump(mode="json") for r in (s.avoid_regions or [])]))
     ref = next((s for s in sources if s.reference), None)
     if ref is None:
         raise EditError("seara nu are o sursă de referință pentru sunet")
@@ -124,6 +125,8 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
                   angle=r["angle"], confidence=r["confidence"])
              for r in conn.execute("SELECT * FROM shots ORDER BY source_id, start_t")]
     prof = profile_of(conn)
+    if profile_id:  # A10: a clip remade for another profile
+        prof = {p.id: p for p in load_profiles()}.get(profile_id, prof)
     from engine.edit.plan import load_config
     least = (load_config().get("performer") or {}).get("vocal_min", 0.07)
     return EditInput(moment=moment, profile_id=prof.id, rules=prof.rules.model_dump(),
@@ -208,7 +211,8 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
 
 def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
               forbidden: list[tuple[str, float, float]] | None = None,
-              stored_only: bool = False) -> c.Edit:
+              stored_only: bool = False, profile_id: str | None = None,
+              edit_id: str | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
@@ -224,10 +228,10 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
     seconds the people and the trajectories took."""
     from engine.edit.plan import Planner
     if ev.conn.in_transaction:
-        inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+        inp = gather(ev, moment_row(ev.conn, moment_id), edit_id or next_edit_id(ev.conn), profile_id)
     else:
         with db.snapshot(ev.conn):
-            inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+            inp = gather(ev, moment_row(ev.conn, moment_id), edit_id or next_edit_id(ev.conn), profile_id)
     inp.forbidden = forbidden
     if not people_enabled():
         return keep_out(_plan_or_unbanned(inp), inp, forbidden)

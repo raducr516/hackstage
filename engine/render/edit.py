@@ -34,7 +34,7 @@ from engine.queue import store
 from engine.render import verify
 from engine.render.clip import (AUDIO_BITRATE, AUDIO_RATE, OUT_FPS, OUT_H, OUT_W, VIDEO_BITRATE,
                                 ClipError, Span, _Interrupted, _now_iso, _on_term, archive_span,
-                                overlay_ass, poster_command)
+                                poster_command)
 from engine.render.tools import check_render_tools
 
 FADE_S = 0.08
@@ -233,7 +233,8 @@ def _scaler(cp: CutPlan) -> str:
 
 def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
                        ass_name: str = "overlay.ass") -> list[str]:
-    """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 and final.mp4."""
+    """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 (A10: final.mp4
+    is the text layer burnt over it, `engine/render/text.py`)."""
     d = total_frames / OUT_FPS
     inputs, parts = [], []
     for i, cp in enumerate(cuts):
@@ -280,7 +281,7 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
     inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in sound.files)]
     if not any(cp.lead for cp in cuts):
         joined = "".join(f"[v{i}]" for i in range(len(cuts)))
-        parts.append(f"{joined}concat=n={len(cuts)}:v=1:a=0,split=2[vclean][vtext]")
+        parts.append(f"{joined}concat=n={len(cuts)}:v=1:a=0[vclean]")
     else:  # A9T: straight cuts joined by concat, dissolves by xfade, one after the other
         acc = "[v0]"
         for i in range(1, len(cuts)):
@@ -293,22 +294,20 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
             else:
                 parts.append(f"{acc}[v{i}]concat=n=2:v=1:a=0{out}")
             acc = out
-        parts.append(f"{acc}split=2[vclean][vtext]")
-    parts.append(f"[vtext]subtitles=f={ass_name},format=yuv420p[vfinal]")
+        parts.append(f"{acc}null[vclean]")
     sa, sb = sound.src_start, sound.src_end
     parts.append(
         f"[{a}:a:0]atrim=start={sa:.6f}:end={sb:.6f},asetpts=PTS-{sa:.6f}/TB,"
         f"aresample={AUDIO_RATE}:async=1:first_pts=0,apad,atrim=end={d:.6f},"
         f"afade=t=in:st=0:d={FADE_S},afade=t=out:st={max(d - FADE_S, 0):.6f}:d={FADE_S},"
-        f"asplit=2[aclean][afinal]")
+        f"anull[aclean]")
     enc = ["-c:v", "h264_videotoolbox", "-b:v", VIDEO_BITRATE, "-maxrate", "10M", "-bufsize", "16M",
            "-profile:v", "high", "-g", str(OUT_FPS * 2), "-r", str(OUT_FPS), "-c:a", "aac",
            "-b:a", AUDIO_BITRATE, "-ac", "2", "-frames:v", str(total_frames), "-t", f"{d:.6f}",
            "-movflags", "+faststart"]
     return [ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-copyts", *inputs,
             "-filter_complex", ";".join(parts),
-            "-map", "[vclean]", "-map", "[aclean]", *enc, "clean.mp4",
-            "-map", "[vfinal]", "-map", "[afinal]", *enc, "final.mp4"]
+            "-map", "[vclean]", "-map", "[aclean]", *enc, "clean.mp4"]
 
 
 def strictest(rights: list[str]) -> str:
@@ -325,7 +324,7 @@ def grade(moment: dict, profile: c.Profile) -> c.ClipStatus:
 
 def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict,
                 sources: list[c.Source], profile: c.Profile, now_t=None,
-                clip_id: str | None = None, check=None) -> c.Clip:
+                clip_id: str | None = None, check=None, texts: c.ClipTexts | None = None) -> c.Clip:
     """Render, check both files, rename into place, then add to the queue with the
     grade of its moment. Anything that fails or is interrupted removes the
     temporary folder and leaves the queue untouched (as A2).
@@ -357,7 +356,14 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
             old = {signal.SIGTERM: signal.signal(signal.SIGTERM, _on_term)}
         except ValueError:  # not in the main thread
             old = {}
-        (tmp / "overlay.ass").write_text(overlay_ass(duration, rights), encoding="utf-8")
+        from engine.core import db as _db
+        from engine.render import text as text_layer
+        from engine.render import toptext
+        preset = _db.get_meta(conn, "preset") or {}
+        dbfile = root / "grefier.db"
+        # A10: the Redactor writes the top text while ffmpeg cuts (one request, or the local text)
+        writer = None if texts is not None else toptext.Writer(
+            dbfile if dbfile.is_file() else None, moment, preset, duration, ref=clip_id)
         cmd = build_edit_command(ffmpeg, cuts, sound, frames)
         (tmp / "command.txt").write_text(" ".join(cmd) + "\n")
         proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -374,17 +380,55 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
             raise ClipError(f"ffmpeg a ieșit cu codul {proc.returncode}: "
                             f"{err.decode(errors='replace').strip()[-400:]}")
         t_cut = time.monotonic() - t0
-        problems = verify.check_clip(tmp / "final.mp4", duration, OUT_W, OUT_H, OUT_FPS,
+        problems = verify.check_clip(tmp / "clean.mp4", duration, OUT_W, OUT_H, OUT_FPS,
                                      check_sound_gaps=True)
-        problems += [f"clean: {p}" for p in verify.check_clip(tmp / "clean.mp4", duration, OUT_W,
-                                                               OUT_H, OUT_FPS,
-                                                               check_first_second=False)]
         if problems:
             raise ClipError("Clipul nu a trecut verificarea: " + "; ".join(problems) + ".")
         t_verify = time.monotonic() - t0 - t_cut
+        # A10: the text layer (top text, band, mark, -14 LUFS) burnt over clean.mp4, in a
+        # thread while the last word looks at clean.mp4 (it never sees the text)
+        st_id = edit.profile_id if edit.profile_id in text_layer.styles() else "label"
+        views = text_layer.cut_views(conn, edit, by_id)
+        from engine.signals import speech
+        ref = by_id.get(edit.audio_source_id)
+        spoken = [] if ref is None else [
+            (x - edit.clip_start_t, y - edit.clip_start_t) for x, y in
+            speech.stretches(conn, ref.id, ref.offset_s, edit.clip_start_t, edit.clip_start_t + duration)]
+        layer: dict = {}
+
+        def make_layer():
+            try:
+                t_l = time.monotonic()
+                if writer is None:  # A10: a clip remade for another profile keeps its texts
+                    top, done = {}, texts
+                else:
+                    top = writer.result(toptext.TIMEOUT_S + 1.0)
+                    done = c.ClipTexts(top_text=top["top_text"], top_origin=top["top_origin"],
+                                       top_local=top["top_local"],
+                                       post_text=moment.get("post_text") or "Montat automat cu AI.",
+                                       name_band=text_layer.band_text(preset))
+                t_s = time.monotonic()
+                subs, _why = speech.for_clip(ffmpeg, tmp / "clean.mp4", spoken, duration) if spoken \
+                    else ([], "")
+                layer["subs_s"] = round(time.monotonic() - t_s, 2) if spoken else None
+                lay = text_layer.layout(text_layer.style_of(st_id), done, rights, duration, views, subs)
+                took = text_layer.burn(tmp, lay, duration)
+                layer.update(texts=done, info=lay.info, took=took, top=top, subs=subs,
+                             wait=round(time.monotonic() - t_l - took["text"], 2))
+            except BaseException as exc:  # noqa: BLE001
+                layer["error"] = exc
+        import threading
+        burner = threading.Thread(target=make_layer, daemon=True)
+        burner.start()
         judged, status, extra = (None, None, {})
-        if check is not None:
-            judged, status, extra = check(tmp)
+        try:
+            if check is not None:
+                judged, status, extra = check(tmp)
+        finally:
+            burner.join()
+        if "error" in layer:
+            exc = layer["error"]
+            raise exc if isinstance(exc, ClipError) else ClipError(f"Stratul de text: {exc}")
         at = min(max(moment.get("peak_t", edit.clip_start_t) - edit.clip_start_t, 0.0), duration - 0.1)
         subprocess.run(poster_command(ffmpeg, tmp / "final.mp4", at, tmp / "poster.jpg"),
                        check=True, capture_output=True, timeout=30)
@@ -394,8 +438,11 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         renamed = True
         total = time.monotonic() - t0
         timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2),
-                   **extra}
-        from engine.core import db as _db
+                   "text": layer["took"]["text"], **extra}
+        if layer.get("subs_s") is not None:
+            timings["subtitles"] = layer["subs_s"]
+        if layer["top"].get("seconds") is not None:
+            timings["top_text"] = layer["top"]["seconds"]
         reframe = (_db.get_meta(conn, "reframe_s") or {}).get(edit.id)
         if reframe is not None:  # A9: people and trajectories, at edit time (in the brain)
             timings["reframe"] = round(float(reframe), 2)
@@ -404,13 +451,12 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         clip = c.Clip(
             id=clip_id, moment_id=edit.moment_id, edit_id=edit.id,
             start_t=edit.clip_start_t, end_t=edit.clip_end_t,
-            profile_id=edit.profile_id, style_id="plain",
+            profile_id=edit.profile_id, style_id=st_id,
             files=c.ClipFiles(clean=f"/media/clips/{clip_id}/clean.mp4",
                               final=f"/media/clips/{clip_id}/final.mp4",
                               poster=f"/media/clips/{clip_id}/poster.jpg"),
             status=status or grade(moment, profile), rights=rights, judge=judged,
-            texts=c.ClipTexts(top_text=moment.get("top_text", ""),
-                              post_text=moment.get("post_text") or "Montat automat cu AI."),
+            texts=layer["texts"], text_layout=layer["info"], text_rev=1, subtitles=layer["subs"],
             duration_s=round(duration, 3), timings_s=timings, created_at=_now_iso())
         store.add_clip(conn, clip)
         return clip

@@ -390,6 +390,26 @@ def main() -> int:
                       f"{len(e.cuts)} cadre, randat în {x['timings_s']['total']:g} s, "
                       f"latența {lat:g} s" + (" (peste 90!)" if lat > 90 else ""))
         moments_line += "; C3 clipuri automate: " + ", ".join(c3)
+        # A10: the text layer on every automatic clip (local text: no calls here), then one
+        # style change through the server: only the layer, <= 8 s, clean.mp4 untouched
+        import hashlib
+        for x in auto.values():
+            assert x["style_id"] in ("label", "ugc") and x["text_layout"] and x["texts"]["top_text"], x["id"]
+            assert x["texts"]["top_origin"] == "local", x["texts"]
+        x = next(iter(auto.values()))
+        folder = DATA / "clips" / x["id"]
+        clean = hashlib.sha256((folder / "clean.mp4").read_bytes()).hexdigest()
+        t_style = time.monotonic()
+        code, body = post(port, f"/api/clips/{x['id']}/style", {"style_id": "ugc"})
+        assert code == 202, (code, body)
+        wait("stilul nou", lambda: [y for y in get(port, "/api/clips") if y["id"] == x["id"]
+                                    and y["text_rev"] == body["text_rev"] and y["text_state"] != "rendering"], 20)
+        t_style = time.monotonic() - t_style
+        y = [y for y in get(port, "/api/clips") if y["id"] == x["id"]][0]
+        assert y["text_state"] == "idle" and y["style_id"] == "ugc", y.get("text_error")
+        assert hashlib.sha256((folder / "clean.mp4").read_bytes()).hexdigest() == clean
+        assert t_style <= 8.0, t_style
+        moments_line += f"; A10 stilul UGC pe {x['id']} în {t_style:.1f} s"
         time.sleep(0.6)
         kinds = [e["type"] for e in events]
         assert "shot.added" in kinds and "signals.appended" in kinds, set(kinds)

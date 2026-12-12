@@ -23,6 +23,8 @@ Codul motorului (`engine/`, `tools/`, `fixtures/`, `profiles/`, `run`, `smoke`) 
 | einops, rotary-embedding-torch | MIT, MIT | cerute de beat_this |
 | torchaudio | BSD-2 | cerut de beat_this |
 | soxr (python-soxr) | LGPL-2.1-or-later | cerut de beat_this pentru reeșantionare; folosit ca bibliotecă separată, nemodificată (nu e AGPL și nu e doar pentru uz necomercial) |
+| Archivo (SemiBold, ExtraBold) și Archivo Black | SIL Open Font License 1.1 (`assets/fonts/OFL.txt`, `assets/fonts/OFL-ArchivoBlack.txt`) | fonturile stratului de text (A10), luate din depozitele lor publice (Omnibus-Type/Archivo, google/fonts) |
+| mlx-whisper (și mlx, numba, tiktoken, cerute de el) | MIT (mlx-whisper, mlx, tiktoken), BSD-2 (numba) | subtitrările pe vorbă (A10), cu modelul din cache-ul local |
 
 Lista se completează în fiecare bloc care adaugă o componentă. Licențele se verifică în blocul B12.
 
@@ -33,7 +35,9 @@ Nu antrenăm nimic; folosim ponderi publicate, încărcate doar din cache-ul loc
 - AST antrenat pe AudioSet (`MIT/ast-finetuned-audioset-10-10-0.4593`, BSD-3): muzică, vorbire, urale și aplauze, cântat (A5);
 - beat_this `final0` (MIT, cod și ponderi; luate o dată cu încărcătorul lui în cache-ul torch): bătăile (A5). Fără madmom, care are modele doar pentru uz necomercial.
 
-Urmează, după plan (6.4): RT-DETRv2 R18, Whisper large-v3-turbo.
+- Whisper large-v3-turbo (`mlx-community/whisper-large-v3-turbo`, MIT): subtitrările pe porțiunile vorbite (A10), doar din cache-ul local.
+
+Urmează, după plan (6.4): RT-DETRv2 R18.
 
 ## Instrumente AI
 

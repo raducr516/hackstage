@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 ml = [
     "beat-this>=1.1.0",
+    "mlx-whisper>=0.4.3",
     "torch>=2.4",
     "transformers>=4.44",
 ]

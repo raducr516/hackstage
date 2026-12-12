@@ -17,5 +17,66 @@
     "target_len_s": 15.0,
     "borrowed_shots": true
   },
-  "style": null
+  "style": {
+    "id": "ugc",
+    "name": "UGC",
+    "safe_zones": {
+      "top": 0.12,
+      "bottom": 0.25,
+      "left": 0.06,
+      "right": 0.14
+    },
+    "top_text": {
+      "font": "ArchivoBlack-Regular.ttf",
+      "size": 70,
+      "min_size": 50,
+      "color": "#FFFFFF",
+      "outline": "#000000",
+      "outline_px": 6,
+      "shadow_px": 0,
+      "uppercase": true,
+      "align": "center",
+      "max_lines": 3
+    },
+    "band": {
+      "font": "ArchivoBlack-Regular.ttf",
+      "size": 34,
+      "color": "#111111",
+      "fill": "#FFE14D",
+      "fill_alpha": 1.0,
+      "accent": null,
+      "pad_px": 14,
+      "max_lines": 2
+    },
+    "mark": {
+      "text": "montat automat cu AI",
+      "font": "Archivo-SemiBold.ttf",
+      "size": 30,
+      "color": "#FFFFFF",
+      "alpha": 0.9,
+      "outline": "#000000",
+      "outline_px": 2
+    },
+    "preview": {
+      "text": "folosit doar la HACKSTAGE",
+      "font": "Archivo-SemiBold.ttf",
+      "size": 28,
+      "color": "#FFFFFF",
+      "fill": "#B3261E",
+      "fill_alpha": 0.9,
+      "pad_px": 10
+    },
+    "subtitles": {
+      "font": "ArchivoBlack-Regular.ttf",
+      "size": 60,
+      "color": "#FFFFFF",
+      "highlight": "#FFE14D",
+      "outline": "#000000",
+      "outline_px": 6,
+      "group_words": [
+        2,
+        3
+      ]
+    }
+  }
 }
