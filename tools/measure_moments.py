@@ -85,9 +85,15 @@ def calm_after(port: int, peak: float) -> float | None:
     return None
 
 
+PLAIN_MIN, PLAIN_MAX = 1, 3  # A8U: moments without a press on plain material, per song
+
+
 def check_c2(port: int, truth: dict | None, hall: tuple[float, float] | None,
-             strobe: tuple[float, float] | None, presses: list[dict]) -> tuple[list[str], list[str]]:
-    """(report lines, failures) for card A6 and the short test's C2."""
+             strobe: tuple[float, float] | None, presses: list[dict],
+             plain: bool = False) -> tuple[list[str], list[str]]:
+    """(report lines, failures) for card A6 and the short test's C2. A8U: on
+    plain material (`plain`: nothing constructed, no window noted by a person)
+    between 1 and 3 moments without a press must reach "gata" or "de văzut"."""
     moments = get(port, "/api/moments")
     lines, bad = [], []
     t0, dt, vals = curve(port)
@@ -109,10 +115,13 @@ def check_c2(port: int, truth: dict | None, hall: tuple[float, float] | None,
         in_hall = [m for m in ready if m["start_t"] < hall[1] + 6 and m["end_t"] > hall[0]]
         lines.append(f"sala construită {hall[0]:g}–{hall[1]:g} s: {len(ready)} faze gata în toată "
                      f"seara, {len(in_hall)} pe sală")
-        if len(ready) != 1 or len(in_hall) != 1:
-            bad.append(f"faze gata: {len(ready)} (pe sală {len(in_hall)}); fișa cere una singură")
+        # A8U: the music makes its own moments before the hall; the hall makes exactly one
+        if len(in_hall) != 1:
+            bad.append(f"faze gata pe sală: {len(in_hall)}; fișa cere una singură")
         else:
             m = in_hall[0]
+            if "Sala" not in m["reason"] and "sala" not in m["reason"]:
+                bad.append(f"motivul fazei din sală nu numește sala: {m['reason']}")
             calm = calm_after(port, m["peak_t"])
             before = m["peak_t"] - m["start_t"]
             lines.append(f"  începe cu {before:.1f} s înaintea vârfului (cel puțin 3); se termină la "
@@ -121,6 +130,16 @@ def check_c2(port: int, truth: dict | None, hall: tuple[float, float] | None,
                 bad.append(f"faza începe doar cu {before:.1f} s înaintea vârfului")
             if calm is None or m["end_t"] < calm:
                 bad.append(f"faza se termină la {m['end_t']:.1f} s, înainte ca sala să se liniștească ({calm})")
+    if plain and not windows and not hall:
+        ready = [m for m in own if m["status"] in ("ready", "edited")]
+        lines.append(f"material simplu: {len(ready)} faze fără apăsare gata sau de văzut")
+        if not PLAIN_MIN <= len(ready) <= PLAIN_MAX:
+            bad.append(f"material simplu: {len(ready)} faze fără apăsare (fișa A8U: {PLAIN_MIN}–{PLAIN_MAX})")
+        for m in ready:
+            if not m.get("hall_measured") and float(m["score"].get("reaction", 0)) > 0:
+                bad.append(f"{m['id']}: fără public măsurabil, dar reacția are puncte")
+            if abs(sum(m["score"].values()) - m["score_total"]) > 0.01:
+                bad.append(f"{m['id']}: părțile scorului nu dau totalul")
     if strobe:
         hit = [m for m in own if m["start_t"] < strobe[1] and m["end_t"] > strobe[0]]
         lines.append(f"stroboscop construit {strobe[0]:g}–{strobe[1]:g} s: {len(hit)} faze acolo")
@@ -204,7 +223,7 @@ def main(argv=None) -> int:
             if procs["analysis"]["state"] != "running" and procs["brain"]["state"] != "running":
                 break
             time.sleep(0.5)
-        lines, bad = check_c2(port, truth, hall, strobe, presses)
+        lines, bad = check_c2(port, truth, hall, strobe, presses, plain=not (hall or strobe))
         cost = get(port, "/api/cost")
         head = (f"Proba: {video.name}, x{a.speed:g}, seara în {time.monotonic() - t_start:.0f} s; "
                 f"Redactor: {cost['mode']}, {cost['calls']} apeluri reale, {cost['spent_usd']} $")

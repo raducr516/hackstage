@@ -97,7 +97,8 @@
       "fps": 30.0,
       "has_audio": true,
       "message": "",
-      "proxy_url": "/media/sources/src-wide/proxy.m3u8"
+      "proxy_url": "/media/sources/src-wide/proxy.m3u8",
+      "continuous": false
     }
   },
   {
@@ -123,7 +124,8 @@
       "fps": 30.0,
       "has_audio": true,
       "message": "",
-      "proxy_url": "/media/sources/src-close/proxy.m3u8"
+      "proxy_url": "/media/sources/src-close/proxy.m3u8",
+      "continuous": false
     }
   },
   {
@@ -166,7 +168,8 @@
       "fps": 25.0,
       "has_audio": true,
       "message": "",
-      "proxy_url": "/media/sources/src-tv/proxy.m3u8"
+      "proxy_url": "/media/sources/src-tv/proxy.m3u8",
+      "continuous": false
     }
   },
   {
@@ -1194,7 +1197,15 @@
       "post_text": "Drop-ul serii. Montat automat cu AI.",
       "safety_flags": [],
       "origin": "local",
-      "created_at": "2026-12-12T21:31:44+02:00"
+      "created_at": "2026-12-12T21:31:44+02:00",
+      "score_max": {
+        "hook": 25.0,
+        "strength": 25.0,
+        "clarity": 20.0,
+        "reaction": 15.0,
+        "quality": 15.0
+      },
+      "hall_measured": true
     }
   },
   {
@@ -1252,7 +1263,15 @@
       "post_text": "Drop-ul serii. Montat automat cu AI.",
       "safety_flags": [],
       "origin": "local",
-      "created_at": "2026-12-12T21:31:44+02:00"
+      "created_at": "2026-12-12T21:31:44+02:00",
+      "score_max": {
+        "hook": 25.0,
+        "strength": 25.0,
+        "clarity": 20.0,
+        "reaction": 15.0,
+        "quality": 15.0
+      },
+      "hall_measured": true
     }
   },
   {
@@ -1787,7 +1806,15 @@
         "faces_in_foreground"
       ],
       "origin": "local",
-      "created_at": "2026-12-12T21:32:30+02:00"
+      "created_at": "2026-12-12T21:32:30+02:00",
+      "score_max": {
+        "hook": 25.0,
+        "strength": 25.0,
+        "clarity": 20.0,
+        "reaction": 15.0,
+        "quality": 15.0
+      },
+      "hall_measured": true
     }
   },
   {

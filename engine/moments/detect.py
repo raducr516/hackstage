@@ -16,6 +16,15 @@ length, the start moves in (not under 6 s before the peak) and then the end
 moves in to keep the maximum. At the edges of the recording the window is
 shortened. Candidates whose windows overlap are merged.
 
+No audience (block A8U). The application is universal: one camera or many,
+and nobody may be assumed to film or hear an audience. The evening has a
+measurable audience (`Snapshot.audience`) once the preset says so
+(`"audience": true`), a shot was labelled `crowd`, or the hall index (AST
+cheering) stayed at AUDIENCE_CHEER or more for AUDIENCE_S seconds; until then
+nothing waits for a reaction: at the end of its window a moment is `ready`
+with a score of at least `edit_min_score`, else `dropped`, and the score gives
+the reaction's 15 points to the other four parts (score.py).
+
 States. `detected` while the window is still open; at its end the local score
 decides: under the profile's `edit_min_score` -> `pending` while the hall has not
 reacted (the score has no reaction in it yet), which becomes `ready` when the
@@ -47,6 +56,8 @@ MERGE_GAP_S = 2.0
 REACTION_DEV = 2.5     # the hall's reaction: at least this many deviations (A5's CROWD_DEV)
 REACTION_FIXED = 0.30  # ... or this much cheering while the usual level is unknown (A5)
 CAUSE_LEVEL_DEV = 2.5
+AUDIENCE_CHEER = 0.15  # A8U: the evening has a measurable audience once the hall index ...
+AUDIENCE_S = 3         # ... stayed this high for this many seconds (or a crowd shot, or the preset)
 DT = 0.5               # the curve's step (A5)
 
 LIVE = ("detected", "pending", "ready")
@@ -70,6 +81,7 @@ class Snapshot:
     picture: list[tuple[float, float]] | None = None
     sound: list[tuple[float, float]] | None = None
     baseline: bool = True                     # the hall's usual level is known
+    audience: bool = True                     # A8U: the evening has a measurable audience
     markers: list[tuple[int, float]] = field(default_factory=list)  # new (id, t)
     ended: bool = False                       # the evening's analysis is over
     cfg: dict = field(default_factory=dict)   # config/potential.json
@@ -126,6 +138,8 @@ class Moment:
     safety_flags: list[str] = field(default_factory=list)
     created_at: str = ""
     cause: dict = field(default_factory=dict)
+    score_max: dict = field(default_factory=dict)   # A8U: the maximum of every part
+    hall_measured: bool | None = None
 
     @property
     def total(self) -> float:
@@ -292,6 +306,8 @@ class Detector:
             self.scorer(m, snap, self.rules)
         if m.origin == "marker":
             m.status = "ready"
+        elif not snap.audience:  # A8U: no measurable audience, nothing to wait for
+            m.status = "ready" if m.total >= self.rules.get("edit_min_score", 50.0) else "dropped"
         elif not m.cause.get("reaction"):
             m.status = "pending"  # the score has no reaction in it yet: judged when it comes
         elif m.total < self.rules.get("edit_min_score", 50.0):

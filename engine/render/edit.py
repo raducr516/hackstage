@@ -38,6 +38,8 @@ from engine.render.clip import (AUDIO_BITRATE, AUDIO_RATE, OUT_FPS, OUT_H, OUT_W
 from engine.render.tools import check_render_tools
 
 FADE_S = 0.08
+RUN_TIMEOUT_MIN_S = 90.0   # the main ffmpeg run: at least this long (real time) ...
+RUN_TIMEOUT_PER_S = 5.0    # ... or this many seconds per second of clip (measured: ~0.3)
 RIGHTS_ORDER = ["own", "written_consent", "organizer_preview"]  # least to most strict
 
 
@@ -90,15 +92,32 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
             src = src.model_copy(update={"offset_s": x.offset_s})
         n = ks[i + 1] - ks[i]
         show = t0 + ks[i] / OUT_FPS  # the show time output frame k_i stands for
-        pic = (x.picture_start_t if x.picture_start_t is not None else x.start_t) + (show - x.start_t)
-        span = archive_span(conn, root, src, pic, pic + n / OUT_FPS)
+        move = (x.picture_start_t if x.picture_start_t is not None else x.start_t) - x.start_t
+        span = covered_span(conn, root, src, show + move, show + move + n / OUT_FPS,
+                            x.start_t + move, x.end_t + move)
         cuts.append(CutPlan(src, span, n, ks[i], crop_box(x.crop[0] if x.crop else None,
                                                           src.width, src.height)))
     audio = sources.get(edit.audio_source_id)
     if audio is None:
         raise ClipError(f"Sursa de sunet „{edit.audio_source_id}” nu e în seară.")
-    sound = archive_span(conn, root, audio, t0, t0 + ks[-1] / OUT_FPS)
+    sound = covered_span(conn, root, audio, t0, t0 + ks[-1] / OUT_FPS,
+                         edit.clip_start_t, edit.clip_end_t)
     return cuts, sound, ks
+
+
+def covered_span(conn: sqlite3.Connection, root: Path, src: c.Source, a: float, b: float,
+                 own_a: float, own_b: float) -> Span:
+    """The archive span for output frames that show [a, b] (show clock), where
+    the edit itself asked for [own_a, own_b]. Review A8, no. 4: rounding to
+    output frames can reach up to half a frame past the edit's own boundaries;
+    the coverage is checked on the edit's boundaries, and the sub-frame rest at
+    the edges is absorbed in the render (the last frame is repeated, the sound
+    padded), so an edit that ends exactly where the archive ends is not refused."""
+    half = 0.5 / OUT_FPS + 1e-6
+    lo = own_a if a < own_a <= a + half else a
+    hi = own_b if b - half <= own_b < b else b
+    span = archive_span(conn, root, src, lo, hi)
+    return Span(span.files, span.src_start - (lo - a), span.src_end + (b - hi))
 
 
 def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
@@ -112,7 +131,8 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
                 else "crop=trunc(ih*9/16/2)*2:ih")
         parts.append(
             f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
-            f"fps={OUT_FPS}:start_time=0,trim=end_frame={cp.frames},{crop},"
+            f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
+            f"trim=end_frame={cp.frames},{crop},"
             f"scale={OUT_W}:{OUT_H}:flags=bicubic,setsar=1,format=yuv420p[v{i}]")
         inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
     a = len(cuts)
@@ -184,7 +204,13 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE)
         store.write_pid(tmp / "ffmpeg.pid", proc.pid)
-        _, err = proc.communicate()
+        limit = max(RUN_TIMEOUT_MIN_S, RUN_TIMEOUT_PER_S * duration)
+        try:  # review A8, no. 1: a stuck ffmpeg must not hold the render slot forever
+            _, err = proc.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise ClipError(f"ffmpeg nu a terminat clipul în {limit:.0f} s; oprit.") from None
         if proc.returncode != 0:
             raise ClipError(f"ffmpeg a ieșit cu codul {proc.returncode}: "
                             f"{err.decode(errors='replace').strip()[-400:]}")

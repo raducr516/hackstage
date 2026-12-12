@@ -79,7 +79,8 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
             offset_s=s.offset_s, sync_state=getattr(s.sync_state, "value", s.sync_state),
             sync_confidence=s.sync_confidence, reference=s.sync_reference,
             has_video=media.get(s.id) == "av" and s.capture_state != "refused",
-            width=s.width, height=s.height, archive=archive_spans(conn, s.id)))
+            width=s.width, height=s.height, archive=archive_spans(conn, s.id),
+            continuous=bool(getattr(s, "continuous", False))))
     ref = next((s for s in sources if s.reference), None)
     if ref is None:
         raise EditError("seara nu are o sursă de referință pentru sunet")
@@ -107,8 +108,16 @@ def next_edit_id(conn: sqlite3.Connection) -> str:
 
 
 def make_edit(ev: Evening, moment_id: str) -> c.Edit:
-    """The entry point (card A7): the edit of one moment, from what the database holds."""
-    return plan(gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn)))
+    """The entry point (card A7): the edit of one moment, from what the database holds.
+    Review A7, no. 3: every input (moment, sources and their offsets, archive,
+    shots, beats) is read in one read transaction, so a sync update between two
+    reads cannot pair an old offset with shots already moved by the new one."""
+    if ev.conn.in_transaction:
+        inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+    else:
+        with db.snapshot(ev.conn):
+            inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+    return plan(inp)
 
 
 def save_edit(ev: Evening, edit: c.Edit) -> None:

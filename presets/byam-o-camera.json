@@ -1,0 +1,17 @@
+{
+ "name": "Before You Accuse Me: o singură cameră (camera 1), cu sunetul ei",
+ "speed": 4,
+ "sources": [
+  {
+   "id": "cam1",
+   "name": "Camera 1",
+   "input_kind": "file",
+   "uri": "cinestudy/BYAM cam 1_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 0,
+   "continuous": true,
+   "sync_reference": true
+  }
+ ]
+}

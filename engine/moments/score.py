@@ -14,18 +14,63 @@ Five parts, as in plan 6.5, from the signals inside the moment's window:
   (-35..-1 dBFS), the picture is not "other".
 Confidence: 0.4 + 0.12 per deviation of the cause (at most 1); 0.3 when the
 cause is the hall judged without its usual level; at least 0.7 for a marker.
+
+Block A8U, no measurable audience (`Snapshot.audience` false, see detect.py):
+the reaction is 0 out of 0 and its 15 points are spread over the other four in
+proportion (x 100/85: hook 29.41, strength 29.41, clarity 23.53, quality
+17.65), so the score still runs to 100; `score_max` carries the maxima and
+`hall_measured` the rule's answer. The cause of a moment without the hall is
+the music: the part of the curve that weighs most around the peak (`surge`
+the level rises and stays up, `entry` denser attacks or a brighter sound, such
+as an instrument coming in, `drop`), and the reason names it with its figures.
+A reason mentions the hall only when the hall's reaction is in the score.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from engine.moments.detect import CAUSE_LEVEL_DEV, REACTION_DEV, REACTION_FIXED, Moment, Snapshot
+from engine.signals import potential as pot
 
 ANGLE_WORDS = {"wide": "scena, plan larg", "closeup": "prim-plan pe scenă", "crowd": "publicul",
                "aerial": "vedere de sus", "medium": "plan mediu pe scenă", "other": "imagine fără scenă"}
 
-TOP_TEXTS = {"crowd_roar": "Aici a explodat sala", "drop": "Drop-ul care a ridicat sala",
-             "surge": "Momentul în care urcă totul", "marker": "Momentul serii"}
+TOP_TEXTS = {"crowd_roar": "Aici a explodat sala", "drop": "Drop-ul piesei",
+             "surge": "Momentul în care urcă totul", "entry": "Aici intră ceva nou",
+             "marker": "Momentul serii"}
+PARTS = ("hook", "strength", "clarity", "reaction", "quality")
+MUSIC_RAW = ("rise_db", "onset_ratio", "bright_db", "above_usual_db")
+
+
+def maxima(rules: dict, audience: bool) -> dict[str, float]:
+    """The maximum of every part (A8U): the profile's weights, and without a
+    measurable audience the reaction's points spread over the other four."""
+    w = {k: float((rules.get("weights") or {}).get(k, d)) for k, d in
+         zip(PARTS, (25.0, 25.0, 20.0, 15.0, 15.0))}
+    if audience:
+        return w
+    rest = sum(v for k, v in w.items() if k != "reaction")
+    total = sum(w.values())
+    return {k: (0.0 if k == "reaction" else round(v * total / rest, 2)) for k, v in w.items()}
+
+
+def music_at(snap: Snapshot, a: float, b: float) -> dict:
+    """The music's parts of the curve (weighted) and their raw figures, at their
+    largest in [a, b] (A8U)."""
+    cfg = snap.cfg or pot.load_config()
+    w = cfg.get("weights", {})
+    raw = {k: snap.sec_window(k, a, b) for k in MUSIC_RAW}
+    n = max((len(v) for v in raw.values()), default=0)
+    best = {"rise": 0.0, "onset": 0.0, "bright": 0.0}
+    figs = {"rise_db": 0.0, "onset_ratio": 1.0, "bright_db": 0.0}
+    for i in range(n):
+        one = {k: (float(v[i]) if i < len(v) and np.isfinite(v[i]) else None) for k, v in raw.items()}
+        parts = pot.music_parts(one, cfg)
+        for k, fig in (("rise", "rise_db"), ("onset", "onset_ratio"), ("bright", "bright_db")):
+            x = w.get(k, 0.0) * parts[k]
+            if x > best[k]:
+                best[k], figs[fig] = x, one[fig] if one[fig] is not None else figs[fig]
+    return {**best, **figs}
 
 
 def mmss(t: float) -> str:
@@ -74,12 +119,15 @@ def score(m: Moment, snap: Snapshot, rules: dict, reaction_until: float | None =
     clarity = 20 * clip01(0.5 * (float(music.mean()) if len(music) else 0.5)
                           + 0.2 * (1 - (float(speech.mean()) if len(speech) else 0.0))
                           + 0.3 * (good if good is not None else 0.5))
-    # reaction: the hall, from 4 s before the peak to the end (or longer while pending)
+    # reaction: the hall, from 4 s before the peak to the end (or longer while pending);
+    # without a measurable audience it is 0 out of 0 (A8U)
     until = max(b, reaction_until or b)
     devs = snap.sec_window("crowd_dev", peak - 4, until)
     cheer = snap.sec_window("cheer", peak - 4, until)
     dev = float(devs.max()) if len(devs) else 0.0
     fixed = float(cheer.max()) if (len(cheer) and not snap.baseline) else 0.0
+    if not snap.audience:
+        dev, fixed = 0.0, 0.0
     reaction = 15 * clip01(max(dev / 6.0, fixed if fixed >= REACTION_FIXED else 0.0))
     reacted = dev >= REACTION_DEV or fixed >= REACTION_FIXED
     # quality
@@ -90,23 +138,33 @@ def score(m: Moment, snap: Snapshot, rules: dict, reaction_until: float | None =
     level_ok = float(((lev > -35) & (lev < -1)).mean()) if len(lev) else 0.5
     bad = _shot_share(snap, a, b, good=False)
     quality = 15 * clip01(0.5 * cover + 0.3 * level_ok + 0.2 * (1 - (bad or 0.0)))
-    m.score = {k: round(float(v), 2) for k, v in (("hook", hook), ("strength", strength),
-                                                    ("clarity", clarity), ("reaction", reaction),
-                                                    ("quality", quality))}
+    # the parts on the plan's scale, then on this moment's maxima (A8U)
+    raw = {"hook": hook / 25, "strength": strength / 25, "clarity": clarity / 20,
+           "reaction": reaction / 15, "quality": quality / 15}
+    mx = maxima(rules, snap.audience)
+    m.score = {k: round(float(raw[k] * mx[k]), 2) for k in PARTS}
+    m.score_max = mx
+    m.hall_measured = bool(snap.audience)
     # the cause, for the kind, the reason and the confidence
     lvl = snap.sec_window("level_dev", peak - 4, peak + 2)
     lvl_dev = float(lvl.max()) if len(lvl) else 0.0
     drop = next((d for d in snap.drops if a <= d <= peak + 2), None)
+    mus = music_at(snap, peak - 3, peak + 1)
+    w_level = (snap.cfg or {}).get("weights", {}).get("level", 0.4)
+    music_dev = mus["rise"] + mus["onset"] + mus["bright"] + w_level * max(lvl_dev, 0.0)
     if m.origin == "marker":
         kind, cause_dev = "marker", max(dev, 3.0)
     elif reacted and dev >= REACTION_DEV:
         kind, cause_dev = "crowd_roar", dev
     elif drop is not None:
         kind, cause_dev = "drop", max(dev, 3.0)
+    elif mus["rise"] > 0 or mus["onset"] + mus["bright"] > 0:
+        kind = "surge" if mus["rise"] >= mus["onset"] + mus["bright"] else "entry"
+        cause_dev = music_dev
     elif lvl_dev >= CAUSE_LEVEL_DEV:
         kind, cause_dev = "surge", lvl_dev
     else:
-        kind, cause_dev = ("crowd_roar" if reacted else "surge"), max(dev, lvl_dev)
+        kind, cause_dev = ("crowd_roar" if reacted else "surge"), max(dev, lvl_dev, music_dev)
     conf = clip01(0.4 + 0.12 * cause_dev)
     if reacted and dev < REACTION_DEV:  # the hall judged on the fixed threshold
         conf = min(conf, 0.3)
@@ -115,7 +173,10 @@ def score(m: Moment, snap: Snapshot, rules: dict, reaction_until: float | None =
     m.confidence = round(conf, 3)
     m.kind = kind
     m.cause = {"reaction": reacted, "crowd_dev": round(dev, 2), "level_dev": round(lvl_dev, 2),
-               "drop": drop, "fixed_cheer": round(fixed, 2)}
+               "drop": drop, "fixed_cheer": round(fixed, 2), "hall_in_score": reaction > 0,
+               "rise_db": round(mus["rise_db"], 1), "onset_ratio": round(mus["onset_ratio"], 2),
+               "bright_db": round(mus["bright_db"], 1), "rise": round(mus["rise"], 2),
+               "onset": round(mus["onset"], 2), "bright": round(mus["bright"], 2)}
     angle = _angle_at(snap, peak)
     m.subject = ANGLE_WORDS.get(angle, "scena")
     m.reason = reason_for(m)
@@ -124,25 +185,50 @@ def score(m: Moment, snap: Snapshot, rules: dict, reaction_until: float | None =
     m.safety_flags = []
 
 
+def _music_words(c: dict, lead: bool = True) -> list[str]:
+    """What the music did, with its figures (A8U)."""
+    out = []
+    if c.get("rise", 0) > 0 and lead:
+        out.append(f"nivelul urcă cu {num(c['rise_db'])} dB față de cele 8 s dinainte și rămâne sus")
+    if c.get("onset", 0) >= 0.3:
+        out.append(f"atacurile se îndesesc (×{num(c['onset_ratio'], 2)})")
+    if c.get("bright", 0) > 0:
+        out.append(f"sunetul devine mai strălucitor (+{num(c['bright_db'])} dB în înalte)")
+    return out
+
+
 def reason_for(m: Moment) -> str:
-    """One sentence, from templates (step 10)."""
+    """One sentence, from templates (step 10). The hall is named only when its
+    reaction is in the score (A8U)."""
     c = m.cause
     at = mmss(m.peak_t)
     tail = f"; curba ajunge la {num(m.peak_pot, 2)}"
+    hall = c.get("hall_in_score") and c.get("reaction")
     if m.kind == "marker":
         tail = tail if m.peak_pot >= 0.25 else "; semnalele nu arată nimic deosebit acolo"
-        extra = f", sala a urcat cu {num(c['crowd_dev'])} abateri" if c.get("reaction") else ""
+        extra = f", sala a urcat cu {num(c['crowd_dev'])} abateri" if hall else ""
+        words = _music_words(c)
+        if words and m.peak_pot >= 0.25:
+            extra += "; acolo " + ", ".join(words)
         return f"Marcat „Asta!” de om la {at}{extra}{tail}."
     if m.kind == "crowd_roar":
         if c.get("crowd_dev", 0) >= REACTION_DEV:
             return f"Sala a urcat cu {num(c['crowd_dev'])} abateri la {at}{tail}."
         return f"Urale la {at} (nivelul obișnuit al sălii nu e încă știut){tail}."
+    r = f", iar sala răspunde cu {num(c['crowd_dev'])} abateri" if hall else ""
     if m.kind == "drop":
-        r = (f", iar sala răspunde cu {num(c['crowd_dev'])} abateri" if c.get("reaction")
-             else ", fără reacția sălii încă")
         return f"Basul revine după cădere la {at}{r}{tail}."
-    r = (f", iar sala răspunde cu {num(c['crowd_dev'])} abateri" if c.get("reaction")
-         else ", fără reacția sălii încă")
+    if m.kind == "entry":
+        words = _music_words(c, lead=False) or ["se schimbă sunetul"]
+        if c.get("rise", 0) > 0:
+            words.append(f"nivelul urcă cu {num(c['rise_db'])} dB")
+        return f"La {at} intră ceva nou în muzică: {', '.join(words)}{r}{tail}."
+    words = _music_words(c)
+    if words:
+        if c.get("rise_db", 0) >= 12:
+            words[0] = f"muzica pornește în forță: nivelul urcă cu {num(c['rise_db'])} dB"
+            return f"La {at} {', '.join(words)}{r}{tail}."
+        return f"La {at} {', '.join(words)}{r}{tail}."
     return f"Muzica urcă cu {num(c.get('level_dev', 0.0))} abateri la {at}{r}{tail}."
 
 
@@ -156,7 +242,9 @@ def to_contract(m: Moment) -> dict:
             "confidence": round(m.confidence, 3),
             "reason": m.reason or "Curba de potențial a trecut de prag; fereastra e încă deschisă.",
             "top_text": m.top_text, "post_text": m.post_text, "safety_flags": list(m.safety_flags),
-            "origin": m.origin, "created_at": m.created_at}
+            "origin": m.origin, "created_at": m.created_at,
+            **({"score_max": m.score_max} if m.score_max else {}),
+            **({"hall_measured": m.hall_measured} if m.hall_measured is not None else {})}
 
 
 def window_mean(x: np.ndarray) -> float:

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.9.0"
+CONTRACT_VERSION = "0.10.0"
 
 
 class Model(BaseModel):
@@ -177,6 +177,9 @@ class Source(Model):
     has_audio: bool = True
     message: str = ""  # Romanian, shown when refused or failed
     proxy_url: str | None = None  # HLS playlist of the small copy, relative to the server
+    # 0.10.0 (A8U): a separate camera, one continuous shot (no director's cuts); its
+    # angle is labelled every 2 s and may change when the camera zooms or turns
+    continuous: bool = False
 
 
 class SegmentTrack(str, Enum):
@@ -222,13 +225,16 @@ class JournalLine(Model):
 
 
 class ScoreParts(Model):
-    """Plan 6.5: 25 + 25 + 20 + 15 + 15 = 100."""
+    """Plan 6.5: 25 + 25 + 20 + 15 + 15 = 100. From 0.10.0 (A8U) the maxima of a
+    moment are in `Moment.score_max`: without a measurable audience the 15 points
+    of the reaction go to the other four parts (x 100/85), so a part may pass
+    its usual maximum; these bounds are the largest possible after that."""
 
-    hook: float = Field(ge=0, le=25)  # primele două secunde
-    strength: float = Field(ge=0, le=25)  # forța momentului
-    clarity: float = Field(ge=0, le=20)  # se înțelege fără context
+    hook: float = Field(ge=0, le=29.42)  # primele două secunde
+    strength: float = Field(ge=0, le=29.42)  # forța momentului
+    clarity: float = Field(ge=0, le=23.53)  # se înțelege fără context
     reaction: float = Field(ge=0, le=15)  # reacția sălii
-    quality: float = Field(ge=0, le=15)  # imagine și sunet
+    quality: float = Field(ge=0, le=17.65)  # imagine și sunet
 
     @property
     def total(self) -> float:
@@ -252,6 +258,13 @@ class Moment(Model):
     safety_flags: list[str] = []
     origin: MomentOrigin
     created_at: str
+    # 0.10.0 (A8U): the maximum of every part for this moment (sum 100). With a
+    # measurable audience 25/25/20/15/15; without one the reaction's 15 points
+    # are spread over the other four (29.41/29.41/23.53/0/17.65)
+    score_max: "ScoreWeights | None" = None
+    # 0.10.0: True = the evening has a measurable audience (the reaction counts);
+    # False = none so far (the reaction is 0 and its points are redistributed)
+    hall_measured: bool | None = None
 
     @model_validator(mode="after")
     def _consistent(self):
@@ -259,6 +272,12 @@ class Moment(Model):
             raise ValueError("need start_t <= peak_t <= end_t")
         if abs(self.score.total - self.score_total) > 0.01:
             raise ValueError("score_total must equal the sum of score parts")
+        mx = self.score_max or ScoreWeights()
+        if abs(mx.total - 100.0) > 0.05:
+            raise ValueError("score_max must sum to 100")
+        for k in ("hook", "strength", "clarity", "reaction", "quality"):
+            if getattr(self.score, k) > getattr(mx, k) + 0.01:
+                raise ValueError(f"score.{k} is over its maximum")
         return self
 
 
@@ -268,6 +287,10 @@ class ScoreWeights(Model):
     clarity: float = 20
     reaction: float = 15
     quality: float = 15
+
+    @property
+    def total(self) -> float:
+        return self.hook + self.strength + self.clarity + self.reaction + self.quality
 
 
 class ProfileRules(Model):

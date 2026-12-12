@@ -82,7 +82,8 @@ class ShotsWatcher:
             self.ev.conn.execute("DELETE FROM shots WHERE source_id=? AND open=1", (src.id,))
             sa = an.ShotAnalyzer(embed=self.encoder.images if declared is None else None,
                                  classes=self.classes, declared_angle=declared,
-                                 regions=src.avoid_regions)
+                                 regions=src.avoid_regions,
+                                 continuous=bool(getattr(src, "continuous", False)))
             st = SourceState(src, sa, progress.get("next_idx", 0), progress.get("n_shots", 0))
             self.states[src.id] = st
         return st

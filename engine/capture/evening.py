@@ -101,7 +101,7 @@ def make_source(spec: dict) -> c.Source:
         start_position_s=start, offset_s=-start if offset is None else float(offset),
         sync_confidence=0.0, sync_state="searching",
         avoid_regions=spec.get("avoid_regions", []), capture_state="idle",
-        proxy_url=proxy_url(spec["id"]),
+        proxy_url=proxy_url(spec["id"]), continuous=bool(spec.get("continuous", False)),
     )
 
 

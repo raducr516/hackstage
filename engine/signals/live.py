@@ -154,8 +154,11 @@ class AudioWatcher:
                                      source_t=j["t"], values=j["values"],
                                      confidence=j["confidence"])
         if up.slow_t0 is not None:
+            raw_names = ("rise_db", "onset_ratio", "bright_db", "above_usual_db")
             for i, (cd, ld) in enumerate(zip(up.slow.get("crowd_dev", []), up.slow.get("level_dev", []))):
-                self.parts[int(round(up.slow_t0 + i + off))] = {"crowd": cd or 0.0, "level": ld or 0.0}
+                raw = {k: (up.slow.get(k) or [None] * (i + 1))[i] for k in raw_names}
+                self.parts[int(round(up.slow_t0 + i + off))] = {
+                    "crowd": cd or 0.0, "level": ld or 0.0, **pot.music_parts(raw, self.cfg)}
         self.drops += [t + off for t in up.drops]
         self.audio_end_show = self.analyzer.t_end + off
 
@@ -207,7 +210,7 @@ class AudioWatcher:
             p = dict(self.parts.get(int(np.floor(t)), {}))
             p["drop"] = (self.cfg.get("drop_value", 3.0)
                          if any(0 <= t - d < self.cfg.get("drop_hold_s", 4.0) for d in self.drops) else 0.0)
-            flash, motion = 0.0, 0.0
+            flash, motion, stage = 0.0, 0.0, 0.0
             for sid, chunks in series.items():
                 in_crowd = any(s == sid and a <= t < b for s, a, b in crowd_shots)
                 for t0, dt, d in chunks:
@@ -219,7 +222,12 @@ class AudioWatcher:
                     flash = max(flash, max(d["flash"][i:j] or [0.0]))
                     if in_crowd and "motion" in d:
                         motion = max(motion, max(d["motion"][i:j] or [0.0]) - 1.0)
+                    elif "motion" in d and d["motion"][i:j]:
+                        # A8U: motion on stage (the slot's mean over its shot's usual), capped;
+                        # it adds to the music, it never makes a moment alone
+                        stage = max(stage, float(np.mean(d["motion"][i:j])) - 1.0)
             p["flash"], p["crowd_motion"] = flash, motion
+            p["stage_motion"] = min(max(stage, 0.0), self.cfg.get("music", {}).get("stage_motion_max", 2.0))
             out.append(pot.combine(p, self.cfg))
         with db.write(self.ev.conn):
             self.ev.conn.execute("INSERT INTO signal_chunks(source_id, source_t0, dt, data) "
