@@ -43,6 +43,8 @@ O seară reală dintr-un preset:
 ./run presets/<preset>.json --speed 4                                  # captură + analiză + server live
 ```
 
+Filmările de test (patru camere și mixul de sunet), unde se pun și cum se pornește demo-ul pe ele, cu sau fără cheie Claude: [`docs/filmari-de-test.md`](docs/filmari-de-test.md).
+
 Testele:
 
 ```sh
