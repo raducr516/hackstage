@@ -21,6 +21,7 @@ from engine.capture.evening import Evening, data_dir, now_iso
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
+from engine.chat import store as chat_store
 from engine.journal import store as journal_store
 from engine.queue import store
 from engine.render.clip import ClipError, archive_span, default_interval
@@ -243,7 +244,7 @@ class LiveView:
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
             shots=self.shots(), journal=journal, moments=self.moments(), edits=self.edits(),
             clips=self.clips(), profiles=load_profiles(), beats=self.beats(),
-            signals=self.signals(), chat=c.Chat(), cost=self.cost(),
+            signals=self.signals(), chat=chat_store.chat(self.ev.conn), cost=self.cost(),
             processes=self.processes(),
             figures=self.figures(sources, journal),
             uploads=up_store.all_uploads(self.ev.conn),  # A12
@@ -311,6 +312,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     view = LiveView()
     store.sweep_temp(view.root)
     store.recover_text(view.ev.conn)  # AF: no text layer stays "rendering" after a restart
+    chat_store.recover(view.ev.conn)  # A11: no chat request stays "working" after a restart
     _start_render_supervisor(view.root)
     parts = {
         "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
@@ -323,6 +325,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         "edits": lambda: [e.model_dump(mode="json") for e in view.edits()],
         "cost": lambda: view.cost().model_dump(mode="json"),
         "uploads": lambda: [u.model_dump(mode="json") for u in up_store.all_uploads(view.ev.conn)],
+        "chat": lambda: chat_store.chat(view.ev.conn).model_dump(mode="json"),
     }
 
     # endpoints are async on purpose: they all run on the event loop thread,
@@ -521,6 +524,39 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                                                  "started": store.process_stamp(wpid)})
         return JSONResponse(status_code=202, content={"clip_id": new_id, "from_clip_id": clip_id,
                                                       "profile_id": pid, "status": "rendering"})
+
+    @app.post("/api/chat")
+    async def post_chat(body: dict = Body(default={})):
+        """A11: {text, clip_id?, moment_id?} -> 200 {ok: true, request}. The request and
+        a first reply `working` are written at once (`chat.request`, `chat.reply`); a
+        worker process understands it and does the operation, then the final reply
+        (`done` or `failed`) comes as `chat.reply`."""
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return error_response(422, "invalid_request", "Scrie cererea (un text).")
+        if len(text) > 500:
+            return error_response(422, "invalid_request", "Cererea are cel mult 500 de caractere.")
+        clip_id, moment_id = body.get("clip_id") or None, body.get("moment_id") or None
+        for name, v in (("clip_id", clip_id), ("moment_id", moment_id)):
+            if v is not None and not isinstance(v, str):
+                return error_response(422, "invalid_request", f"„{name}” trebuie să fie un text.")
+        if clip_id and store.get_clip(view.ev.conn, clip_id) is None:
+            return error_response(404, "not_found", "Clipul nu există.", clip_id=clip_id)
+        if moment_id and view.ev.conn.execute("SELECT 1 FROM moments WHERE id=?",
+                                              (moment_id,)).fetchone() is None:
+            return error_response(404, "not_found", "Faza nu există.", moment_id=moment_id)
+        req, _ = chat_store.add_request(view.ev.conn, text.strip(), clip_id, moment_id,
+                                        "Am primit cererea; lucrez la ea.")
+        try:
+            env = {**os.environ, "GREFIER_DATA": str(view.root)}
+            log = open(view.root / "chat.log", "ab")
+            proc = subprocess.Popen([sys.executable, "-m", "engine.chat", "run", req.id], cwd=ROOT, env=env,
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+            log.close()
+            chat_store.set_worker(view.ev.conn, req.id, proc.pid)
+        except OSError as exc:
+            chat_store.reply(view.ev.conn, req.id, f"Cererea nu a putut porni ({exc}).", "none", None, "failed")
+        return JSONResponse(status_code=200, content={"ok": True, "request": req.model_dump(mode="json")})
 
     @app.post("/api/markers")
     async def add_marker(body: dict = Body(default={})):
@@ -750,11 +786,12 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                         cur["src"][s.id] = s.model_dump_json()
                         out.append(("source.updated", s.model_dump(mode="json")))
                 # A12: events written as they happen (uploads, a source removed)
+                chat_events = []  # A11: after the clips, so a reply's new clip is already known
                 for eseq, kind, data in up_store.events_after(view.ev.conn, cur["events"]):
                     cur["events"] = eseq
                     if kind == "source.removed":
                         cur["src"].pop(data.get("source_id"), None)
-                    out.append((kind, data))
+                    (chat_events if kind.startswith("chat.") else out).append((kind, data))
                 for r in view.ev.segments(after_rowid=cur["seg"]):
                     cur["seg"] = r["rowid"]
                     out.append(("segment.added", segment_model(r).model_dump(mode="json")))
@@ -798,6 +835,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                             kind = "clip.created" if seen is None else "clip.updated"
                             out.append((kind, clip.model_dump(mode="json")))
                     cur["clips"] = versions
+                out.extend(chat_events)
                 for p in view.processes():
                     if cur["procs"].get(p.name) != p.model_dump_json():
                         cur["procs"][p.name] = p.model_dump_json()

@@ -160,6 +160,12 @@ class EditInput:
     # AC: nothing else covers the window (one source with picture, or the evening's
     # clip of last resort): shots labelled `other` (dark footage CLIP cannot name) are used
     other_ok: bool = False
+    # A11: what a person asked for in the chat (engine/chat/ops.py): `window` [a, b]
+    # (the clip's ends, already on bar starts), `more_angles` / `less_angles`,
+    # `more_sources` / `less_sources`, `focus` (a performer's letter in Claude's table
+    # of the cameras), `open_on` (the letter the clip opens on), `max_shots`. Each is a
+    # price in the same plan; the standing rules (bars, shot count, faces) still hold
+    wish: dict | None = None
 
 
 # ---------------------------------------------------------------- helpers
@@ -275,6 +281,11 @@ class Planner:
         return len(beats) >= 8 and len(downs) >= 2 and quiet < 0.5 * (b - a)
 
     def bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
+        win = (self.inp.wish or {}).get("window")
+        if win:  # A11: the ends a person asked for (bar starts chosen by the chat)
+            a, b = max(lo, float(win[0])), min(hi, float(win[1]))
+            if b - a >= 1.0 and a - 1e-6 <= self.m["peak_t"] + 8.0:
+                return round(a, 3), round(b, 3)
         a, b = self._bounds(lo, hi, rhythmic)
         if self.calm and self.inp.level:
             a, b = self.music_start(a, b, lo, hi, rhythmic, (a, b))
@@ -432,6 +443,13 @@ class Planner:
         key = cand.src.id
         vt = self.inp.vision
         if vt is not None and vt.covers(key, a, b):
+            want = self.wished_subject(a)
+            if want is not None:  # A11: the person a request asked for is the wide shot's subject
+                x = vt.performer_x(key, want, a, b)
+                if x is not None:
+                    best = min(here, key=lambda tr: (abs(tr.cx - x), tr.id))
+                    if abs(best.cx - x) <= 0.2:
+                        return best
             sung = vt.who_sings(a, b) in ("A", "B", "C", "D") or (
                 vt.dense and any(vt.said.get(i) in ("A", "B", "C", "D") for i in vt.near(a, b)))
             # AQ: a wide shot in which someone sings is framed on the singer
@@ -837,10 +855,77 @@ class Planner:
         # (opening, peak, after) only nudges
         damp = float((cfg.get("performer") or {}).get("dense_role", 0.3)) if (
             vt is not None and vt.dense and s.id in vt.cameras) else 1.0
-        return {"role": damp * cfg["role_weight"][role] * role_row.get(angle, 0.5),
+        out = {"role": damp * cfg["role_weight"][role] * role_row.get(angle, 0.5),
                 "vis": cfg["visibility_weight"] * (1 - cfg["visibility"].get(angle, 0.5)) + hidden,
                 "conf": cfg["angle_conf_weight"] * (1 - max(0.0, min(1.0, conf))),
                 "sync": sync, "virtual": price, "performer": perf}
+        if self.inp.wish and getattr(self, "slot_", None):
+            out["wish"] = self.wish_cost(cand, angle, *self.slot_)
+        return out
+
+    def wish_cost(self, cand: Cand, angle: str, a: float, b: float) -> float:
+        """A11: the price of a slot against what a person asked for in the chat."""
+        w = self.inp.wish or {}
+        cfg = {"angle": 1.2, "source": 1.2, "focus": 2.5, "open": 8.0, "open_s": 4.0,
+               **(self.cfg.get("wish") or {})}
+        sid = None if cand.borrowed else cand.src.id
+        cost = 0.0
+        if w.get("more_angles") and angle not in w["more_angles"]:
+            cost += cfg["angle"]
+            vt = self.inp.vision
+            if sid and vt is not None and vt.covers(sid, a, b) and vt.shows(sid, a, b) == "hands_on_instrument":
+                # a clip asked for in the chat skips the last word, which is what catches a
+                # vertical crop of a hands detail that shows only a shirt: not chosen against the wish
+                cost += cfg.get("hands", 1.0)
+        if w.get("less_angles") and angle in w["less_angles"]:
+            cost += 2 * cfg["angle"]
+        if w.get("more_sources") and sid not in w["more_sources"]:
+            cost += cfg["source"]
+        if w.get("less_sources") and sid in w["less_sources"]:
+            cost += 2 * cfg["source"]
+        if w.get("focus"):
+            cost += cfg["focus"] * (1.0 - self.shows_share(cand, w["focus"], a, b))
+        if w.get("open_on") and a < (getattr(self, "pts_", None) or [a])[0] + cfg["open_s"] - 1e-6:
+            cost += cfg["open"] * (1.0 - self.shows_share(cand, w["open_on"], a, b, alone=True))
+        return cost
+
+    def wished_subject(self, a: float) -> str | None:
+        """A11: the performer's letter a request asked to see at clip time `a` (the
+        opening one over the first seconds, else the one to dwell on), or None."""
+        w = self.inp.wish or {}
+        open_s = float((self.cfg.get("wish") or {}).get("open_s", 4.0))
+        pts = getattr(self, "pts_", None)
+        if w.get("open_on") in ("A", "B", "C", "D") and pts and a < pts[0] + open_s - 1e-6:
+            return w["open_on"]
+        if w.get("focus") in ("A", "B", "C", "D"):
+            return w["focus"]
+        return None
+
+    def shows_share(self, cand: Cand, who: str, a: float, b: float, alone: bool = False) -> float:
+        """A11: how much of [a, b] this candidate shows performer `who` (a letter of
+        Claude's table; "singer": whoever sings there). With `alone`, a view where
+        others are in the picture too counts half. 0.5 when the table says nothing."""
+        vt = self.inp.vision
+        if cand.borrowed or vt is None or not vt.covers(cand.src.id, a, b):
+            return 0.5
+        letter = vt.who_sings(a, b) if who == "singer" else who
+        if letter not in ("A", "B", "C", "D"):
+            return 0.5
+        if cand.virtual:  # the tighter framing of one person: is it this one?
+            x = vt.performer_x(cand.src.id, letter, a, b)
+            trs = self.tracks_for(cand.src.id)
+            if x is None or cand.track is None or cand.track >= len(trs):
+                return 0.0
+            return 1.0 if abs(trs[cand.track].cx - x) <= 0.15 else 0.0
+        vs = vt.views(cand.src.id, a, b)
+        got = 0.0
+        for v in vs:
+            ppl = v.get("people") or []
+            if letter in ppl:
+                # several people: a close shot shows them all; a wide one can be framed on him
+                framed = cand.src.id in vt.cameras and vt.performer_x(cand.src.id, letter, a, b) is not None
+                got += 1.0 if (not alone or len(ppl) == 1) else (0.75 if framed else 0.5)
+        return got / len(vs) if vs else 0.5
 
     def length_cost(self, n: int) -> float:
         cfg = self.cfg
@@ -1051,6 +1136,7 @@ class Planner:
         return pts[s0:s1 + 1], on_bar[s0:s1 + 1], [row[s0:s1] for row in view]
 
     def _terms(self, pts, cands, view, roles):
+        self.pts_ = pts  # A11: the clip's first slots (a wish to open on someone)
         terms = []
         for cd, row in zip(cands, view):
             line = []
@@ -1064,7 +1150,7 @@ class Planner:
                     v = None  # AW: the judge objected to this cut; it is not used as it was
                 t = None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen)
                 if t is not None and self.inp.forbidden:
-                    if not cd.borrowed and cd.src.id in {f[0] for f in self.inp.forbidden}:
+                    if not cd.borrowed and cd.src.id in self.own_forbidden():
                         # AJ: a camera the judge objected to is not used elsewhere in the
                         # redone clip either (its picture there is likely the same)
                         t["redo"] = float({**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}["other"])
@@ -1077,10 +1163,21 @@ class Planner:
 
     def forbidden_at(self, cd: Cand, a: float, b: float) -> bool:
         """AW: the source's own picture over [a, b] overlaps a cut the judge objected to."""
-        if cd.borrowed:
-            return False
-        return any(sid == cd.src.id and a < e - 0.05 and b > s0 + 0.05
-                   for sid, s0, e, *_ in (self.inp.forbidden or []))
+        for sid, s0, e, *rest in (self.inp.forbidden or []):
+            picture = len(rest) > 1 and rest[1] == "picture"
+            if cd.borrowed:
+                # AW no. 4 (A11): a borrowed insert the judge objected to is banned by
+                # its picture: the same shot is not chosen again unchanged
+                if picture and cd.shot.source_id == sid and cd.shot.start_t < e - 0.05 \
+                        and cd.shot.end_t > s0 + 0.05:
+                    return True
+            elif not picture and sid == cd.src.id and a < e - 0.05 and b > s0 + 0.05:
+                return True
+        return False
+
+    def own_forbidden(self) -> set[str]:
+        """The cameras whose own picture the judge objected to (not a borrowed insert's)."""
+        return {f[0] for f in (self.inp.forbidden or []) if not (len(f) > 4 and f[4] == "picture")}
 
     def same_look(self, i: int, j: int, k: int, cands, view) -> bool:
         """A9T: two framings that look alike (the same camera; or the same size on the
@@ -1116,7 +1213,7 @@ class Planner:
                        and not cd.borrowed for i, cd in enumerate(cands))
         vt = self.inp.vision
         dense = vt is not None and vt.dense
-        if has_wide:  # open on the wide shot when there is one
+        if has_wide and not (self.inp.wish or {}).get("open_on"):  # open on the wide shot when there is one
             for i, row in enumerate(view):
                 if cost[i][0] < INF and row[0][0] not in ("wide", "aerial"):
                     sid = cands[i].src.id
@@ -1138,6 +1235,8 @@ class Planner:
                   for k in range(n)] for cd in cands]
         hands_max = int(calm.get("hands_max_slots", 2))
         max_shots = int((calm.get("max_shots") or {}).get(self.inp.profile_id, 4))
+        if (self.inp.wish or {}).get("max_shots"):  # A11: a person asked for more or fewer shots
+            max_shots = int(self.inp.wish["max_shots"])
         bidx = {i: j for j, i in enumerate(i for i, cd in enumerate(cands) if cd.borrowed)}
         # AQ: when the singer changes (someone starts or stops singing), the picture may
         # change with them on that bar start, even off the phrase
@@ -1241,7 +1340,7 @@ class Planner:
                     v = None  # AW: the judge objected to this cut; it is not used as it was
                 t = None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen)
                 if t is not None and self.inp.forbidden:
-                    if not cd.borrowed and cd.src.id in {f[0] for f in self.inp.forbidden}:
+                    if not cd.borrowed and cd.src.id in self.own_forbidden():
                         # AJ: a camera the judge objected to is not used elsewhere in the
                         # redone clip either (its picture there is likely the same)
                         t["redo"] = float({**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}["other"])
@@ -1492,7 +1591,10 @@ class Planner:
             length = x.end_t - x.start_t
             target = (self.move_target(cd.src, x.start_t, x.end_t)
                       if calm.get("push_in") and not cd.borrowed and not cd.src.edited
-                      and x.angle in TIGHTER else None)
+                      and x.angle in TIGHTER
+                      # A11: a person asked for more of this angle: it is held, not pushed in on
+                      and str(x.angle) not in ((self.inp.wish or {}).get("more_angles") or [])
+                      else None)
             long_enough = length >= 4 * bar - 0.05 or (len(reals) == 1 and length >= 3 * bar - 0.05)
             if target is None or not long_enough:
                 out.append(x.model_copy(update={"shot": shot_no}))
@@ -1606,7 +1708,7 @@ class Planner:
 
         def parts(j: int) -> dict[str, float] | None:
             out = {"role": 0.0, "vis": 0.0, "conf": 0.0, "sync": 0.0, "virtual": 0.0, "performer": 0.0,
-                   "redo": 0.0}
+                   "redo": 0.0, "wish": 0.0}
             for k in range(k0, k1):
                 v = view[j][k]
                 if v is None or self.terms_[j][k] is None:
@@ -1644,6 +1746,7 @@ class Planner:
                  "conf": "unghiul se recunoaște sigur aici",
                  "borrow": "fără împrumut: imaginea din aceeași clipă",
                  "performer": "aici se vede cine cântă",
+                 "wish": "așa s-a cerut în chat",
                  "redo": "înlocuiește cadrul respins de ultimul cuvânt cu planul larg pe cel care cântă"}.get(term)
         return when if extra is None else f"{when}; {extra}"
 

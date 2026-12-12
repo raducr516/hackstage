@@ -635,6 +635,10 @@ def cost_state(conn, mode: str | None = None) -> c.Cost:
     total, hour, n_all, _ = claude.spent()
     evening = db.get_meta(conn, "started_at")
     ev_total, _, ev_n, per = claude.spent(evening) if evening else (0.0, 0.0, 0, {})
+    # C6b (A11): the mode says the calls are real when they are: a paid request this
+    # evening (any use: Redactor, cameras, judge, chat), or paid calls allowed now
+    if mode != "live" and (ev_n > 0 or any(claude.allowed(u)[0] for u in ("vision", "judge"))):
+        mode = "live"
     return c.Cost(mode=mode, spent_usd=round(total, 4), spent_last_hour_usd=round(hour, 4),
                   cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=ev_n,
                   requests_total=n_all, evening_spent_usd=round(ev_total, 4),

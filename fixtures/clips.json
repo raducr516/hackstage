@@ -80,7 +80,8 @@
       "faces_known": true,
       "covered_faces": [],
       "covers": []
-    }
+    },
+    "review_reason": null
   },
   {
     "id": "clip-0002",
@@ -163,7 +164,8 @@
       "covers": [
         1
       ]
-    }
+    },
+    "review_reason": "scorul fazei, 64,0, e sub pragul de 70"
   },
   {
     "id": "clip-0003",
@@ -199,6 +201,7 @@
     "text_rev": 0,
     "text_state": "idle",
     "text_error": null,
-    "text_layout": null
+    "text_layout": null,
+    "review_reason": null
   }
 ]
