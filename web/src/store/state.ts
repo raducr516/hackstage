@@ -43,13 +43,25 @@ function mergeSignals(cur: Signals, inc: Signals): Signals {
   return { series };
 }
 
+/** Contract 0.4.0: un decalaj nou mută segmentele deja ținute ale sursei cu diferența;
+ *  serverul nu le retrimite. */
+function applySource(state: State, src: Source): State {
+  const old = state.sources.find((x) => x.id === src.id);
+  const sources = upsert(state.sources, src, (x) => x.id);
+  const delta = old ? src.offset_s - old.offset_s : 0;
+  if (delta === 0) return { ...state, sources };
+  const segments = state.segments.map((g) => g.source_id === src.id
+    ? { ...g, start_t: g.start_t + delta, end_t: g.end_t + delta } : g);
+  return { ...state, sources, segments };
+}
+
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
   if (ev.type === "hello") return ev.data as State;
   if (!state) return state;
   const d = ev.data;
   switch (ev.type) {
     case "clock": return { ...state, clock: d as ShowClock };
-    case "source.updated": return { ...state, sources: upsert(state.sources, d as Source, (x) => x.id) };
+    case "source.updated": return applySource(state, d as Source);
     case "segment.added": return { ...state, segments: [...state.segments, d as Segment] };
     case "shot.added": return { ...state, shots: upsert(state.shots, d as Shot, (x) => x.id) };
     case "journal.appended": {
@@ -91,3 +103,6 @@ export const useGrefier = create<Store>((set) => ({
     set((s) => ({ state: reduce(s.state, ev) }));
   },
 }));
+
+// testele e2e citesc și împing evenimente prin depozit (doar în dev)
+if (import.meta.env.DEV) (window as unknown as { __grefier: typeof useGrefier }).__grefier = useGrefier;

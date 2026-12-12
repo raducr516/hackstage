@@ -23,7 +23,10 @@ export interface Source {
   start_position_s: number; offset_s: number;
   /** raport ≥ 0, fără limită de sus (0.3.0); nu se afișează ca procent */
   sync_confidence: number;
-  sync_state: SyncState; avoid_regions: Region[]; capture_state: CaptureState;
+  sync_state: SyncState;
+  /** 0.4.0: sunetul acestei surse e ceasul serii; e `locked` de la pornire, cu încrederea 0 */
+  sync_reference?: boolean;
+  avoid_regions: Region[]; capture_state: CaptureState;
   width?: number | null; height?: number | null; fps?: number | null;
   has_audio: boolean; message: string; proxy_url?: string | null;
 }

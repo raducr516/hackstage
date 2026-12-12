@@ -28,3 +28,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 
 export const approveClip = (id: string) => post<Clip>(`/api/clips/${id}/approve`);
 export const rejectClip = (id: string) => post<Clip>(`/api/clips/${id}/reject`);
+
+export interface ClipRequested { clip_id: string; source_id: string; start_t: number; end_t: number; status: "rendering" }
+/** Clipul la comandă (contract 0.3.0): fără corp = ultimele 20 s din arhiva primei surse cu imagine. */
+export const cutClip = (body: { source_id?: string; length_s?: number } = {}) => post<ClipRequested>("/api/clips", body);

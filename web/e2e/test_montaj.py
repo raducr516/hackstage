@@ -154,3 +154,54 @@ def test_montaj_1920(app_url):
     assert not errors, errors
     assert result["count"] > 50
     assert not result["bad"], "\n".join(result["bad"])
+
+
+# B2: regula decalajului (contract 0.4.0), insigna prinsă cu decalaj, referința,
+# butonul „Taie ultimele 20 s” (în mod exemplu nu cheamă serverul).
+OFFSET_JS = r"""
+() => {
+  const st = window.__grefier.getState();
+  const src = st.state.sources.find(s => !s.sync_reference && s.sync_state !== 'locked') || st.state.sources[0];
+  for (const [i, track] of [[0, 'archive'], [1, 'proxy']])
+    st.apply({ type: 'segment.added', seq: 9990 + i, t: 0, data: { source_id: src.id, index: 900 + i,
+               start_t: 10 + i, end_t: 12 + i, file: '/media/x.ts', track } });
+  const s1 = window.__grefier.getState().state;
+  const before = s1.segments.filter(g => g.source_id === src.id).map(g => g.start_t);
+  const other = s1.segments.filter(g => g.source_id !== src.id).map(g => g.start_t);
+  st.apply({ type: 'source.updated', seq: 9999, t: 0,
+             data: { ...src, offset_s: src.offset_s + 2.5, sync_state: 'locked', sync_confidence: 12 } });
+  const s2 = window.__grefier.getState().state;
+  const after = s2.segments.filter(g => g.source_id === src.id).map(g => g.start_t);
+  const other2 = s2.segments.filter(g => g.source_id !== src.id).map(g => g.start_t);
+  return { id: src.id, before, after, same: JSON.stringify(other) === JSON.stringify(other2) };
+}
+"""
+
+
+def test_live_rules_b2(app_url):
+    pw = pytest.importorskip("playwright.sync_api")
+    exe = chrome_path()
+    if not exe:
+        pytest.skip("lipsește Chrome headless din cache-ul Playwright")
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=exe)
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(app_url + "/montaj")
+        page.wait_for_function("document.querySelectorAll('[data-testid=clip-row]').length === 3", timeout=20000)
+
+        # referința (src-wide în exemple) are insigna „referință”, fără raport
+        assert page.get_by_test_id("sync-badge").filter(has_text="referință").count() == 1
+
+        r = page.evaluate(OFFSET_JS)
+        assert r["before"], "sursa nu are segmente în exemple"
+        assert all(abs(a - b - 2.5) < 1e-6 for a, b in zip(r["after"], r["before"]))
+        assert r["same"]
+        badge = page.get_by_test_id(f"monitor-{r['id']}").get_by_test_id("sync-badge")
+        assert badge.inner_text().startswith("prinsă +")
+
+        page.get_by_test_id("cut-last").click()
+        assert page.get_by_test_id("cut-note").inner_text() == "Doar pe serverul live"
+        browser.close()
+    assert not errors, errors
