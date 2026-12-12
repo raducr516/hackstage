@@ -8,6 +8,7 @@ import type { CostMode, Profile, ProfileRules, ScoreParts } from "@/lib/contract
 import { SCORE_PARTS } from "@/lib/derive";
 import { num, usd } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { EmptyState } from "@/components/EmptyState";
 import { SourceHealthPanel } from "@/components/SourceHealthPanel";
 import { AddAngleDialog } from "@/components/AddAngleDialog";
 import { cn } from "@/lib/utils";
@@ -318,7 +319,13 @@ export function Setari() {
             </div>
 
             {!serverProfile || !draftRules ? (
-              <p className="text-sm text-ink-muted">Niciun profil disponibil încă.</p>
+              <EmptyState
+                compact
+                testId="setari-empty-profile"
+                icon={<Sliders className="size-6" />}
+                title="Niciun profil disponibil încă"
+                description="Profilele apar imediat ce serverul trimite starea serii."
+              />
             ) : (
               <>
                 {/* Ponderi */}

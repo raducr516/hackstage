@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Scissors, VideoOff } from "lucide-react";
 import { useGrefier } from "@/store/state";
+import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { HlsVideo } from "@/components/HlsVideo";
 import { StatusBadge, type Tone } from "@/components/StatusBadge";
@@ -197,7 +198,15 @@ export function SourcesPanel() {
       }>
       <div className="flex h-full min-h-0 flex-col">
         {sources.length === 0 ? (
-          <p className="p-4 text-ink-muted">Nicio sursă. Pornește o seară dintr-un preset.</p>
+          <div className="flex min-h-0 flex-1 items-center justify-center">
+            <EmptyState
+              compact
+              testId="sources-empty"
+              icon={<VideoOff className="size-6" />}
+              title="Nicio sursă activă"
+              description="Pornește o seară dintr-un preset sau adaugă un unghi mai jos."
+            />
+          </div>
         ) : (
           <div className="min-h-0 flex-1 [container-type:size]">
             <div className={cn("grid h-full gap-x-3 gap-y-4 overflow-x-hidden overflow-y-auto p-3 2xl:gap-y-5", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>

@@ -6,6 +6,8 @@ const CODE_STORAGE_KEY = "grefier.phone.code";
 const ORIGIN_STORAGE_KEY = "grefier.phone.origin";
 
 let activePhoneKey: string | null = null;
+let memoryPhoneCode: string | null = null;
+let memoryPhoneOrigin: string | null = null;
 
 /** Normalizează un cod scurt strict după alfabetul declarat (fără 0/O/1/I, maxim 12 caractere). */
 export function normalizePhoneCode(raw: string): string {
@@ -52,7 +54,7 @@ export function generatePhoneCode(len = 6): string {
   return out;
 }
 
-/** Returnează codul scurt configurat (din VITE_PHONE_CODE sau localStorage), sau null dacă nu e setat. */
+/** Returnează codul scurt configurat (din VITE_PHONE_CODE, localStorage sau fallback în memorie), sau null dacă nu e setat. */
 export function getConfiguredPhoneCode(): string | null {
   const envCode = getEnvPhoneCode();
   if (envCode) return envCode;
@@ -60,12 +62,15 @@ export function getConfiguredPhoneCode(): string | null {
     const saved = localStorage.getItem(CODE_STORAGE_KEY);
     if (saved) {
       const norm = normalizePhoneCode(saved);
-      if (norm) return norm;
+      if (norm) {
+        memoryPhoneCode = norm;
+        return norm;
+      }
     }
   } catch {
-    // localStorage indisponibil
+    // localStorage indisponibil: folosim fallback-ul stabil din memorie
   }
-  return null;
+  return memoryPhoneCode;
 }
 
 /** Returnează codul scurt activ pentru QR (îl generează și salvează o dată dacă lipsește). */
@@ -73,8 +78,22 @@ export function getOrCreatePhoneCode(): string {
   const existing = getConfiguredPhoneCode();
   if (existing) return existing;
   const fresh = generatePhoneCode(6);
-  savePhoneCode(fresh);
+  memoryPhoneCode = fresh;
+  try {
+    localStorage.setItem(CODE_STORAGE_KEY, fresh);
+  } catch {
+    // localStorage indisponibil: rămâne stabil în memoryPhoneCode
+  }
   return fresh;
+}
+
+export function subscribePhoneCode(refresh: () => void) {
+  window.addEventListener("grefier-phone-code", refresh);
+  window.addEventListener("storage", refresh);
+  return () => {
+    window.removeEventListener("grefier-phone-code", refresh);
+    window.removeEventListener("storage", refresh);
+  };
 }
 
 export function savePhoneCode(code: string): string {
@@ -82,10 +101,14 @@ export function savePhoneCode(code: string): string {
   if (envCode) return envCode;
   const norm = normalizePhoneCode(code);
   if (!norm) return "";
+  memoryPhoneCode = norm;
   try {
     localStorage.setItem(CODE_STORAGE_KEY, norm);
   } catch {
-    // ignoră
+    // localStorage indisponibil: codul rămâne în memorie
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("grefier-phone-code"));
   }
   return norm;
 }
@@ -102,24 +125,39 @@ export function getActivePhoneKey(): string | null {
 
 export function isLocalHostname(hostname: string): boolean {
   const h = hostname.toLowerCase();
-  return h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1";
+  return /(^|\.)localhost\.?$/.test(h) || h.startsWith("127.") || ["0.0.0.0", "[::1]", "::1", "[::]"].includes(h);
 }
 
 export function getSavedPhoneOrigin(): string {
   try {
-    return (localStorage.getItem(ORIGIN_STORAGE_KEY) ?? "").trim();
+    const saved = (localStorage.getItem(ORIGIN_STORAGE_KEY) ?? "").trim();
+    memoryPhoneOrigin = saved;
+    return saved;
   } catch {
-    return "";
+    return memoryPhoneOrigin ?? "";
   }
+}
+
+export function subscribePhoneOrigin(refresh: () => void) {
+  window.addEventListener("grefier-phone-origin", refresh);
+  window.addEventListener("storage", refresh);
+  return () => {
+    window.removeEventListener("grefier-phone-origin", refresh);
+    window.removeEventListener("storage", refresh);
+  };
 }
 
 export function savePhoneOrigin(origin: string): string {
   const trimmed = origin.trim().replace(/\/+$/, "");
+  memoryPhoneOrigin = trimmed;
   try {
     if (trimmed) localStorage.setItem(ORIGIN_STORAGE_KEY, trimmed);
     else localStorage.removeItem(ORIGIN_STORAGE_KEY);
   } catch {
-    // ignoră
+    // localStorage indisponibil: adresa manuală rămâne în memorie
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("grefier-phone-origin"));
   }
   return trimmed;
 }

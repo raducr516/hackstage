@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, Clock, Film, Loader2, Smartphone, X } from "lucide-react";
 import { setProgramPlayback, useGrefier } from "@/store/state";
@@ -13,7 +13,7 @@ import {
 import { duration, num, wallClock } from "@/lib/format";
 import { RIGHTS_LABEL } from "@/lib/contract";
 import type { Clip, ClipStatus, ScoreParts } from "@/lib/contract";
-import { buildPhoneUrl } from "@/lib/phoneLink";
+import { buildPhoneUrl, getConfiguredPhoneCode, subscribePhoneCode } from "@/lib/phoneLink";
 import { cn } from "@/lib/utils";
 
 const PARTS: { key: keyof ScoreParts; label: string; max: number }[] = [
@@ -165,6 +165,7 @@ function ClipMonitor({ clip, title, guides, seek, videoSeek, cutLabel, work }: {
 }
 
 export function ProgramPanel() {
+  const phoneCode = useSyncExternalStore(subscribePhoneCode, getConfiguredPhoneCode);
   const state = useGrefier((s) => s.state);
   const selectedId = useGrefier((s) => s.selectedClipId);
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
@@ -380,7 +381,7 @@ export function ProgramPanel() {
                 </button>
               )}
             </div>
-            <Link to={buildPhoneUrl({ clipId: clip?.id })}
+            <Link to={buildPhoneUrl({ code: phoneCode, clipId: clip?.id })}
               className="flex items-center justify-center gap-1.5 rounded px-3 py-1.5 font-semibold text-ink-soft ring-1 ring-rule transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-accent 2xl:py-2">
               <Smartphone className="size-4" /> Pe telefon
             </Link>

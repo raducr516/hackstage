@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Sparkles } from "lucide-react";
 import { useGrefier } from "@/store/state";
+import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
@@ -141,9 +142,13 @@ export function MomentsPanel() {
         </span>
       }>
       {moments.length === 0 || !clock ? (
-        <p className="p-4 text-ink-muted">
-          Nicio fază detectată încă. Când apare o fază nouă, se deschide singură aici cu scorul și motivul ei.
-        </p>
+        <EmptyState
+          compact
+          testId="moments-empty"
+          icon={<Sparkles className="size-6" />}
+          title="Nicio fază detectată încă"
+          description="Când apare o fază nouă, se deschide singură aici cu scorul și motivul ei."
+        />
       ) : (
         <div className="grid h-full min-h-0 grid-cols-[minmax(165px,36%)_minmax(0,1fr)] divide-x divide-rule 2xl:grid-cols-[minmax(200px,35%)_minmax(0,1fr)]">
           <div data-testid="moments-list" className="min-h-0 overflow-y-auto divide-y divide-rule/80">

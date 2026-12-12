@@ -1,4 +1,6 @@
+import { Clapperboard } from "lucide-react";
 import { useGrefier } from "@/store/state";
+import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CLIP_STATUS_LABEL, clipMoment, momentTitle, programTarget, RIGHTS_SHORT, STATUS_TONE } from "@/lib/derive";
@@ -19,7 +21,13 @@ export function ClipListPanel() {
     <PanelFrame testId="panel-clips" title="Clipurile serii"
       aside={<span className="tabular">{clips.length} clipuri · {ready} gata</span>}>
       {clips.length === 0 ? (
-        <p className="p-4 text-ink-muted">Niciun clip încă. Clipurile apar aici după ce trec verificarea.</p>
+        <EmptyState
+          compact
+          testId="clips-empty"
+          icon={<Clapperboard className="size-6" />}
+          title="Niciun clip încă"
+          description="Clipurile apar aici automat după ce trec verificarea."
+        />
       ) : (
         <table data-testid="clip-table" className="tabular w-full border-collapse text-[14px]">
           <thead className="sticky top-0 bg-panel text-left text-ink-muted">
