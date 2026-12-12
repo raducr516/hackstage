@@ -91,8 +91,8 @@
   },
   "reframe": {
     "dead_zone": 0.04,
-    "max_speed": 0.15,
-    "max_accel": 0.5,
+    "max_speed": 0.25,
+    "max_accel": 0.8,
     "head_at": 0.22,
     "head_margin": 0.04,
     "centre_band": 0.6

@@ -36,8 +36,8 @@ LOST_S = 1.0          # card step 3: without the subject for longer, back to the
 
 DEFAULTS = {
     "dead_zone": 0.04,       # of the source width (card step 3)
-    "max_speed": 0.15,       # source widths (heights) per second
-    "max_accel": 0.5,        # source widths per second, per second
+    "max_speed": 0.25,       # source widths (heights) per second (config/edit.json "reframe")
+    "max_accel": 0.8,        # source widths per second, per second
     "head_at": 0.22,         # head centre at this share of the crop height from its top
     "head_margin": 0.04,     # space above the head, of the crop height
     "centre_band": 0.6,      # card: the subject's centre in the middle 60 % of the crop
@@ -254,12 +254,26 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
         return Framing([(times[0], 0.5, 0.5), (times[-1], 0.5, 0.5)], w, h,
                        _vis_any(people, obs, w, h, aspect), "none", None)
     boxes = [subject_box(trs, ids, t) if t is not None else None for t in near]
+    # where the subject's head is across the picture, frame by frame: its face; on a
+    # frame where the face was not found, the face of the nearest frame (within 1 s)
+    # rather than the middle of the box, which in a close shot is somewhere else
+    face_x = {t: subject_x(trs[ids[0]].boxes[t]) for t in grid
+              if kind == "one" and t in trs[ids[0]].boxes and has_face(trs[ids[0]].boxes[t])}
+
+    def head_x(t: float | None, box: list[float]) -> float:
+        if kind != "one":
+            return (box[0] + box[2]) / 2
+        if has_face(box):
+            return subject_x(box)
+        near_f = [u for u in face_x if t is not None and abs(u - t) <= LOST_S + 1e-6]
+        return face_x[min(near_f, key=lambda u: abs(u - t))] if near_f else (box[0] + box[2]) / 2
     # the wanted centre per key: the subject's, held while it is missing, back to
     # the centre after LOST_S
     want_x, want_y, last, miss, lost = [], [], None, 0.0, []
-    for box in boxes:
+    last_t = None
+    for t_near, box in zip(near, boxes):
         if box is not None:
-            last, miss = box, 0.0
+            last, miss, last_t = box, 0.0, t_near
         else:
             miss += STEP
         use = last if (last is not None and miss <= LOST_S) else None
@@ -268,7 +282,7 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
             want_x.append(0.5)
             want_y.append(0.5)
             continue
-        want_x.append(subject_x(use) if kind == "one" else (use[0] + use[2]) / 2)
+        want_x.append(head_x(last_t, use))
         hx0, hy0, hx1, hy1 = head(use, aspect)
         top = min((hy0 + hy1) / 2 - cfg["head_at"] * h, hy0 - cfg["head_margin"] * h)
         want_y.append(top + h / 2)
@@ -299,7 +313,7 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
         x, y = at(keys, t)
         if all(_whole(m, x, y, w, h, aspect) for m in members(trs, ids, t)):
             whole += 1
-        if abs((subject_x(box) if kind == "one" else (box[0] + box[2]) / 2) - x) <= cfg["centre_band"] / 2 * w:
+        if abs(head_x(t, box) - x) <= cfg["centre_band"] / 2 * w:
             centred += 1
     vis = whole / len(frames) if frames else None
     return Framing(keys, w, h, vis, kind, centred / det if det else None)
