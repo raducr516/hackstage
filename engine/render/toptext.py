@@ -61,10 +61,16 @@ LOOKS = (r"\b(omul|omu|tipul|tipa|fata|baiatul|barbatul|femeia|domnul|doamna|ind
          r"\bblug\w*", r"\bochelari\w*", r"\btatuaj\w*", r"\bblond\w*", r"\bbrunet\w*",
          r"\broscat\w*", r"\bcarunt\w*", r"\binalt(ul|a)?\b", r"\bscund\w*", r"\bgras\w*",
          r"\bslab(ul|a)\b", r"\bbarbos\w*", r"\bvarst\w*", r"\btanar\w*", r"\bbatran\w*",
-         r"\bcorp(ul)?\b", r"\bin negru\b", r"\bin alb\b", r"\bgri\b")
+         r"\bcorp(ul)?\b", r"\bin negru\b", r"\bin alb\b", r"\bgri\b",
+         # AF (review AM no. 5): a musician's role by looks, and any "in/cu <colour>"
+         r"\b(solist|chitarist|basist|tobosar|cantaret|vocalist|pianist|clapar|violonist|"
+         r"saxofonist|trompetist|muzician|artist)\w*\s+(cu|in|din)\s+(?!sala|scena|public|"
+         r"club|concert|piesa|refren)",
+         r"\b(in|cu)\s+(rosu|rosie|rosii|negru|neagra|alb|alba|albastr\w*|verde|verzi|galben\w*|"
+         r"maro|mov|roz|portocali\w*|violet\w*|bej|kaki|auri\w*|argint\w*)\b")
 MAKING = (r"\bclachet\w*", r"\bclaquet\w*", r"\bclapet\w*", r"\bslate\b", r"\bdubl(a|e|ei)\b",
-          r"\btake\b", r"\bfilm(are|area|arii|at|am|eaza)\b", r"\binregistr\w*", r"\bcamer(a|ei|e|ele)\b",
-          r"\bcadr(u|ul|ele)\b", r"\bregi(e|zor\w*)\b", r"\bplatou\w*", r"\bmark\b", r"\bactiune\b",
+          r"\btake\s*\d", r"\btake-ul\w*", r"\bfilm(are|area|arii|at|am|eaza)\b", r"\binregistr\w*", r"\bcamer(a|ei|e|ele)\b",
+          r"\bcadr(u|ul|ele)\b", r"\bregi(e|zor\w*)\b", r"\bplatou\w*", r"\bactiune\b",
           r"\bmontaj\w*")
 _FOLD = str.maketrans("ăâîșşțţĂÂÎȘŞȚŢ", "aaissttAAISSTT")
 
@@ -79,6 +85,9 @@ def breaks_rule(text: str) -> str | None:
     for pat in MAKING:
         if re.search(pat, t):
             return "pomenește filmarea sau clacheta"
+    # AF: "mark" (the slate call) only in lower case, so a name such as Mark Knopfler passes
+    if re.search(r"\bmark\b", (text or "").translate(_FOLD)):
+        return "pomenește filmarea sau clacheta"
     return None
 
 

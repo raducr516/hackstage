@@ -121,3 +121,74 @@ def test_one_slow_chunk_does_not_hold_planning_and_the_ledger_settles(seeing, mo
     with claude._ledger() as led:
         states = [r[0] for r in led.execute("SELECT state FROM requests").fetchall()]
     assert len(states) == 3 and "reserved" not in states
+
+
+def test_the_looks_filter_rejects_colours_and_roles_by_looks_and_keeps_real_names():
+    from engine.render import toptext
+    for bad in ("Solistul în roșu pornește refrenul", "Chitaristul cu șapcă intră",
+                "Basista în albastru ține ritmul"):
+        assert toptext.breaks_rule(bad), bad
+    for good in ("Mark Knopfler, live", "Take Five, live la club", "Aici urcă totul",
+                 "Refrenul care ridică sala"):
+        assert toptext.breaks_rule(good) is None, good
+    for bad in ("Take 2 pornește", "După take-ul doi", "la mark, piesa pornește"):
+        assert toptext.breaks_rule(bad), bad
+
+
+def _rendering_clip(tmp_path, monkeypatch):
+    from engine.capture.evening import Evening
+    from engine.core import contract as c
+    from engine.queue import store
+    root = tmp_path / "ev"
+    monkeypatch.setenv("GREFIER_DATA", str(root))
+    ev = Evening(root)
+    clip = c.Clip(id="clip-0001", moment_id=None, edit_id=None, profile_id="label", style_id="label",
+                  files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
+                                    final="/media/clips/clip-0001/final.mp4"),
+                  status="ready", rights="own", texts=c.ClipTexts(top_text="Un text"),
+                  duration_s=4.0, text_rev=1, created_at="2026-12-12T18:00:00+02:00")
+    store.add_clip(ev.conn, clip)
+    store.mark_text(ev.conn, "clip-0001", "rendering", rev=1)
+    return ev
+
+
+def test_an_interrupted_text_render_ends_failed(tmp_path, monkeypatch):
+    import types
+    import pytest
+    from engine.queue import store
+    from engine.render import __main__ as cli
+    from engine.render import text as text_layer
+    ev = _rendering_clip(tmp_path, monkeypatch)
+
+    def stop(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(text_layer, "apply", stop)
+    args = types.SimpleNamespace(id="clip-0001", texts=None, style="ugc", rev=2)
+    with pytest.raises(KeyboardInterrupt):
+        cli.run_text(ev, args)
+    clip = store.get_clip(ev.conn, "clip-0001")
+    assert clip.text_state == "failed" and clip.text_error
+
+
+def test_a_text_render_left_rendering_is_recovered_on_server_start(tmp_path, monkeypatch):
+    from engine.queue import store
+    ev = _rendering_clip(tmp_path, monkeypatch)
+    assert store.recover_text(ev.conn) == ["clip-0001"]
+    clip = store.get_clip(ev.conn, "clip-0001")
+    assert clip.text_state == "failed" and clip.text_error
+    assert store.recover_text(ev.conn) == []
+
+
+def test_two_writers_never_get_the_same_edit_id(tmp_path, monkeypatch):
+    from engine.capture.evening import Evening
+    from engine.core import db
+    from engine.edit import data as edit_data
+    root = tmp_path / "ev"
+    monkeypatch.setenv("GREFIER_DATA", str(root))
+    ev = Evening(root)
+    other = db.connect(root / "grefier.db") if (root / "grefier.db").exists() else None
+    if other is None:
+        other = db.connect(next(root.glob("*.db")))
+    a = edit_data.next_edit_id(ev.conn)
+    b = edit_data.next_edit_id(other)  # neither has saved its edit yet
+    assert a != b

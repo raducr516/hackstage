@@ -145,8 +145,19 @@ def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
 
 
 def next_edit_id(conn: sqlite3.Connection) -> str:
-    n = conn.execute("SELECT COUNT(*) FROM edits").fetchone()[0]
-    return f"edit-{n + 1:04d}"
+    """AF (review A10 no. 1): an edit id is taken in one write transaction (a
+    counter in the evening's meta, never below the edits already stored), so two
+    writers never get the same id, even before either has saved its edit."""
+    def take() -> str:
+        rows = [r[0] for r in conn.execute("SELECT id FROM edits").fetchall()]
+        nums = [int(x.rsplit("-", 1)[1]) for x in rows if x.rsplit("-", 1)[-1].isdigit()]
+        n = max([int(db.get_meta(conn, "edit_seq") or 0), len(rows), *nums]) + 1
+        db.set_meta(conn, "edit_seq", n)
+        return f"edit-{n:04d}"
+    if conn.in_transaction:
+        return take()
+    with db.write(conn):
+        return take()
 
 
 PLAN_STEP_S = 1.0   # A9: people for the plan, 1 frame per second on every source (plan 6.5)
@@ -231,11 +242,12 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
     a line in the journal; it never stops the edit. `timings["reframe"]` gets the
     seconds the people and the trajectories took."""
     from engine.edit.plan import Planner
+    eid = edit_id or next_edit_id(ev.conn)  # AF: taken in its own write, before the snapshot
     if ev.conn.in_transaction:
-        inp = gather(ev, moment_row(ev.conn, moment_id), edit_id or next_edit_id(ev.conn), profile_id)
+        inp = gather(ev, moment_row(ev.conn, moment_id), eid, profile_id)
     else:
         with db.snapshot(ev.conn):
-            inp = gather(ev, moment_row(ev.conn, moment_id), edit_id or next_edit_id(ev.conn), profile_id)
+            inp = gather(ev, moment_row(ev.conn, moment_id), eid, profile_id)
     inp.forbidden = forbidden
     if not people_enabled():
         return keep_out(_plan_or_unbanned(inp), inp, forbidden)
