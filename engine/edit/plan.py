@@ -69,6 +69,10 @@ class EditError(Exception):
     """No edit can be made (Romanian message)."""
 
 
+# AJ: the costs of what replaces a cut the judge objected to (config/edit.json `redo` overrides)
+REDO_DEFAULTS = {"face_camera": 0.3, "virtual": 0.6, "other": 3.0, "min_keep": 0.6, "min_s": 8.0}
+
+
 def load_config() -> dict:
     return json.loads(CONFIG.read_text(encoding="utf-8"))
 
@@ -776,6 +780,9 @@ class Planner:
         # A8U: the audience after the peak only when a crowd shot is among the candidates
         self.crowd_here = any(v is not None and v[0] == "crowd" for row in view for v in row)
         covered = [any(row[k] is not None for row in view) for k in range(len(pts) - 1)]
+        if all(covered) and self.inp.forbidden:
+            pts, on_bar, view = self._trim_forbidden_ends(pts, on_bar, view, cands)
+            covered = [True] * (len(pts) - 1)
         if not all(covered):
             pts, on_bar, view = self._trim(pts, on_bar, view, covered)
         solve = self._solve_calm if self.calm else self._solve
@@ -789,6 +796,71 @@ class Planner:
                     for v in (row[k],)) for k in range(len(pts) - 1)]
         pts, on_bar, view = self._trim(pts, on_bar, view, live)
         return solve(pts, on_bar, period, rhythmic, cands, view)
+
+    def _trim_forbidden_ends(self, pts, on_bar, view, cands):
+        """AJ: when the judge objected to the opening (or closing) cut and no other
+        picture covers those slots, the clip starts (ends) where another picture
+        does, rather than opening on the objected picture shown wider over a blur.
+        Only at the ends, only while the clip keeps `redo.min_keep` of its length
+        (at least `redo.min_s` seconds); a gap in the middle stays for the widening."""
+        rc = {**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}
+        n = len(pts) - 1
+        # a slot is free when a picture that may replace the objected cut is there
+        # (the performer wide, a face camera on him, the tighter framing): hands,
+        # the other performer or a borrowed insert do not open or close a redone clip
+        free = [any(v is not None and not self.forbidden_at(cd, pts[k], pts[k + 1])
+                    and self.redo_cost(cd, v[0], pts[k], pts[k + 1]) < float(rc["other"])
+                    for cd, row in zip(cands, view) for v in (row[k],)) for k in range(n)]
+        if all(free):
+            return pts, on_bar, view
+        s0 = next((k for k in range(n) if free[k]), None)
+        if s0 is None:
+            return pts, on_bar, view
+        s1 = n
+        while s1 > s0 and not free[s1 - 1]:
+            s1 -= 1
+        if not all(free[s0:s1]):
+            return pts, on_bar, view  # a gap inside: the widening decides there
+        if s0 > 0:  # the new start is not in a quiet second either (A9T: never before the music)
+            quiet = float((self.calm or {}).get("quiet_db", 12.0))
+            levels = [v for v in (self.second_level(t) for t in
+                                  [pts[0] + k for k in range(int(pts[-1] - pts[0]))]) if v is not None]
+            if len(levels) >= 4:
+                med = sorted(levels)[len(levels) // 2]
+                while s0 < s1 - 1 and (self.second_level(pts[s0]) or -999.0) < med - quiet:
+                    s0 += 1
+        keep = pts[s1] - pts[s0]
+        if keep < max(float(rc["min_s"]), float(rc["min_keep"]) * (pts[-1] - pts[0])):
+            return pts, on_bar, view
+        if not (pts[s0] <= self.m["peak_t"] < pts[s1]):
+            return pts, on_bar, view
+        self.trimmed_for_redo = (pts[0], pts[s0], pts[s1], pts[-1])
+        return pts[s0:s1 + 1], on_bar[s0:s1 + 1], [row[s0:s1] for row in view]
+
+    def redo_cost(self, cd: Cand, angle: str, a: float, b: float) -> float:
+        """AJ, what may replace a cut the judge objected to, in this order: the wide
+        shot of the performer (the neighbouring wide shot held longer), another real
+        camera whose stored camera answer says the performer's face is whole there,
+        the tighter virtual framing of the wide camera; anything else (hands, a
+        detail, a borrowed insert, the other performer) costs `redo.other`."""
+        rc = {**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}
+        if cd.borrowed:
+            return float(rc["other"])
+        vt = self.inp.vision
+        known = vt is not None and cd.src.id in vt.cameras
+        if cd.virtual:
+            return float(rc["virtual"])
+        if angle in ("wide", "aerial"):
+            if not known or vt.shows(cd.src.id, a, b) in ("singer", "both") or vt.sings_in(cd.src.id, a, b):
+                return 0.0
+            return float(rc["face_camera"])
+        if known:
+            whole = vt.face_whole(cd.src.id, a, b)
+            sings = vt.sings_in(cd.src.id, a, b)
+            if whole is not None and whole >= 0.5 and (sings or (sings is None and vt.shows(
+                    cd.src.id, a, b) in ("singer", "both"))):
+                return float(rc["face_camera"])
+        return float(rc["other"])
 
     def _trim(self, pts, on_bar, view, covered):
         """A stretch with no usable picture (a card, a black frame, a hole in the
@@ -820,7 +892,15 @@ class Planner:
                     seen = 0.0  # card step 6: sent back, shortened or replaced
                 if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
                     v = None  # AW: the judge objected to this cut; it is not used as it was
-                line.append(None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen))
+                t = None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen)
+                if t is not None and self.inp.forbidden:
+                    if not cd.borrowed and cd.src.id in {f[0] for f in self.inp.forbidden}:
+                        # AJ: a camera the judge objected to is not used elsewhere in the
+                        # redone clip either (its picture there is likely the same)
+                        t["redo"] = float({**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}["other"])
+                    else:  # AJ: a redone clip holds to what may replace a rejected cut
+                        t["redo"] = self.redo_cost(cd, v[0], pts[k], pts[k + 1])
+                line.append(t)
             terms.append(line)
         self.slot_ = None
         return terms
@@ -869,6 +949,8 @@ class Planner:
                 if cost[i][0] < INF and row[0][0] not in ("wide", "aerial"):
                     cost[i][0] += calm["open_not_wide"]
         mins, cap = int(calm["min_slots"]), int(calm["max_slots"])
+        if self.inp.forbidden:
+            cap = max(cap, n)  # AJ: a redo may hold the wide shot of the performer over the clip
         # hands on an instrument: a good shot, a short one (at most `hands_max_slots`)
         vt = self.inp.vision
         hands = [[bool(vt is not None and cd.src.id in vt.cameras and not cd.borrowed
@@ -934,8 +1016,8 @@ class Planner:
         for key, (val, _) in cur.items():
             i, run, _, shots = key
             total = val + run_cost(run) * (1 if shots > 1 or n >= mins else 0)
-            if shots < int(calm["min_shots"]) and usable >= 2:
-                total += calm["few_shots"]
+            if shots < int(calm["min_shots"]) and usable >= 2 and not self.inp.forbidden:
+                total += calm["few_shots"]  # AJ: a redo may hold the wide shot over the whole clip
             if total < best:
                 best, best_key = total, key
         if best_key is None:
@@ -965,7 +1047,15 @@ class Planner:
                     seen = 0.0  # card step 6: sent back, shortened or replaced
                 if v is not None and self.forbidden_at(cd, pts[k], pts[k + 1]):
                     v = None  # AW: the judge objected to this cut; it is not used as it was
-                line.append(None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen))
+                t = None if v is None else self.slot_terms(cd, v[0], v[1], roles[k], seen)
+                if t is not None and self.inp.forbidden:
+                    if not cd.borrowed and cd.src.id in {f[0] for f in self.inp.forbidden}:
+                        # AJ: a camera the judge objected to is not used elsewhere in the
+                        # redone clip either (its picture there is likely the same)
+                        t["redo"] = float({**REDO_DEFAULTS, **(self.cfg.get("redo") or {})}["other"])
+                    else:  # AJ: a redone clip holds to what may replace a rejected cut
+                        t["redo"] = self.redo_cost(cd, v[0], pts[k], pts[k + 1])
+                line.append(t)
             terms.append(line)
         self.slot_ = None
         self.terms_ = terms
@@ -1321,7 +1411,8 @@ class Planner:
         when = self._role_text(role, WORD.get(angle, "imaginea"))
 
         def parts(j: int) -> dict[str, float] | None:
-            out = {"role": 0.0, "vis": 0.0, "conf": 0.0, "sync": 0.0, "virtual": 0.0, "performer": 0.0}
+            out = {"role": 0.0, "vis": 0.0, "conf": 0.0, "sync": 0.0, "virtual": 0.0, "performer": 0.0,
+                   "redo": 0.0}
             for k in range(k0, k1):
                 v = view[j][k]
                 if v is None or self.terms_[j][k] is None:
@@ -1358,7 +1449,8 @@ class Planner:
                  "sync": f"sursa „{cd.src.name}” e sincronizată sigur pe sunet",
                  "conf": "unghiul se recunoaște sigur aici",
                  "borrow": "fără împrumut: imaginea din aceeași clipă",
-                 "performer": "aici se vede cine cântă"}.get(term)
+                 "performer": "aici se vede cine cântă",
+                 "redo": "înlocuiește cadrul respins de ultimul cuvânt cu planul larg pe cel care cântă"}.get(term)
         return when if extra is None else f"{when}; {extra}"
 
     def _virtual_reason(self, cands, i, k0, k1, view, roles, chosen, angle) -> str:

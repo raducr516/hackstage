@@ -12,8 +12,9 @@ profile (`style.safe_zones`; card defaults 12 % top, 25 % bottom, 14 % right,
 - the top text (from the Redactor, see `toptext.py`), wrapped here with the
   font's own widths into at most 3 lines, placed where it covers no head: under
   the reserved top band ("top"), else just above the bottom stack ("low"), at
-  the profile's size or smaller; when no single place suits the whole clip, the
-  place changes at the cuts ("per_cut"). Head positions come from the people
+  the profile's size or smaller, one size and one place for the whole clip; when
+  no single place suits the whole clip, the place (never the size) changes at
+  the cuts ("per_cut", AM). Head positions come from the people
   table of the evening (faces from YuNet) mapped through every cut's crop
   trajectory, or the wider framing's strip (A9T); where nothing was detected
   they are estimated (tight framing: 10-40 % of the height, wide: 8-28 %);
@@ -356,12 +357,22 @@ def layout(st: dict, texts: c.ClipTexts, rights: str, duration: float, views: li
     if one is not None or not cands:
         per = [one] * len(views)
     else:
-        for i, v in enumerate(views):
-            b = next((b for b in cands if _hits(b, v.heads) == 0), None)
-            if b is None:
-                b = min(cands, key=lambda b: _hits(b, v.heads))
-                covered.append(i)
-            per.append(b)
+        # AM: one size for the whole clip (a text that changes size at a cut reads as a
+        # fault); only the place may change, and only at a cut. The largest size at
+        # which every cut has a free place wins; else the size that covers fewest cuts.
+        def plan(size):
+            at = [b for b in cands if b.size == size]
+            order = sorted(at, key=lambda b: -sum(1 for v in views if _hits(b, v.heads) == 0))
+            got, bad = [], []
+            for i, v in enumerate(views):
+                b = next((b for b in order if _hits(b, v.heads) == 0), None)
+                if b is None:
+                    b = min(order, key=lambda b: _hits(b, v.heads))
+                    bad.append(i)
+                got.append(b)
+            return got, bad
+        sizes_in = sorted({b.size for b in cands}, reverse=True)
+        per, covered = min((plan(sz) for sz in sizes_in), key=lambda x: len(x[1]))
     # merge neighbouring cuts with the same block into one event
     for i, (v, b) in enumerate(zip(views, per)):
         if b is None:

@@ -200,6 +200,10 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
     if not forbidden:
         return edit
     force = {i for i, x in enumerate(edit.cuts) if any(same_as(x, *f) for f in forbidden)}
+    # AJ: the wider framing over a blurred copy never opens a clip: an objected
+    # opening cut that nothing could replace stays as it was (the first render then
+    # enters, "do no harm", unless the rest of the new plan is better)
+    force.discard(0)
     if not force:
         return edit
     from engine.edit.plan import load_config
@@ -434,12 +438,15 @@ def _note(ev: Evening, text: str) -> None:
         ev.journal(text)
 
 
-def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None) -> None:
+def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None, also=None) -> None:
     """Store the edit and mark its moment `edited` (the brain keeps that status).
     A9: the seconds the reframing took go to the evening's meta `reframe_s`, from
-    which the clip's `timings_s.reframe` is read by the render."""
+    which the clip's `timings_s.reframe` is read by the render. AM (review A10
+    no. 3): `also(conn)` runs in the same transaction (the redo's record)."""
     conn = ev.conn
     with db.write(conn):
+        if also is not None:
+            also(conn)
         if reframe_s is not None:
             took = db.get_meta(conn, "reframe_s") or {}
             took[edit.id] = reframe_s

@@ -122,16 +122,17 @@ def _conn(tmp_path):
 def test_without_calls_the_local_text_and_nothing_leaves(tmp_path, monkeypatch):
     monkeypatch.setattr(claude, "request", lambda *a, **k: (_ for _ in ()).throw(AssertionError("call")))
     out = toptext.write(_conn(tmp_path), MOMENT, PRESET, 15.0)
-    assert out["top_origin"] == "local" and out["top_text"] == "Momentul în care urcă totul"
-    assert out["top_local"] == out["top_text"]
+    # AM: the local text uses the evening's names instead of the stock line of the kind
+    assert out["top_origin"] == "local" and out["top_text"] == toptext.local_text(MOMENT, PRESET)
+    assert "Before You Accuse Me" in out["top_text"] and out["top_local"] == out["top_text"]
 
 
 def test_claude_writes_the_top_text_once_per_moment(live, tmp_path):  # noqa: F811
-    live.answer = {"top_text": "Bărbatul cu șapcă duce refrenul singur"}
+    live.answer = {"top_text": "Refrenul care ridică sala"}
     conn = _conn(tmp_path)
     out = toptext.write(conn, MOMENT, PRESET, 15.0)
-    assert out["top_origin"] == "claude" and out["top_text"] == "Bărbatul cu șapcă duce refrenul singur"
-    assert out["top_local"] == "Momentul în care urcă totul" and len(live.calls) == 1
+    assert out["top_origin"] == "claude" and out["top_text"] == "Refrenul care ridică sala"
+    assert out["top_local"] == toptext.local_text(MOMENT, PRESET) and len(live.calls) == 1
     req = live.calls[0]
     assert req["model"] == claude.MODEL and "image" not in json.dumps(req)  # only text leaves
     again = toptext.write(conn, MOMENT, PRESET, 15.0)  # a redo or another profile
@@ -144,7 +145,7 @@ def test_a_refusal_or_an_unfit_answer_gives_the_local_text(live, tmp_path, bad):
         live.stop = "refusal"
     live.answer = {"top_text": "x" * 80 if bad == "long" else ""}
     out = toptext.write(_conn(tmp_path), MOMENT, PRESET, 15.0)
-    assert out["top_origin"] == "local" and out["top_text"] == "Momentul în care urcă totul"
+    assert out["top_origin"] == "local" and out["top_text"] == toptext.local_text(MOMENT, PRESET)
 
 
 def test_a_timeout_gives_the_local_text(live, tmp_path, monkeypatch):  # noqa: F811

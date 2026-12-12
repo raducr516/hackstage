@@ -1,9 +1,10 @@
 """The top text of a clip (card A10, step 3; decision D8 "da"): written by the
 Redactor (Claude, through the one client of the application and its ledger, use
 `editor`), once per automatic clip, while the clip is cut. Only text leaves the
-laptop (plan 6.5): the song, artist and event of the preset, the moment's kind,
-reason and subject, its journal lines, and Claude's earlier description of the
-performers (A9T), never a picture or a sound.
+laptop (plan 6.5): the song, artist and event of the preset, the moment's kind
+and reason, its music journal lines, never a picture or a sound. AM: the text
+reads like a post of the artist's team: never a person by looks, never the
+clapperboard or the making of the recording, the evening's names when it has them.
 
 With calls off, no key, the cap, a timeout, a refusal or an answer that does not
 fit (empty, longer than 60 characters, a character the font cannot draw), the
@@ -35,34 +36,96 @@ SCHEMA = {
 
 SYSTEM = (
     "Ești Redactorul aplicației Grefier, care face singură clipuri verticale de 15–35 de secunde "
-    "dintr-un concert, pentru TikTok și Instagram. Scrii textul de sus al unui clip: o singură "
-    "frază scurtă, în română corectă, cu diacritice (ș, ț, ă, î, â), care îl face pe cel care "
-    "derulează să se oprească. Reguli: cel mult 45 de caractere (niciodată peste 60); fără "
-    "ghilimele, fără emoji, fără hashtag-uri, fără punct la final; nu inventa nume, locuri sau fapte "
-    "care nu sunt în datele primite (dacă artistul nu e numit, nu îi da un nume; poți descrie omul "
-    "cum e descris în date); fără superlative goale („incredibil”, „epic”); nu repeta titlul piesei "
-    "decât dacă ajută. Spune ce se întâmplă în moment (de exemplu cine cântă, ce intră, ce urcă). "
-    "Numește oamenii firesc, după rol sau după un semn ușor de văzut: „solistul”, „omul cu șapcă”, "
-    "„chitaristul cu părul lung”; niciodată o haină sau un obiect ca subiect („cămașa cântă” e greșit). "
-    "Exemple de ton: „Solistul cu părul lung prinde refrenul”, „Aici intră a doua chitară”, "
-    "„Doi oameni, o chitară, sala tace”. "
+    "dintr-un concert, pentru TikTok și Instagram. Scrii textul de sus al unui clip, așa cum l-ar "
+    "scrie echipa artistului într-o postare: o singură frază scurtă, în română corectă, cu "
+    "diacritice (ș, ț, ă, î, â), despre muzică și despre moment. Reguli: cel mult 45 de caractere "
+    "(niciodată peste 60); fără ghilimele, fără emoji, fără hashtag-uri, fără punct la final; fără "
+    "superlative goale („incredibil”, „epic”). Folosește numele din date când există: artistul, "
+    "piesa, locul sau evenimentul; nu inventa alte nume, locuri sau fapte. Nu descrie niciodată un "
+    "om după cum arată: fără păr, haine, căciulă sau șapcă, barbă, corp, vârstă (nu „omul cu…”, "
+    "nu „tipul cu…”). Când nu ai un nume pentru un om, vorbește despre muzică și despre moment, nu "
+    "despre oameni. Nu pomeni niciodată clacheta, filmarea, camerele, dubla sau cum s-a făcut "
+    "înregistrarea. Exemple de ton: „Before You Accuse Me, live la cinestudy”, „Aici urcă totul”, "
+    "„Refrenul care ridică sala”. "
     "Întorci doar obiectul JSON cerut."
 )
 
+# AM: what the top text never says (the people's remark at 19:20): a person by looks,
+# or the making of the recording. Matched on lower case, diacritics folded.
+LOOKS = (r"\b(omul|omu|tipul|tipa|fata|baiatul|barbatul|femeia|domnul|doamna|individul|"
+         r"tanarul|tanara|batranul|cel|cea|ala|aia)\s+(cu|in|din)\b",
+         r"\bpar(ul|ului)?\b", r"\bplete\b", r"\bchel\w*", r"\bbarb(a|os|oasa|ii|ă)\b",
+         r"\bmustat\w*", r"\bcaciul\w*", r"\bsapc\w*", r"\bpalari\w*", r"\bfes\b",
+         r"\bcamas\w*", r"\btricou\w*", r"\bgeac\w*", r"\bhain\w*", r"\bpulover\w*",
+         r"\bblug\w*", r"\bochelari\w*", r"\btatuaj\w*", r"\bblond\w*", r"\bbrunet\w*",
+         r"\broscat\w*", r"\bcarunt\w*", r"\binalt(ul|a)?\b", r"\bscund\w*", r"\bgras\w*",
+         r"\bslab(ul|a)\b", r"\bbarbos\w*", r"\bvarst\w*", r"\btanar\w*", r"\bbatran\w*",
+         r"\bcorp(ul)?\b", r"\bin negru\b", r"\bin alb\b", r"\bgri\b")
+MAKING = (r"\bclachet\w*", r"\bclaquet\w*", r"\bclapet\w*", r"\bslate\b", r"\bdubl(a|e|ei)\b",
+          r"\btake\b", r"\bfilm(are|area|arii|at|am|eaza)\b", r"\binregistr\w*", r"\bcamer(a|ei|e|ele)\b",
+          r"\bcadr(u|ul|ele)\b", r"\bregi(e|zor\w*)\b", r"\bplatou\w*", r"\bmark\b", r"\bactiune\b",
+          r"\bmontaj\w*")
+_FOLD = str.maketrans("ăâîșşțţĂÂÎȘŞȚŢ", "aaissttAAISSTT")
+
+
+def breaks_rule(text: str) -> str | None:
+    """AM: why a top text may not be used (a person by looks, the making of the
+    recording), or None."""
+    t = (text or "").translate(_FOLD).lower()
+    for pat in LOOKS:
+        if re.search(pat, t):
+            return "descrie un om după cum arată"
+    for pat in MAKING:
+        if re.search(pat, t):
+            return "pomenește filmarea sau clacheta"
+    return None
+
+
+def names(preset: dict | None) -> dict[str, str]:
+    """The evening's own names, as the preset has them: artist, piece, place."""
+    p = preset or {}
+    event = (p.get("event") or "").strip()
+    place = (p.get("place") or p.get("venue") or p.get("city") or event.split(",")[0]).strip()
+    out = {"artist": (p.get("artist") or "").strip(), "song": (p.get("song") or "").strip(),
+           "place": place}
+    return {k: v for k, v in out.items() if v and not breaks_rule(v)}
+
+
+# AM: the local text by the moment's kind, with the names the evening has (the
+# kind's lines first, then the general ones), varied by the moment's number
+TEMPLATES = {
+    "surge": ["{song}: aici urcă totul", "Aici urcă totul în {song}", "{artist} urcă totul în {song}",
+              "{song}, live la {place}: urcă totul", "{artist}, {song}: momentul în care urcă totul"],
+    "drop": ["Drop-ul din {song}", "{artist}, {song}: vine drop-ul", "{song}, live la {place}: drop-ul"],
+    "crowd_roar": ["Sala explodează la {song}", "{place} cântă {song}", "{artist} la {place}: sala explodează"],
+    "entry": ["Aici intră ceva nou în {song}", "{artist}: {song} prinde viață", "{song}, live la {place}"],
+    "singalong": ["Toată sala cântă {song}", "{place} cântă {song} cu {artist}"],
+    "": ["{song}, live la {place}", "{artist} live: {song}", "{artist} la {place}", "{song}, live"],
+}
+STOCK = {"Aici a explodat sala", "Drop-ul piesei", "Momentul în care urcă totul", "Aici intră ceva nou",
+         "Momentul serii"}
+
 
 def local_text(moment: dict, preset: dict | None) -> str:
-    """What the application already knows: the moment's own text (from its kind),
-    else the song or the artist, else a plain line."""
-    p = preset or {}
+    """What the application already knows (AM): the moment's own text when it is
+    its own (not the stock line of its kind) and keeps the rule, else a line of the
+    moment's kind with the evening's names (artist, piece, place), else the stock line."""
     own = (moment.get("top_text") or "").strip()
-    who = p.get("song") or p.get("artist") or ""
-    if own and own not in GENERIC:
-        text = own
-    elif who:
-        text = f"{who}, live"
-    else:
-        text = own or "Momentul serii"
-    return fit(text) or "Momentul serii"
+    if own and own not in GENERIC and own not in STOCK and fit(own) and not breaks_rule(own):
+        return fit(own)
+    have = names(preset)
+    num = int((re.findall(r"\d+", str(moment.get("id") or "")) or ["0"])[-1])
+    for pool in (TEMPLATES.get(moment.get("kind") or "", []), TEMPLATES[""]):
+        got = []
+        for tpl in pool:
+            keys = re.findall(r"{(\w+)}", tpl)
+            if keys and all(k in have for k in keys):
+                t = fit(tpl.format(**have))
+                if t and not breaks_rule(t):
+                    got.append(t)
+        if got:  # varied by the moment's number, so two moments of a kind differ
+            return got[(num - 1) % len(got)]
+    return fit(own) if own and not breaks_rule(own) else "Momentul serii"
 
 
 def fit(text: str, font_name: str = "Archivo-ExtraBold.ttf") -> str | None:
@@ -79,34 +142,24 @@ def fit(text: str, font_name: str = "Archivo-ExtraBold.ttf") -> str | None:
 
 def context(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration: float) -> str:
     p = preset or {}
+    have = names(preset)
     lines = [
-        f"Piesa: {p.get('song') or 'necunoscută'}",
-        f"Artistul: {p.get('artist') or 'nenumit în date'}",
-        f"Evenimentul: {p.get('event') or 'necunoscut'}",
+        f"Piesa: {have.get('song') or 'nenumită în date'}",
+        f"Artistul: {have.get('artist') or 'nenumit în date'}",
+        f"Locul sau evenimentul: {p.get('event') or have.get('place') or 'nenumit în date'}",
         f"Felul momentului: {moment.get('kind', '')}",
-        f"Ce se vede: {moment.get('subject', '')}",
         f"De ce e un moment (motivul aplicației): {moment.get('reason', '')}",
         f"Textul local, de îmbunătățit: {local_text(moment, preset)}",
         f"Durata clipului: {duration:.0f} s",
     ]
-    try:
-        from engine.edit import vision
-        seen = vision.stored(conn, moment["id"])
-    except Exception:  # noqa: BLE001
-        seen = None
-    if seen:
-        who = "; ".join(f"{x.get('id')}: {x.get('looks', '')}" for x in seen.get("performers") or [])
-        if who:
-            lines.append(f"Interpreții (descriși de Claude din cadre): {who}")
-        sing = [x.get("singer") for x in seen.get("instants") or [] if x.get("singer")]
-        if sing:
-            lines.append("Cine cântă, în ordine, la câteva clipe din moment: " + ", ".join(sing))
+    # AM: no description of the performers (looks) and nothing about the making of
+    # the recording leaves: the Redactor writes about the music and the moment
     try:
         rows = conn.execute("SELECT data FROM journal ORDER BY seq").fetchall()
         got = []
         for r in rows:
             d = json.loads(r[0])
-            if d.get("kind") in ("music", "sound", "speech", "scene") and \
+            if d.get("kind") in ("music", "sound") and not breaks_rule(d.get("text", "")) and \
                     moment.get("start_t", 0) - 2 <= d.get("t", -1e9) <= moment.get("end_t", 0) + 2:
                 got.append(f"{d.get('t', 0):.0f} s, {d.get('kind')}: {d.get('text', '')}")
         if got:
@@ -143,7 +196,8 @@ def write(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration:
             out["why"] = why
             return out
         kept = (db.get_meta(conn, "top_texts") or {}).get(moment.get("id", ""))
-        if kept and kept.get("evening") == db.get_meta(conn, "started_at") and fit(kept.get("top_text", "")):
+        if (kept and kept.get("evening") == db.get_meta(conn, "started_at") and fit(kept.get("top_text", ""))
+                and not breaks_rule(kept.get("top_text", ""))):
             # one request per moment: a redone clip or another profile reuses the text
             out.update(top_text=kept["top_text"], top_origin=kept.get("top_origin", "claude"), reused=True)
             return out
@@ -157,6 +211,11 @@ def write(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration:
         if got is None:
             claude.reject(r, "textul de sus nu se potrivește (gol, prea lung sau litere fără font)")
             out["why"] = "răspunsul nu se potrivește"
+            return out
+        broken = breaks_rule(got)
+        if broken:  # AM: a person by looks or the clapperboard: the local text instead
+            claude.reject(r, f"textul de sus {broken}")
+            out["why"] = f"răspunsul {broken}: „{got}”"
             return out
         out.update(top_text=got, top_origin="claude")
         with db.write(conn):

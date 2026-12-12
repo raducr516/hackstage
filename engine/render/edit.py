@@ -478,6 +478,35 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         try:
             if check is not None:
                 judged, status, extra = check(tmp)
+        except BaseException as exc:
+            # AM (review AJ no. 1): a render dropped for a redo is kept, verified and
+            # with its text layer, until the redo is chosen or not
+            keep_to = getattr(exc, "keep_to", None)
+            burner.join()
+            if keep_to is not None and "error" not in layer:
+                try:
+                    at = min(max(moment.get("peak_t", edit.clip_start_t) - edit.clip_start_t, 0.0),
+                             duration - 0.1)
+                    subprocess.run(poster_command(ffmpeg, tmp / "final.mp4", at, tmp / "poster.jpg"),
+                                   check=True, capture_output=True, timeout=30)
+                    timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2),
+                               "total": round(time.monotonic() - t0, 2), "text": layer["took"]["text"]}
+                    if layer.get("subs_s") is not None:
+                        timings["subtitles"] = layer["subs_s"]
+                    if layer["top"].get("seconds") is not None:
+                        timings["top_text"] = layer["top"]["seconds"]
+                    rec = c.Clip(
+                        id=clip_id, moment_id=edit.moment_id, edit_id=edit.id,
+                        start_t=edit.clip_start_t, end_t=edit.clip_end_t,
+                        profile_id=edit.profile_id, style_id=st_id, files=c.ClipFiles(),
+                        status=grade(moment, profile), rights=rights, texts=layer["texts"],
+                        text_layout=layer["info"], text_rev=1, subtitles=layer["subs"],
+                        duration_s=round(duration, 3), fps=round(float(rate), 6),
+                        timings_s=timings, created_at=_now_iso())
+                    keep_render(tmp, Path(keep_to), rec)
+                except Exception:  # noqa: BLE001  not kept: the first edit is rendered again if chosen
+                    pass
+            raise
         finally:
             burner.join()
         if "error" in layer:
@@ -528,5 +557,49 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
             signal.signal(s, h)
 
 
-__all__ = ["render_edit", "frame_bounds", "build_edit_command", "plan_cuts", "crop_box", "grade",
+KEPT_FILE = "kept.json"
+
+
+def keep_render(tmp: Path, keep_to: Path, rec: c.Clip) -> None:
+    """AM: move a verified render (clean, final, poster, its judgement) aside with
+    the record of the clip it would have been, to enter later without a new render."""
+    for junk in ("worker.pid", "ffmpeg.pid", "command.txt", "overlay.ass"):
+        (tmp / junk).unlink(missing_ok=True)
+    (tmp / KEPT_FILE).write_text(rec.model_dump_json(), encoding="utf-8")
+    if keep_to.exists():
+        shutil.rmtree(keep_to, ignore_errors=True)
+    keep_to.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(tmp, keep_to)
+
+
+def adopt_kept(conn: sqlite3.Connection, root: Path, kept: Path, clip_id: str,
+               judged: c.ClipJudge | None, status, extra: dict, moment: dict,
+               now_t=None) -> c.Clip:
+    """AM (review AJ no. 1): the kept first render enters the queue as it was
+    verified, with the verdict chosen for it; no ffmpeg, no judgement."""
+    rec = c.Clip.model_validate_json((kept / KEPT_FILE).read_text(encoding="utf-8"))
+    final_dir = store.clips_dir(root) / clip_id
+    if final_dir.exists():
+        raise ClipError(f"Clipul {clip_id} există deja.")
+    timings = dict(rec.timings_s, **extra)
+    if now_t is not None:
+        timings["latency"] = round(now_t() - moment["end_t"], 2)
+    clip = rec.model_copy(update=dict(
+        id=clip_id, files=c.ClipFiles(clean=f"/media/clips/{clip_id}/clean.mp4",
+                                      final=f"/media/clips/{clip_id}/final.mp4",
+                                      poster=f"/media/clips/{clip_id}/poster.jpg"),
+        status=status or rec.status, judge=judged, timings_s=timings, created_at=_now_iso()))
+    final_dir.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(kept, final_dir)
+    try:
+        (final_dir / KEPT_FILE).unlink(missing_ok=True)
+        store.add_clip(conn, clip)
+    except BaseException:
+        if store.get_clip(conn, clip_id) is None:
+            os.replace(final_dir, kept)
+        raise
+    return clip
+
+
+__all__ = ["render_edit", "keep_render", "adopt_kept", "frame_bounds", "build_edit_command", "plan_cuts", "crop_box", "grade",
            "_Interrupted"]

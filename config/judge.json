@@ -1,5 +1,5 @@
 {
-  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md. Modelul și efortul sunt într-un singur loc: engine/core/claude.py (MODEL, EFFORT).",
+  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md. Modelul și efortul sunt într-un singur loc: engine/core/claude.py (MODEL, EFFORT). AJ: fața întreagă (ochii, nasul, gura, bărbia în imagine, fără margine laterală prin față), mâinile pe instrument bune până la hands_max_s, review_defects = defectele care trimit un clip la un om, answer_book = răspunsurile păstrate după conținutul imaginii.",
   "backend": "claude",
   "max_tokens": 16000,
   "frame_width": 360,
@@ -14,15 +14,28 @@
   "max_frames_per_cut": 2,
   "weights": {
     "slate": 1.0,
-    "head_cut": 1.0,
+    "face_cut": 1.0,
     "body_only": 1.0,
+    "hands_long": 1.0,
     "empty": 1.0,
     "not_singing": 0.5,
     "starts_before_music": 1.0,
     "clipped": 1.0,
-    "silent": 1.0
+    "silent": 1.0,
+    "head_cut": 1.0
   },
   "redo_min_weight": 1.0,
+  "review_defects": [
+    "slate",
+    "face_cut",
+    "body_only",
+    "empty",
+    "head_cut",
+    "clipped",
+    "silent"
+  ],
+  "hands_max_s": 4.5,
+  "answer_book": true,
   "voice_min_singing": 0.1,
   "sound": {
     "window_s": 0.1,

@@ -8,8 +8,8 @@ from engine.tests.test_aw import (_evening, _fake_render, _verdict_on_cut, live,
 
 
 def test_aw_no1_a_failed_second_render_is_resumed_through_the_second_check(tmp_path, monkeypatch):
-    """The second render fails, the renderer restarts: the replacement edit is
-    rendered again with the second check (attempt 2), never a third plan."""
+    """The second render fails, the renderer restarts: never a third plan, never
+    `-r-r`. AM (review AJ no. 1): the verified first render enters at once."""
     from engine.edit import data as edit_data
     from engine.render import edit as render_edit
     from engine.render import live as rl
@@ -36,7 +36,11 @@ def test_aw_no1_a_failed_second_render_is_resumed_through_the_second_check(tmp_p
     first = edit_data.edits(ev.conn)[0]
     r = rl.Renderer(ev, judge=True)
     monkeypatch.setattr(r, "_judge", lambda tmp, ed, clip_id: _verdict_on_cut(1))
-    assert r.step() is None                      # the second render failed
+    # AM (review AJ no. 1): the second render failed, so the kept first render enters
+    clip = r.step()
+    assert clip is not None and clip.edit_id == first.id
+    assert clip.judge.attempt == 1 and clip.judge.verdict == "redo"
+    assert clip.status == c.ClipStatus.review
     monkeypatch.setattr(rl, "RETRY_S", 0.0)
     r2 = rl.Renderer(ev, judge=True)             # the renderer restarted
     calls = []
@@ -45,14 +49,10 @@ def test_aw_no1_a_failed_second_render_is_resumed_through_the_second_check(tmp_p
         calls.append(ed.id)
         return _verdict_on_cut(1)
     monkeypatch.setattr(r2, "_judge", judge)
-    clip = r2.step()
-    assert clip is not None and clip.edit_id == first.id + "-r"
+    assert r2.step() is None and rl.edits_without_clip(ev.conn) == []
     assert len(plans) == 1                       # one new plan only
     assert [e.id for e in edit_data.edits(ev.conn)] == [first.id, first.id + "-r"]
-    assert calls == [first.id + "-r"]
-    assert clip.judge.attempt == 2 and clip.judge.first_verdict == "redo"
-    assert clip.status == c.ClipStatus.review
-    assert r2.step() is None and rl.edits_without_clip(ev.conn) == []
+    assert calls == []                           # nothing judged again
 
 
 def test_aw_no1_a_replacement_never_asks_for_another_plan(tmp_path, monkeypatch):

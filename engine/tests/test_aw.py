@@ -316,12 +316,13 @@ def test_a_forbidden_cut_is_replaced_or_widened():
     one.sources = [s for s in one.sources if s.id in ("mix", "cam1")]
     one.shots = [s for s in one.shots if s.source_id == "cam1"]
     ed = plan(one)
-    y = ed.cuts[0]
+    y = ed.cuts[1]  # AJ: a cut inside the clip (the first shot is never widened)
     one.forbidden = [(y.source_id, y.start_t, y.end_t)]
     banned = list(one.forbidden)
     out = keep_out(_plan_or_unbanned(one), one, banned)
-    assert not any(same_as(z, *banned[0]) for z in out.cuts)
-    assert any(z.widened for z in out.cuts)
+    # AJ: never the strip over a blur for the opening cut; elsewhere it is widened
+    assert not any(same_as(z, *banned[0]) for z in out.cuts[1:])
+    assert any(z.widened for z in out.cuts) and not out.cuts[0].widened
 
 
 # ---------------------------------------------------------------- the render process
@@ -350,7 +351,17 @@ def _fake_render(made):
         tmp.mkdir(parents=True, exist_ok=True)
         (tmp / "clean.mp4").write_bytes(b"not a video")
         made.append(ed)
-        judged, status, extra = check(tmp) if check else (None, None, {})
+        try:
+            judged, status, extra = check(tmp) if check else (None, None, {})
+        except BaseException as exc:  # AM: as render_edit, a render dropped for a redo is kept
+            if getattr(exc, "keep_to", None) is not None:
+                from engine.render.edit import keep_render
+                keep_render(tmp, Path(exc.keep_to), c.Clip(
+                    id=clip_id, moment_id=ed.moment_id, edit_id=ed.id, profile_id="label",
+                    style_id="plain", files=c.ClipFiles(), status="ready", rights="own",
+                    texts=c.ClipTexts(top_text="", post_text=""), duration_s=9.0,
+                    timings_s={"total": 1.0}, created_at="2026-12-12T18:00:00+02:00"))
+            raise
         clip = c.Clip(id=clip_id, moment_id=ed.moment_id, edit_id=ed.id, profile_id="label",
                       style_id="plain", files=c.ClipFiles(), status=status or "ready", rights="own",
                       texts=c.ClipTexts(top_text="", post_text=""), duration_s=9.0,
@@ -361,10 +372,29 @@ def _fake_render(made):
     return fake
 
 
-def _verdict_on_cut(i):
+def _cuts(defects: dict[int, str], face: dict[int, bool] | None = None):
+    """The judge's per-cut record (AJ: the comparison reads it), cuts of 3 s from 0."""
+    face = face or {}
+    out = []
+    for k in range(3):
+        d = [defects[k]] if k in defects else []
+        a = {"slate": False, "person": True, "face_complete": face.get(k, not d), "face_cut": False,
+             "singing": True, "shows": "face" if face.get(k, not d) else "clothing_or_body"}
+        out.append({"index": k, "start": 3.0 * k, "end": 3.0 * k + 3.0, "defects": d,
+                    "frames": [{"t": 3.0 * k + 1.5, "answers": a, "defects": d}]})
+    return out
+
+
+def _verdict_on_cut(i, code="body_only"):
     return {"verdict": "de refăcut", "replace_cuts": [i], "reason": "De refăcut: 1 probleme.",
-            "reasons": [f"Cadrul {i + 1} (a, 3,0–6,0 s): omul din cadru are capul tăiat de marginea "
-                        "imaginii."], "elapsed_s": 0.1, "cost_usd": 0.02, "model": claude.MODEL}
+            "reasons": [f"Cadrul {i + 1} (a, 3,0–6,0 s): în cadru se văd doar haine, păr sau o "
+                        "imagine neclară, fără față."], "elapsed_s": 0.1, "cost_usd": 0.02,
+            "model": claude.MODEL, "clip_start_t": 0.0, "cuts": _cuts({i: code}), "sound": {"defects": []}}
+
+
+def _good():
+    return {"verdict": "bun", "replace_cuts": [], "reasons": [], "reason": "Bun.", "elapsed_s": 0.1,
+            "clip_start_t": 0.0, "cuts": _cuts({}), "sound": {"defects": []}}
 
 
 @pytest.mark.parametrize("second", ["redo", "good"])
@@ -386,21 +416,26 @@ def test_a_redo_makes_one_new_plan_without_the_cut_then_enters_to_be_seen(tmp_pa
     r = rl.Renderer(ev, judge=True)
     first = edit_data.edits(ev.conn)[0]
     assert len(first.cuts) >= 2
-    answers = iter([_verdict_on_cut(1)] + ([_verdict_on_cut(1)] if second == "redo" else
-                                           [{"verdict": "bun", "replace_cuts": [], "reasons": [],
-                                             "reason": "Bun.", "elapsed_s": 0.1}]))
+    answers = iter([_verdict_on_cut(1)] + ([_verdict_on_cut(1)] if second == "redo" else [_good()]))
     monkeypatch.setattr(r, "_judge", lambda tmp, ed, clip_id: next(answers))
     clip = r.step()
     assert clip is not None
     assert plans == [[(first.cuts[1].source_id, first.cuts[1].start_t, first.cuts[1].end_t, None)]]
-    assert [e.id for e in made] == [first.id, first.id + "-r"]       # exactly one new plan
+    assert made[1].id == first.id + "-r"                              # exactly one new plan
     assert made[1].cuts[1].source_id != first.cuts[1].source_id     # not used as it was
-    assert clip.judge.attempt == 2 and clip.judge.first_verdict == "redo"
-    assert clip.judge.replaced[0].index == 1 and "capul tăiat" in clip.judge.replaced[0].reason
     if second == "redo":
-        assert clip.status == c.ClipStatus.review and clip.judge.verdict == "redo"
-        assert clip.judge.reasons and "capul tăiat" in clip.judge.reasons[0]
+        # AJ, do no harm: the redo is not better (the same defect): the first render
+        # enters, unchanged, with the first judgement, for a person (a hard defect);
+        # AM: the kept first render enters, without a third render
+        assert [e.id for e in made] == [first.id, first.id + "-r"]
+        assert clip.edit_id == first.id and clip.status == c.ClipStatus.review
+        assert clip.judge.verdict == "redo" and clip.judge.attempt == 1
+        assert clip.judge.reasons and "doar haine" in clip.judge.reasons[0]
+        assert "nu a fost mai bună" in clip.judge.reason
     else:
+        assert [e.id for e in made] == [first.id, first.id + "-r"]
+        assert clip.judge.attempt == 2 and clip.judge.first_verdict == "redo"
+        assert clip.judge.replaced[0].index == 1 and "doar haine" in clip.judge.replaced[0].reason
         assert clip.status == c.ClipStatus.ready and clip.judge.verdict == "good"
     assert r.step() is None and rl.edits_without_clip(ev.conn) == []   # no third attempt
     got = db.get_meta(ev.conn, "judgements")
