@@ -3,7 +3,7 @@ import { SourcesPanel } from "./Sources";
 import { ProgramPanel } from "./Program";
 import { WhyPanel } from "./WhyTable";
 import { ClipListPanel } from "./ClipList";
-import { PanelFrame } from "@/components/PanelFrame";
+import { TimelinePanel } from "./timeline/Timeline";
 
 function Handle({ dir }: { dir: "x" | "y" }) {
   return (
@@ -18,7 +18,7 @@ export function Montaj() {
   return (
     <main data-testid="space-Montaj" className="min-h-0 flex-1">
       <Group orientation="vertical" id="montaj-v" className="h-full">
-        <Panel id="top" defaultSize="86%" minSize="40%">
+        <Panel id="top" defaultSize="74%" minSize="40%">
           <Group orientation="horizontal" id="montaj-h" className="h-full">
             <Panel id="sources" defaultSize="23%" minSize={280}><SourcesPanel /></Panel>
             <Handle dir="x" />
@@ -34,10 +34,8 @@ export function Montaj() {
           </Group>
         </Panel>
         <Handle dir="y" />
-        <Panel id="timeline" defaultSize="14%" minSize={80}>
-          <PanelFrame testId="panel-timeline" title="Cronologie">
-            <div className="flex h-full items-center justify-center text-ink-muted">Nimic în cronologie încă.</div>
-          </PanelFrame>
+        <Panel id="timeline" defaultSize="26%" minSize={180}>
+          <TimelinePanel />
         </Panel>
       </Group>
     </main>

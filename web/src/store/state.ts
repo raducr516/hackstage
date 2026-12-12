@@ -14,7 +14,13 @@ interface Store {
   lastError: string | null;
   /** clipul arătat în Program; null = cel mai nou clip gata sau de văzut */
   selectedClipId: string | null;
+  /** faza selectată în cronologie (poate fi și una fără clip încă) */
+  selectedMomentId: string | null;
+  /** salt cerut în Program (clic pe un cadru din cronologie) */
+  programSeek: { clipId: string; offsetS: number; cutIndex: number | null; nonce: number } | null;
   selectClip: (id: string | null) => void;
+  selectMoment: (id: string | null) => void;
+  seekProgram: (clipId: string, offsetS: number, cutIndex?: number | null) => void;
   setLink: (link: Link, error?: string | null) => void;
   apply: (ev: GrefierEvent) => void;
 }
@@ -32,7 +38,7 @@ function mergeSignals(cur: Signals, inc: Signals): Signals {
   // exemplu: seriile întregi; live: doar valorile noi, continuate de la t0
   const series = cur.series.slice();
   for (const s of inc.series) {
-    const i = series.findIndex((x) => x.name === s.name);
+    const i = series.findIndex((x) => x.name === s.name && (x.source_id ?? null) === (s.source_id ?? null));
     if (i < 0) { series.push(s); continue; }
     const old = series[i];
     const expected = old.t0 + old.values.length * old.dt;
@@ -52,7 +58,9 @@ function applySource(state: State, src: Source): State {
   if (delta === 0) return { ...state, sources };
   const segments = state.segments.map((g) => g.source_id === src.id
     ? { ...g, start_t: g.start_t + delta, end_t: g.end_t + delta } : g);
-  return { ...state, sources, segments };
+  // 0.5.0: seriile de semnale ale sursei se mută la fel (secvențele vin retrimise ca shot.updated)
+  const series = state.signals.series.map((x) => x.source_id === src.id ? { ...x, t0: x.t0 + delta } : x);
+  return { ...state, sources, segments, signals: { series } };
 }
 
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
@@ -63,7 +71,8 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "clock": return { ...state, clock: d as ShowClock };
     case "source.updated": return applySource(state, d as Source);
     case "segment.added": return { ...state, segments: [...state.segments, d as Segment] };
-    case "shot.added": return { ...state, shots: upsert(state.shots, d as Shot, (x) => x.id) };
+    case "shot.added":
+    case "shot.updated": return { ...state, shots: upsert(state.shots, d as Shot, (x) => x.id) };
     case "journal.appended": {
       const line = d as JournalLine;
       if (state.journal.some((j) => j.seq === line.seq)) return state;
@@ -92,7 +101,23 @@ export const useGrefier = create<Store>((set) => ({
   serverUrl,
   lastError: null,
   selectedClipId: null,
-  selectClip: (id) => set({ selectedClipId: id }),
+  selectedMomentId: null,
+  programSeek: null,
+  selectClip: (id) => set((s) => {
+    const clip = id ? s.state?.clips.find((c) => c.id === id) : null;
+    return { selectedClipId: id, selectedMomentId: clip?.moment_id ?? s.selectedMomentId, programSeek: null };
+  }),
+  selectMoment: (id) => set((s) => {
+    if (!id) return { selectedMomentId: null };
+    const clip = s.state?.clips.find((c) => c.moment_id === id);
+    return clip
+      ? { selectedMomentId: id, selectedClipId: clip.id, programSeek: null }
+      : { selectedMomentId: id };
+  }),
+  seekProgram: (clipId, offsetS, cutIndex = null) => set((s) => ({
+    selectedClipId: clipId,
+    programSeek: { clipId, offsetS: Math.max(0, offsetS), cutIndex, nonce: (s.programSeek?.nonce ?? 0) + 1 },
+  })),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
     if (ev.type === "error") {
@@ -104,7 +129,7 @@ export const useGrefier = create<Store>((set) => ({
       const next = reduce(s.state, ev);
       // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic
       const fresh = ev.type === "hello" && !!s.state && !!next && s.state.clock.started_at !== next.clock.started_at;
-      return fresh ? { state: next, selectedClipId: null } : { state: next };
+      return fresh ? { state: next, selectedClipId: null, selectedMomentId: null, programSeek: null } : { state: next };
     });
   },
 }));

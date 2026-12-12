@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Film, Smartphone, X } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
 import { StatusBadge } from "@/components/StatusBadge";
-import { CLIP_STATUS_LABEL, clipMoment, momentTitle, programClip, RIGHTS_SHORT, STATUS_TONE } from "@/lib/derive";
-import { num, wallClock } from "@/lib/format";
+import { ANGLE_LABEL, CLIP_STATUS_LABEL, clipEdit, clipMoment, momentTitle, programClip, RIGHTS_SHORT, STATUS_TONE } from "@/lib/derive";
+import { duration, num, wallClock } from "@/lib/format";
 import { RIGHTS_LABEL } from "@/lib/contract";
 import type { Clip, ClipStatus, ScoreParts } from "@/lib/contract";
 import { cn } from "@/lib/utils";
@@ -31,17 +31,29 @@ function SafeZones() {
   );
 }
 
-function ClipMonitor({ clip, title, guides }: { clip: Clip | null; title: string; guides: boolean }) {
+function ClipMonitor({ clip, title, guides, seek, cutLabel }: {
+  clip: Clip | null; title: string; guides: boolean;
+  seek: { offsetS: number; nonce: number } | null; cutLabel: string | null;
+}) {
   const [broken, setBroken] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const src = mediaUrl(clip?.files.final);
   // material organizator: doar previzualizare, fără descărcare din controalele native
   const preview = clip?.rights === "organizer_preview";
   useEffect(() => setBroken(false), [src]);
+  useEffect(() => {
+    if (!seek) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const jump = () => { v.currentTime = seek.offsetS; };
+    if (v.readyState >= 1) jump();
+    else { v.addEventListener("loadedmetadata", jump, { once: true }); return () => v.removeEventListener("loadedmetadata", jump); }
+  }, [seek]);
 
   return (
-    <div data-testid="program-monitor" className="relative aspect-[9/16] h-[min(calc(100cqh-24px),calc((100cqw-340px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)]">
+    <div data-testid="program-monitor" data-seek-s={seek ? seek.offsetS.toFixed(2) : undefined} className="relative aspect-[9/16] h-[min(calc(100cqh-24px),calc((100cqw-340px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)]">
       {src && !broken ? (
-        <video key={src} data-testid="program-video" src={src} poster={mediaUrl(clip?.files.poster) ?? undefined}
+        <video ref={videoRef} key={src} data-testid="program-video" src={src} poster={mediaUrl(clip?.files.poster) ?? undefined}
           controls playsInline onError={() => setBroken(true)}
           controlsList={preview ? "nodownload noplaybackrate" : undefined} disablePictureInPicture={preview}
           onContextMenu={preview ? (e) => e.preventDefault() : undefined} className="absolute inset-0 size-full object-contain" />
@@ -49,6 +61,11 @@ function ClipMonitor({ clip, title, guides }: { clip: Clip | null; title: string
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-ink-muted">
           <Film className="size-6" />
           <span className="text-sm">{clip ? (clip.status === "rendering" ? "Se randează…" : "Fișierul clipului nu e pe server") : "Niciun clip încă"}</span>
+          {cutLabel && (
+            <span data-testid="program-cut-info" className="tabular rounded bg-panel-2 px-2 py-0.5 text-[13px] font-semibold text-ink ring-1 ring-rule">
+              {cutLabel}
+            </span>
+          )}
         </div>
       )}
       {clip && src && !broken && (
@@ -64,10 +81,17 @@ function ClipMonitor({ clip, title, guides }: { clip: Clip | null; title: string
 export function ProgramPanel() {
   const state = useGrefier((s) => s.state);
   const selectedId = useGrefier((s) => s.selectedClipId);
+  const programSeek = useGrefier((s) => s.programSeek);
   const apply = useGrefier((s) => s.apply);
   const clip = programClip(state, selectedId);
   const moment = clipMoment(state, clip);
+  const edit = clipEdit(state, clip);
   const title = momentTitle(moment, clip);
+  const seek = clip && programSeek?.clipId === clip.id ? programSeek : null;
+  const cut = seek && edit && seek.cutIndex != null ? edit.cuts[seek.cutIndex] : null;
+  const cutLabel = seek
+    ? cut ? `${duration(seek.offsetS)} · ${ANGLE_LABEL[cut.angle] ?? cut.angle}` : `Poziție ${duration(seek.offsetS)}`
+    : null;
   const [guides, setGuides] = useState(true);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -126,7 +150,7 @@ export function ProgramPanel() {
       <div className="h-full [container-type:size]">
       <div className="flex h-full min-h-0 gap-4 p-3">
         <div className="flex h-full min-h-0 shrink-0 items-start justify-center">
-          <ClipMonitor clip={clip} title={title} guides={guides} />
+          <ClipMonitor clip={clip} title={title} guides={guides} seek={seek} cutLabel={cutLabel} />
         </div>
 
         <div className="flex min-w-[300px] flex-1 flex-col gap-4 overflow-y-auto">

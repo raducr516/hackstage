@@ -3,13 +3,16 @@ import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ANGLE_LABEL, barAt, clipEdit, programClip } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 /** „De ce așa”: cadrele montajului din Program, cu măsura, unghiul, durata și motivul. */
 export function WhyPanel() {
   const state = useGrefier((s) => s.state);
   const selectedId = useGrefier((s) => s.selectedClipId);
+  const programSeek = useGrefier((s) => s.programSeek);
   const clip = programClip(state, selectedId);
   const edit = clipEdit(state, clip);
+  const activeCut = clip && programSeek?.clipId === clip.id ? programSeek.cutIndex : null;
   const sources = state?.sources ?? [];
   const beats = edit ? state?.beats.find((b) => b.source_id === edit.audio_source_id) : undefined;
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
@@ -41,7 +44,8 @@ export function WhyPanel() {
             {edit.cuts.map((c, i) => {
               const bar = barAt(beats, c.start_t, edit.tempo_bpm);
               return (
-                <tr key={i} data-testid="why-row" className="border-b border-rule/80 align-middle hover:bg-panel-2">
+                <tr key={i} data-testid="why-row" data-active={activeCut === i ? "true" : undefined}
+                  className={cn("border-b border-rule/80 align-middle hover:bg-panel-2", activeCut === i && "bg-accent/12")}>
                   <td className="whitespace-nowrap px-3 py-1.5 text-ink-soft">{duration(c.start_t - edit.clip_start_t)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-ink">{bar ?? "–"}</td>
                   <td className="whitespace-nowrap px-2 py-1.5">

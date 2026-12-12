@@ -19,7 +19,8 @@ export const RIGHTS_SHORT: Record<Rights, string> = {
 };
 
 export const ANGLE_LABEL: Record<string, string> = {
-  wide: "larg", medium: "mediu", closeup: "prim-plan", crowd: "public", broadcast: "transmisie", unknown: "necunoscut",
+  wide: "larg", medium: "mediu", closeup: "prim-plan", crowd: "public", aerial: "aerian", other: "altceva",
+  broadcast: "transmisie", unknown: "necunoscut",
 };
 
 export const KIND_LABEL: Record<string, string> = {
