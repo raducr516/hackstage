@@ -763,26 +763,20 @@ Gata când:
 Dacă întârzie: întâi YouTube, apoi TikTok, apoi Instagram.
 
 
-### AS. Intrarea de sunet și piesa atașată
+### AS. Intrarea de sunet
 
-Adăugată de oameni la 00:40 (13 dec.) · efort high · `engine/capture`, `engine/sound`, contract · interfața e a lui B
+Adăugată de oameni la 00:40 (13 dec.), restrânsă la 00:55: fără fișierele pieselor, căutarea și atașarea piesei nu se fac · efort high · `engine/capture`, `engine/sound`, contract · interfața e a lui B
 
-Predă: sunetul serii vine pe o intrare a lui, separată de camere; când nu există sunet bun, aplicația caută piesa și o pune sub imagine.
+Predă: sunetul serii vine pe o intrare a lui, separată de camere; când intrarea lipsește, clipul păstrează sunetul filmării, de la o singură cameră.
 
 Cum:
 1. Intrarea de sunet: pe lângă camere (placa de captură), seara are o sursă de sunet a ei, din pupitru sau din fișier, aleasă la pornire sau adăugată din interfață. Camerele se aliniază pe ea, iar clipurile îi folosesc sunetul.
-2. Aplicația măsoară singură dacă sunetul e bun: nivel, distorsiune, cât e acoperit de zgomotul sălii. Ramura de mai jos pornește doar când nu există o sursă de sunet bună.
-3. Căutarea piesei: sunetul camerei se compară cu piesele dintr-un dosar pus de oameni (fișierele primite de la artist sau de la casa de discuri). Rezultatul e piesa, locul din piesă și raportul de tempo, cu un grad de încredere.
-4. Atașarea: sunetul piesei se pune sub imagine doar când potrivirea e sigură și tempoul filmării urmează înregistrarea (interpretare peste negativ sau set de DJ). Sub el rămâne puțin din sunetul sălii. Clipul poartă în jurnal și în stare că sunetul e cel al înregistrării.
-5. Când potrivirea nu e sigură sau trupa cântă liber, sunetul camerei rămâne, iar jurnalul spune de ce.
-6. Niciun model local nou. Niciun sunet nu pleacă de pe laptop fără acordul scris al oamenilor.
+2. Fără intrare de sunet, sunetul vine de la o singură filmare pe tot clipul, oricâte tăieturi are imaginea. Aplicația alege camera cu sunetul cel mai bun (nivel, distorsiune, cât e acoperit de zgomot) și scrie în jurnal pe care a ales-o și de ce.
+3. Niciun model local nou. Niciun sunet nu pleacă de pe laptop.
 
 Gata când:
 - o seară pornită cu o sursă de sunet separată o folosește la aliniere și în clipuri;
-- pe o filmare cu sunet slab și cu piesa în dosar, clipul iese cu sunetul înregistrării, iar buzele rămân pe sunet pe toată durata lui;
-- pe o filmare a cărei piesă nu e în dosar, clipul păstrează sunetul camerei și jurnalul spune de ce.
-
-Dacă întârzie: întâi intrarea de sunet, apoi căutarea și atașarea din dosar.
+- o seară cu mai multe camere și fără intrare de sunet dă clipuri cu sunetul unei singure camere, fără salturi la tăieturi, iar jurnalul numește camera.
 
 
 ### A15. Întărirea pentru demo
