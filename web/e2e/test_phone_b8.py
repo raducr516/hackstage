@@ -832,6 +832,13 @@ def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path)
         assert "hotspot" in hint_text.lower()
         assert "5.8" not in hint_text
 
+        # Nu trimitem telefonul către propriul loopback, nici la editare manuală.
+        origin = dialog.get_by_test_id("phone-origin-input")
+        for local in ("http://127.0.0.1:5174", "http://localhost:5174", "http://[::1]:5174"):
+            origin.fill(local)
+            assert dialog.get_by_test_id("phone-qr-svg").count() == 0
+            assert dialog.get_by_test_id("phone-copy-url").is_disabled()
+
         # Origine invalidă -> eroare clară
         dialog.locator('[data-testid="phone-origin-input"]').fill("http://bad host:99999")
         dialog.locator('[data-testid="phone-origin-error"]').wait_for(state="visible", timeout=2000)
@@ -1001,3 +1008,121 @@ def test_qr_versions_eci26_utf8_and_overflow(app_url, tmp_path):
         assert decoded_utf8 == utf8_payload
 
         browser.close()
+
+
+def test_qr_sync_between_topbar_and_livrare_b8(app_url):
+    """6. Regresie: sincronizare adresă manuală și cod între dialogul TopBar, cardul/linkul Livrare și dialogul Livrare;
+    fără trimitere cod vechi la /__phone, fără resetare la rerandare, fără persistență a adresei automate."""
+    exe = chrome_path()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        phone_req_codes: list[str] = []
+        page.route(
+            "**/__phone",
+            lambda route: (
+                phone_req_codes.append(route.request.headers.get("x-phone-code", "")),
+                route.fulfill(status=200, content_type="text/plain", body="http://10.0.0.42:55555"),
+            ),
+        )
+
+        page.goto(f"{app_url}/livrare", wait_until="networkidle")
+        page.wait_for_selector('[data-testid="delivery-qr-card"]', timeout=15000)
+
+        # 1. Deschide din TopBar, schimbă adresa manuală și codul, închide
+        page.get_by_test_id("topbar-qr-btn").click()
+        page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
+        page.get_by_test_id("phone-origin-input").fill("http://192.168.1.23:8080")
+        page.get_by_test_id("phone-code-input").fill("ABCDE2")
+        assert page.get_by_test_id("phone-full-url").inner_text().strip() == "http://192.168.1.23:8080/telefon?k=ABCDE2"
+        page.get_by_test_id("phone-qr-close").click()
+        assert page.get_by_test_id("phone-qr-dialog").count() == 0
+
+        # 2. Cardul și linkul din Livrare reflectă imediat noua adresă și noul cod
+        card = page.get_by_test_id("delivery-qr-card")
+        assert "ABCDE2" in card.inner_text()
+        qr_aria = page.get_by_test_id("delivery-qr-svg").get_attribute("aria-label") or ""
+        assert "http://192.168.1.23:8080/telefon?k=ABCDE2" in qr_aria, qr_aria
+        phone_href = page.get_by_test_id("delivery-open-phone").get_attribute("href") or ""
+        assert phone_href.endswith("/telefon?k=ABCDE2"), phone_href
+
+        # 3. Deschide dialogul din Livrare: vede exact aceeași adresă și același cod
+        page.get_by_test_id("delivery-open-qr").click()
+        page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
+        assert page.get_by_test_id("phone-origin-input").input_value() == "http://192.168.1.23:8080"
+        assert page.get_by_test_id("phone-code-input").input_value() == "ABCDE2"
+        assert page.get_by_test_id("phone-full-url").inner_text().strip() == "http://192.168.1.23:8080/telefon?k=ABCDE2"
+        assert (page.get_by_test_id("phone-open-link").get_attribute("href") or "").endswith("/telefon?k=ABCDE2")
+
+        # 4. Rerandarea părintelui NU resetează textul editat în dialog
+        page.get_by_test_id("phone-code-input").fill("")
+        page.evaluate(
+            """() => {
+              const s = window.__grefier.getState().state;
+              if (s) window.__grefier.setState({ state: { ...s, clock: { ...s.clock, now_t: s.clock.now_t + 1 } } });
+            }"""
+        )
+        page.wait_for_timeout(120)
+        assert page.get_by_test_id("phone-code-input").input_value() == ""
+
+        # 5. Schimbă codul la ZZZZZ9 și șterge adresa manuală -> la redeschiderea TopBar, /__phone primește doar ZZZZZ9
+        page.get_by_test_id("phone-code-input").fill("ZZZZZ9")
+        page.get_by_test_id("phone-origin-input").fill("")
+        page.get_by_test_id("phone-qr-close").click()
+
+        phone_req_codes.clear()
+        page.get_by_test_id("topbar-qr-btn").click()
+        page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
+        page.wait_for_function(
+            "() => document.querySelector('[data-testid=\"phone-origin-input\"]')?.value === 'http://10.0.0.42:55555'",
+            timeout=5000,
+        )
+        assert phone_req_codes and all(c == "ZZZZZ9" for c in phone_req_codes), phone_req_codes
+        assert page.get_by_test_id("phone-code-input").input_value() == "ZZZZZ9"
+        # Adresa automată temporară NU este persistată în localStorage
+        assert page.evaluate("() => localStorage.getItem('grefier.phone.origin')") is None
+
+        browser.close()
+    assert not errors, errors
+
+
+def test_qr_sync_without_local_storage_b8(app_url):
+    """7. Regresie: fără localStorage disponibil, /livrare nu intră în buclă de randare,
+    iar codul și adresa manuală rămân stabile și sincronizate în memorie între dialoguri și card."""
+    exe = chrome_path()
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script('Object.defineProperty(window,"localStorage",{get(){throw Error("unavailable")}})')
+
+        page.goto(f"{app_url}/livrare", wait_until="networkidle")
+        page.wait_for_selector('[data-testid="delivery-qr-card"]', timeout=15000)
+        assert not errors, errors
+
+        page.get_by_test_id("topbar-qr-btn").click()
+        page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
+        page.get_by_test_id("phone-origin-input").fill("http://192.168.1.23:8080")
+        page.get_by_test_id("phone-code-input").fill("ABCDE2")
+        page.get_by_test_id("phone-qr-close").click()
+
+        card = page.get_by_test_id("delivery-qr-card")
+        assert "ABCDE2" in card.inner_text()
+        assert "http://192.168.1.23:8080/telefon?k=ABCDE2" in (
+            page.get_by_test_id("delivery-qr-svg").get_attribute("aria-label") or ""
+        )
+        assert (page.get_by_test_id("delivery-open-phone").get_attribute("href") or "").endswith("/telefon?k=ABCDE2")
+
+        page.get_by_test_id("delivery-open-qr").click()
+        page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
+        assert page.get_by_test_id("phone-origin-input").input_value() == "http://192.168.1.23:8080"
+        assert page.get_by_test_id("phone-code-input").input_value() == "ABCDE2"
+
+        browser.close()
+    assert not errors, errors

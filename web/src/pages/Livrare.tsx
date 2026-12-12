@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Check, Copy, Download, ExternalLink, Film, FileText, Lock, Package, QrCode, Smartphone, X,
@@ -18,7 +18,7 @@ import { PhoneQrDialog } from "@/components/PhoneQrDialog";
 import { generateQr, qrSvgPath } from "@/lib/qr";
 import {
   buildPhoneUrl, getActivePhoneKey, getOrCreatePhoneCode, getSavedPhoneOrigin,
-  isLocalHostname, parsePhoneOrigin,
+  isLocalHostname, parsePhoneOrigin, subscribePhoneCode, subscribePhoneOrigin,
 } from "@/lib/phoneLink";
 import { cn } from "@/lib/utils";
 
@@ -35,11 +35,11 @@ const FILTER_LABELS: Record<FilterStatus, string> = {
 };
 
 function DeliveryQrCard({ onOpenDialog }: { onOpenDialog: () => void }) {
-  const code = getOrCreatePhoneCode();
-  const savedOrigin = getSavedPhoneOrigin();
+  const code = useSyncExternalStore(subscribePhoneCode, getOrCreatePhoneCode);
+  const savedOrigin = useSyncExternalStore(subscribePhoneOrigin, getSavedPhoneOrigin);
   const currentOrigin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:5173";
   const effectiveOrigin = savedOrigin || currentOrigin;
-  const parsed = parsePhoneOrigin(effectiveOrigin);
+  const parsed = useMemo(() => parsePhoneOrigin(effectiveOrigin), [effectiveOrigin]);
   const isLocal = parsed ? isLocalHostname(parsed.hostname) : true;
 
   const qr = useMemo(() => {
