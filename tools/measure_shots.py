@@ -147,6 +147,20 @@ def run(video: str, truth_path: str, threshold: float, strobe: tuple[float, floa
     return out
 
 
+def misses(o: dict) -> list[str]:
+    """The card's lines this run does not meet (review A4, no. 5: they fail the command)."""
+    out = []
+    if o["found"] < GOALS["found"]:
+        out.append(f"tăieturi găsite {o['found']:.1%} < 85 %")
+    if o["false"] > GOALS["false"]:
+        out.append(f"granițe false {o['false']:.1%} > 15 %")
+    if o["angle"] < GOALS["angle"]:
+        out.append(f"unghi {o['angle']:.1%} < 80 %")
+    if o["analysis_s"] > GOALS["seconds"]:
+        out.append(f"analiza {o['analysis_s']:.1f} s > 35 s")
+    return out
+
+
 def report(o: dict) -> str:
     ok = lambda b: "da" if b else "NU"  # noqa: E731
     pct = lambda x: f"{x * 100:.1f}".replace(".", ",") + " %"  # noqa: E731
@@ -186,6 +200,10 @@ def main(argv=None) -> int:
     print(report(o))
     if a.shots:
         Path(a.shots).write_text(json.dumps(o, ensure_ascii=False, indent=1))
+    bad = misses(o)
+    if bad:
+        print("NU trece fișa A4: " + "; ".join(bad))
+        return 1
     return 0
 
 

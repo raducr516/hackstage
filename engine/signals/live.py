@@ -18,6 +18,7 @@ import numpy as np
 import soundfile as sf
 
 from engine.capture.evening import Evening
+from engine.core import constructed
 from engine.core import contract as c
 from engine.core import db
 from engine.journal import store as journal_store
@@ -56,7 +57,11 @@ class AudioWatcher:
         preset = db.get_meta(self.ev.conn, "preset") or {}
         prog = (db.get_meta(self.ev.conn, "audio_progress") or {}).get(ref.id, {})
         self.next_idx = prog.get("next_idx", 0)
-        self.analyzer = an.AudioAnalyzer(self.classify, self.track_beats,
+        classify = self.classify
+        hall = constructed.spans(preset).get("hall")
+        if hall and classify is not None:  # a constructed hall peak (A6), named in the preset
+            classify = constructed.HallClassifier(classify, hall, an.AST_WINDOW_S, None)
+        self.analyzer = an.AudioAnalyzer(classify, self.track_beats,
                                          saved=preset.get("usual_levels"), offset_s=ref.offset_s)
         self.ref_id = ref.id
 
@@ -81,6 +86,9 @@ class AudioWatcher:
                 break  # not readable yet: next pass
             if x.ndim > 1:
                 x = x.mean(axis=1)
+            hc = self.analyzer.classify
+            if isinstance(hc, constructed.HallClassifier) and hc.next_end is None:
+                hc.next_end = r["source_start"] + an.AST_WINDOW_S  # the analyzer's first window
             self._write(ref, self.analyzer.feed(r["source_start"], x))
             self.next_idx = r["idx"] + 1
             n += 1
@@ -128,19 +136,27 @@ class AudioWatcher:
         self.audio_end_show = self.analyzer.t_end + off
 
     # ------------------------------------------------------------ step 7
+    CHUNK_REACH_S = 120.0  # a video chunk never spans more than this (8 s batches, a buffer)
+
     def _video(self, a: float, b: float) -> tuple[dict, list]:
-        """Video signals (motion, flash) of every source on the show clock in [a, b],
-        and the crowd shots there."""
-        offs = journal_store.offsets(self.ev.conn)
+        """Video signals (motion, flash) of every source with picture on the show
+        clock in [a, b], and the crowd shots there. Review A5, no. 3: the
+        reference counts too (an edited broadcast is a single source, so it is the
+        reference), and chunks are chosen by their show time, so a camera with a
+        large negative offset is not left out. The reference's sound chunks have no
+        `flash` and are skipped."""
         rows = self.ev.conn.execute(
-            "SELECT source_id, source_t0, dt, data FROM signal_chunks WHERE source_id != ? "
-            "AND source_id != ? AND source_t0 < ?", (EVENING, self.ref_id or "", b + 30)).fetchall()
+            "SELECT c.source_id, c.source_t0 + COALESCE(s.offset_s, 0) AS t0, c.dt, c.data "
+            "FROM signal_chunks c JOIN sources s ON s.id = c.source_id "
+            "WHERE c.source_id != ? AND c.source_t0 + COALESCE(s.offset_s, 0) <= ? "
+            "AND c.source_t0 + COALESCE(s.offset_s, 0) >= ?",
+            (EVENING, b + 1, a - 1 - self.CHUNK_REACH_S)).fetchall()
         series: dict[str, list] = {}
         for r in rows:
             d = json.loads(r["data"])
             if "flash" not in d:
                 continue
-            t0 = r["source_t0"] + offs.get(r["source_id"], 0.0)
+            t0 = r["t0"]
             n = len(d["flash"])
             if t0 + n * r["dt"] < a - 1 or t0 > b:
                 continue

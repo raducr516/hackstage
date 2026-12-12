@@ -1,0 +1,407 @@
+"""The brain process (card A6; plan 6.1 "creierul"): reads the evening's signals,
+journal, shots, beats and "Asta!" markers from the database, keeps the moments
+and their states, and asks the Redactor. It writes only the `moments`,
+`markers.handled` and `editor_calls` rows and system lines of the journal.
+
+The Redactor never blocks it: at most one call in flight; triggers that come
+meanwhile are gathered; a call goes out GATHER_S after the first trigger (two
+triggers within 5 s make one call) or every ROUTINE_S when the journal has new
+lines. Without an answer in 20 s the local decision goes on; a late answer only
+completes the texts. Durations are on the show clock, the network wait on real
+time (plan 6.5).
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import numpy as np
+
+from engine.capture.evening import Evening, now_iso
+from engine.core import contract as c
+from engine.core import db
+from engine.core.fixtures import load_profiles
+from engine.journal import store as journal_store
+from engine.moments import detect, editor, score
+from engine.signals import potential as pot
+
+EVENING = ""
+SEC_NAMES = ("crowd_dev", "level_dev", "cheer", "music", "speech", "level_1s")
+
+
+# ---------------------------------------------------------------- reading
+
+
+class Reader:
+    """Signal chunks read once (by rowid) and put on the show clock on demand."""
+
+    def __init__(self, ev: Evening):
+        self.ev = ev
+        self.rowid = 0
+        self.chunks: dict[tuple[str, str], list[tuple[float, float, np.ndarray]]] = {}
+        self.journal_seq = 0
+        self.drops: list[tuple[str | None, float | None, float]] = []  # (source, source_t, t)
+
+    def refresh(self) -> None:
+        conn = self.ev.conn
+        for r in conn.execute("SELECT rowid, source_id, source_t0, dt, data FROM signal_chunks "
+                              "WHERE rowid > ? ORDER BY rowid", (self.rowid,)).fetchall():
+            self.rowid = r["rowid"]
+            for name, vals in json.loads(r["data"]).items():
+                self.chunks.setdefault((r["source_id"], name), []).append(
+                    (r["source_t0"], r["dt"], np.asarray(vals, float)))
+        for j in journal_store.lines(conn, self.journal_seq):
+            self.journal_seq = j.seq
+            if j.kind == "music" and "bass_rise_db" in j.values:
+                self.drops.append((j.source_id, j.source_t, j.t))
+
+    def series(self, sid: str, name: str, offset: float) -> tuple[float, np.ndarray]:
+        """One series joined in time order (holes as zeros), on the show clock."""
+        parts = sorted(self.chunks.get((sid, name), []), key=lambda x: x[0])
+        if not parts:
+            return 0.0, np.zeros(0)
+        t0, dt = parts[0][0], parts[0][1]
+        out: list[float] = []
+        for s0, _, v in parts:
+            start = int(round((s0 - t0) / dt))
+            if start > len(out):
+                out += [0.0] * (start - len(out))
+            out = out[:max(start, 0)] + list(v)
+        return t0 + offset, np.asarray(out, float)
+
+
+def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
+    conn = ev.conn
+    rd.refresh()
+    offs = journal_store.offsets(conn)
+    sources = ev.sources()
+    ref = next((s for s in sources if s.sync_reference), None)
+    av = [r["id"] for r in conn.execute("SELECT id FROM sources WHERE media='av'")]
+    pot_t0, pot_v = rd.series(EVENING, "potential", 0.0)
+    flash = np.zeros(len(pot_v))
+    for sid in av:  # the largest flash of any source in each curve slot
+        f0, fv = rd.series(sid, "flash", offs.get(sid, 0.0))
+        if len(fv) and len(pot_v):
+            idx = np.floor((f0 + np.arange(len(fv)) * 0.25 - pot_t0) / detect.DT + 1e-9).astype(int)
+            ok = (idx >= 0) & (idx < len(pot_v))
+            np.maximum.at(flash, idx[ok], fv[ok])
+    sec: dict[str, np.ndarray] = {}
+    sec_t0 = 0.0
+    if ref is not None:
+        for name in SEC_NAMES:
+            t0, v = rd.series(ref.id, name, offs.get(ref.id, 0.0))
+            if len(v):
+                sec[name], sec_t0 = v, t0
+    shots = [(r["start_t"], r["end_t"], r["angle"]) for r in conn.execute(
+        "SELECT start_t, end_t, angle FROM shots ORDER BY start_t")]
+    downbeats = np.asarray([r["source_t"] + offs.get(r["source_id"], 0.0) for r in conn.execute(
+        "SELECT source_id, source_t FROM beats WHERE downbeat=1 ORDER BY source_t")], float)
+    drops = [(st + offs.get(sid, 0.0)) if (sid in offs and st is not None) else t
+             for sid, st, t in rd.drops]
+    spans = conn.execute("SELECT MIN(g.start_t), MAX(g.end_t) FROM segments g JOIN sources s "
+                         "ON s.id = g.source_id WHERE g.track='archive' AND s.media='av'").fetchone()
+    archive = (spans[0], spans[1]) if spans and spans[0] is not None else None
+    markers = [(r["id"], r["t"]) for r in conn.execute(
+        "SELECT id, t FROM markers WHERE handled=0 ORDER BY id")]
+    preset = db.get_meta(conn, "preset") or {}
+    saved = bool(preset.get("usual_levels"))
+    data_len = len(sec.get("crowd_dev", []))
+    ended = (all(s.capture_state in ("ended", "failed", "refused") for s in sources) and bool(sources)
+             and ev.worker_pid("audio") is None and ev.worker_pid("shots") is None)
+    return detect.Snapshot(now_t=ev.now_t(), pot_t0=pot_t0, pot=pot_v, flash=flash, sec_t0=sec_t0,
+                           sec=sec, drops=drops, shots=shots, downbeats=downbeats, archive=archive,
+                           baseline=saved or data_len >= 90, markers=markers, ended=ended, cfg=cfg)
+
+
+# ---------------------------------------------------------------- the brain
+
+
+def profile_for(ev: Evening) -> c.Profile:
+    preset = db.get_meta(ev.conn, "preset") or {}
+    want = preset.get("profile", "label")
+    profiles = {p.id: p for p in load_profiles()}
+    return profiles.get(want, profiles["label"])
+
+
+def resolve_mode() -> tuple[str, str]:
+    """(mode, why): `live` only when D8 says yes and the key is there."""
+    want = os.environ.get("GREFIER_EDITOR", "recorded")
+    if want == "live":
+        ok, why = editor.live_allowed()
+        if not ok:
+            return "recorded", why
+    return (want if want in ("local", "recorded", "live") else "recorded"), ""
+
+
+class Brain:
+    def __init__(self, ev: Evening, mode: str | None = None):
+        self.ev = ev
+        self.cfg = pot.load_config()
+        self.profile = profile_for(ev)
+        self.rules = self.profile.rules.model_dump()
+        self.det = detect.Detector(self.rules, scorer=score.score, clock_iso=now_iso)
+        self.rd = Reader(ev)
+        self.mode, why = (mode, "") if mode else resolve_mode()
+        if why:
+            self._system(f"Redactorul merge pe răspunsuri înregistrate: {why}.")
+        self.preset_name = (db.get_meta(ev.conn, "preset") or {}).get("name", "seara")
+        self.n_calls = ev.conn.execute("SELECT COALESCE(MAX(n), 0) FROM editor_calls").fetchone()[0]
+        self.trig_seen = 0
+        self.queue_since: float | None = None
+        self.queued: set[str] = set()
+        self.last_call_t = 0.0
+        self.last_call_seq = 0
+        self.inflight: editor.Pending | None = None
+        self.inflight_t = 0.0
+        self.snap: detect.Snapshot | None = None
+
+    # -------------------------------------------------------- journal and rows
+    def _system(self, text: str) -> None:
+        with db.write(self.ev.conn):
+            self.ev.journal(text)
+
+    def _write(self, moments: list[detect.Moment]) -> None:
+        if not moments:
+            return
+        conn = self.ev.conn
+        with db.write(conn):
+            seq = conn.execute("SELECT COALESCE(MAX(updated_seq), 0) FROM moments").fetchone()[0]
+            for m in moments:
+                seq += 1
+                row = conn.execute("SELECT data FROM moments WHERE id=?", (m.id,)).fetchone()
+                if row is not None and json.loads(row["data"])["status"] == "edited":
+                    m.status = "edited"  # the edit (A7) marked it: the brain keeps that
+                data = c.Moment(**score.to_contract(m)).model_dump_json()
+                conn.execute("INSERT INTO moments(id, created_seq, updated_seq, data) VALUES (?,?,?,?) "
+                             "ON CONFLICT(id) DO UPDATE SET updated_seq=excluded.updated_seq, "
+                             "data=excluded.data", (m.id, seq, seq, data))
+
+    # -------------------------------------------------------- one pass
+    def step(self) -> int:
+        snap = self.snap = snapshot(self.ev, self.rd, self.cfg)
+        changed = self.det.update(snap)
+        self._write(changed)
+        if snap.markers:
+            with db.write(self.ev.conn):
+                self.ev.conn.executemany("UPDATE markers SET handled=1 WHERE id=?",
+                                         [(i,) for i, _ in snap.markers])
+        self._schedule(snap)
+        return len(changed)
+
+    def _schedule(self, snap: detect.Snapshot) -> None:
+        for t, mid in self.det.triggers[self.trig_seen:]:
+            if self.queue_since is None:
+                self.queue_since = t
+            self.queued.add(mid)
+        self.trig_seen = len(self.det.triggers)
+        if self.inflight is not None:
+            self._collect(snap)
+            return
+        jseq = self.rd.journal_seq
+        due = ((self.queue_since is not None and snap.now_t - self.queue_since >= editor.GATHER_S)
+               or (snap.now_t - self.last_call_t >= editor.ROUTINE_S and jseq > self.last_call_seq)
+               or (snap.ended and self.queue_since is not None))
+        if due:
+            self.ask(snap)
+
+    def tail(self, snap: detect.Snapshot) -> editor.Tail:
+        clips = store_clips(self.ev)
+        return editor.Tail(
+            now_t=snap.now_t,
+            candidates=[score.to_contract(m) for m in self.det.moments
+                        if m.status in ("detected", "pending", "ready")],
+            instructions=[], cut=[{"start_t": a, "end_t": b} for a, b in clips],
+            approved=[], rejected=[])
+
+    def limits(self, snap: detect.Snapshot) -> editor.Limits:
+        return editor.Limits(now_t=min(snap.now_t, snap.data_end) if len(snap.pot) else snap.now_t,
+                             archive=snap.archive, min_len_s=self.rules["min_len_s"],
+                             max_len_s=self.rules["max_len_s"], clips=store_clips(self.ev))
+
+    def local_answer(self) -> dict:
+        """The local score in the Redactor's form (step 10): closed moments only."""
+        out = []
+        for m in self.det.moments:
+            if m.status not in ("ready", "pending"):
+                continue
+            d = score.to_contract(m)
+            out.append({k: d[k] for k in ("start_t", "peak_t", "end_t", "status", "kind", "subject",
+                                          "score", "confidence", "reason", "top_text", "post_text",
+                                          "safety_flags")})
+        return {"moments": out}
+
+    def ask(self, snap: detect.Snapshot) -> None:
+        self.n_calls += 1
+        n = self.n_calls
+        journal = journal_store.lines(self.ev.conn)
+        request = editor.build_request(self.profile, journal, self.tail(snap))
+        self.last_call_t, self.last_call_seq = snap.now_t, self.rd.journal_seq
+        self.queue_since, self.queued = None, set()
+        if self.mode == "live" and self._over_cap():
+            self.mode = "local"
+            self._system("Redactorul: plafonul de cost a fost atins; merge doar scorul local.")
+        if self.mode == "live":
+            self.inflight, self.inflight_t = editor.Pending(n, request, time.monotonic()), snap.now_t
+            return
+        made_by, answer = "local", None
+        if self.mode == "recorded":
+            rec = editor.load_recording(self.preset_name, n)
+            if rec is not None:
+                answer, made_by = rec["answer"], rec.get("made_by", "local")
+        if answer is None:
+            answer = self.local_answer()
+            editor.save_recording(self.preset_name, n, request, answer, "local")
+        self._log_call(n, snap.now_t, made_by, {}, None, True, "")
+        self.apply(answer, made_by, snap)
+
+    def _collect(self, snap: detect.Snapshot) -> None:
+        p = self.inflight
+        late = time.monotonic() - p.started > editor.TIMEOUT_S
+        if not p.done:
+            if late and not getattr(p, "late_noted", False):
+                p.late_noted = True
+                self._system(f"Redactorul nu a răspuns în {editor.TIMEOUT_S:g} s; merge decizia locală.")
+            return
+        self.inflight = None
+        if p.error or p.result is None:
+            self._log_call(p.n, self.inflight_t, "editor", {}, None, False, p.error or "fără răspuns")
+            self._system(f"Redactorul: {p.error}; merge decizia locală.")
+            return
+        answer, usage, latency = p.result
+        editor.save_recording(self.preset_name, p.n, p.request, answer, "editor", usage)
+        self._log_call(p.n, self.inflight_t, "editor", usage, latency, True, "")
+        self.apply(answer, "editor", snap, texts_only=late)
+
+    def _log_call(self, n, t, made_by, usage, latency, ok, note) -> None:
+        with db.write(self.ev.conn):
+            self.ev.conn.execute(
+                "INSERT OR REPLACE INTO editor_calls(n, mode, made_by, t, created_epoch, input_tokens, "
+                "output_tokens, cache_read, cache_write, cost_usd, latency_s, ok, note) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (n, self.mode, made_by, round(t, 3), time.time(), usage.get("input_tokens", 0),
+                 usage.get("output_tokens", 0), usage.get("cache_read_input_tokens", 0),
+                 usage.get("cache_creation_input_tokens", 0), editor.cost_usd(usage) if usage else 0.0,
+                 latency, int(ok), note))
+
+    def _over_cap(self) -> bool:
+        total, hour = spent(self.ev.conn)
+        return total >= editor.CAP_TOTAL_USD or hour >= editor.CAP_HOUR_USD
+
+    # -------------------------------------------------------- applying an answer
+    def apply(self, answer: dict, made_by: str, snap: detect.Snapshot, texts_only: bool = False) -> None:
+        """Step 6: every proposed moment is checked before anything is cut; the
+        same moment proposed twice is recognised by its interval."""
+        if made_by != "editor":
+            # an answer the local score wrote (now or in an earlier run of this preset):
+            # it holds the local decisions, which the detector makes again here
+            return
+        lim = self.limits(snap)
+        items = answer.get("moments", []) if isinstance(answer, dict) else []
+        changed = []
+        for item in items:
+            parts, why = editor.validate(item, lim)
+            if why is not None:
+                self._system(f"Redactorul a propus o fază ({_span(item)}) respinsă: {why}; "
+                             "nu se taie nimic din ea.")
+                continue
+            m = self._match(float(item["start_t"]), float(item["end_t"]))
+            if m is None:
+                if texts_only:
+                    continue  # a late answer only completes texts
+                m = detect.Moment(id=self.det._new_id(), origin="editor", trigger_t=snap.now_t,
+                                  start_t=0, peak_t=0, end_t=0, created_at=now_iso())
+                self.det.moments.append(m)
+            m.reason, m.top_text, m.post_text = item["reason"], item["top_text"], item["post_text"]
+            m.safety_flags = list(item["safety_flags"])
+            if not texts_only:
+                m.start_t, m.peak_t, m.end_t = (float(item[k]) for k in ("start_t", "peak_t", "end_t"))
+                m.score = parts.model_dump()
+                m.confidence = float(item["confidence"])
+                m.kind, m.subject = item["kind"], item["subject"]
+                if m.origin != "marker":
+                    m.origin = "editor"
+                    m.status = item["status"]
+            changed.append(m)
+        self._write(changed)
+
+    def _match(self, a: float, b: float) -> detect.Moment | None:
+        best, best_ov = None, 0.0
+        for m in self.det.moments:
+            if m.status in ("dropped", "expired"):
+                continue
+            ov = min(b, m.end_t) - max(a, m.start_t)
+            if ov > best_ov:
+                best, best_ov = m, ov
+        return best
+
+    # -------------------------------------------------------- loop
+    def run(self, interval_s: float = 0.5) -> None:
+        idle_since = None
+        while True:
+            self.step()
+            if db.get_meta(self.ev.conn, "started_epoch") is None:
+                return
+            snap = self.snap
+            busy = any(m.status in ("detected", "pending") for m in self.det.moments) or \
+                self.inflight is not None or self.queue_since is not None
+            if snap.ended and not busy:
+                idle_since = idle_since or time.monotonic()
+                if time.monotonic() - idle_since > 1.0:  # one more pass for late markers
+                    return
+            else:
+                idle_since = None
+            time.sleep(interval_s)
+
+
+def _span(item: dict) -> str:
+    try:
+        return f"{float(item['start_t']):.1f}–{float(item['end_t']):.1f} s".replace(".", ",")
+    except (KeyError, TypeError, ValueError):
+        return "fără timpi"
+
+
+def store_clips(ev: Evening) -> list[tuple[float, float]]:
+    """Intervals already cut into clips (on-demand clips carry them; moment clips
+    take their moment's)."""
+    out = []
+    moments = {r["id"]: json.loads(r["data"]) for r in ev.conn.execute("SELECT id, data FROM moments")}
+    for (data,) in ev.conn.execute("SELECT data FROM clips"):
+        d = json.loads(data)
+        if d.get("start_t") is not None and d.get("end_t") is not None:
+            out.append((d["start_t"], d["end_t"]))
+        elif d.get("moment_id") in moments:
+            m = moments[d["moment_id"]]
+            out.append((m["start_t"], m["end_t"]))
+    return out
+
+
+def spent(conn) -> tuple[float, float]:
+    total = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls").fetchone()[0]
+    hour = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls WHERE created_epoch > ?",
+                        (time.time() - 3600,)).fetchone()[0]
+    return float(total), float(hour)
+
+
+def cost_state(conn, mode: str | None = None) -> c.Cost:
+    total, hour = spent(conn)
+    if mode is None:
+        row = conn.execute("SELECT mode FROM editor_calls ORDER BY n DESC LIMIT 1").fetchone()
+        mode = row[0] if row else resolve_mode()[0]
+    calls = conn.execute("SELECT COUNT(*) FROM editor_calls WHERE made_by='editor'").fetchone()[0]
+    return c.Cost(mode=mode, spent_usd=round(total, 4), spent_last_hour_usd=round(hour, 4),
+                  cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=calls)
+
+
+def enabled() -> bool:
+    return os.environ.get("GREFIER_BRAIN", "1") != "0"
+
+
+def main_watch() -> None:
+    ev = Evening()
+    me = os.getpid()
+    try:
+        Brain(ev).run()
+    finally:
+        ev.clear_worker_pid("brain", me)
+

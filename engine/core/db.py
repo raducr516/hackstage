@@ -81,6 +81,34 @@ CREATE TABLE IF NOT EXISTS beat_windows (  -- A5: one row per committed stretch
     tempo REAL,
     rhythm INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS moments (    -- A6: Moment as JSON (contract), written by the brain
+    id TEXT PRIMARY KEY,
+    created_seq INTEGER NOT NULL,
+    updated_seq INTEGER NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS markers (    -- A6: "Asta!" presses, on the show clock
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    t REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    handled INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS editor_calls (  -- A6: one row per Redactor answer (any mode)
+    n INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL,          -- local | recorded | live
+    made_by TEXT NOT NULL,       -- local | editor
+    t REAL NOT NULL,             -- show clock when asked
+    created_epoch REAL NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read INTEGER NOT NULL DEFAULT 0,
+    cache_write INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    latency_s REAL,
+    ok INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq

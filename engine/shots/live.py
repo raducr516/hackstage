@@ -18,13 +18,15 @@ import numpy as np
 
 from engine.capture.evening import Evening
 from engine.capture.media import ffmpeg_bin
+from engine.core import constructed
 from engine.core import contract as c
 from engine.core import db
 from engine.journal import store as journal_store
 from engine.shots import analyze as an
-from engine.shots.frames import FPS, read_frames
+from engine.shots.frames import FPS, FrameReadError, read_frames
 
 BATCH_SEGMENTS = 8      # at most this many proxy segments (1 s each) per read
+MAX_READ_FAILURES = 3   # review A4, no. 2: then the first segment of the batch is given up
 CLASSIFIED = {"unknown", "broadcast"}  # other declared angles skip CLIP
 
 
@@ -48,6 +50,7 @@ class SourceState:
         self.next_idx = next_idx
         self.n_shots = n_shots
         self.done = False
+        self.failures = 0  # reads of the batch at next_idx that failed in a row
 
 
 class ShotsWatcher:
@@ -114,10 +117,33 @@ class ShotsWatcher:
         return total
 
     def _analyse(self, src: c.Source, st: SourceState, run) -> None:
+        """Decode the whole batch first; only a batch that decoded is analysed and
+        only then does the progress move (review A4, no. 2). A batch that keeps
+        failing gives up its first segment (a line in the journal) and goes on."""
         url = "concat:" + "|".join(str(self.ev.root / r["file"]) for r in run)
         t0 = run[0]["source_start"]
         span = run[-1]["source_end"] - t0
-        for times, frames in read_frames(url, t0=t0, chunk=10 ** 6):
+        try:
+            got = list(read_frames(url, t0=t0, chunk=10 ** 6))
+        except FrameReadError as exc:
+            st.failures += 1
+            if st.failures < MAX_READ_FAILURES:
+                return
+            bad = run[0]
+            span_txt = f"{bad['source_start']:.1f}–{bad['source_end']:.1f}".replace(".", ",")
+            with db.write(self.ev.conn):
+                self.ev.journal(f"Copia mică a sursei „{src.name}”: segmentul {bad['idx']} "
+                                f"({span_txt} s din sursă) nu se poate citi; sărit.", src.id)
+            print(f"secvențe: {exc}", flush=True)
+            st.failures = 0
+            st.next_idx = bad["idx"] + 1
+            self._save_progress(st)
+            return
+        st.failures = 0
+        strobe = constructed.spans(db.get_meta(self.ev.conn, "preset")).get("strobe")
+        for times, frames in got:
+            if strobe:  # a constructed strobe (A6), named in the preset
+                frames = constructed.strobe(times, frames, strobe)
             keep = times < t0 + span - 1e-6
             self._write(src, st, st.analyzer.feed(times[keep], frames[keep]))
         st.next_idx = run[-1]["idx"] + 1
@@ -164,11 +190,18 @@ class ShotsWatcher:
                     "updated_seq=excluded.updated_seq",
                     (sid, src.id, s.start, s.end, s.start + off, s.end + off, angle,
                      max(0.0, min(1.0, conf)), 0 if s.closed else 1, thumb, seq))
-            if len(up.t):
-                data = {"motion": up.motion, "light": up.light, "flash": up.flash, "warm": up.warm}
+            # one chunk per run of consecutive frames: the signals wait for the shot
+            # boundaries (review A4, no. 4), so one update can span a capture hole
+            breaks = [0] + [i for i in range(1, len(up.t))
+                            if up.t[i] - up.t[i - 1] > 1.5 / FPS] + [len(up.t)]
+            for a, b in zip(breaks, breaks[1:]):
+                if b <= a:
+                    continue
+                data = {"motion": up.motion[a:b], "light": up.light[a:b],
+                        "flash": up.flash[a:b], "warm": up.warm[a:b]}
                 conn.execute(
                     "INSERT INTO signal_chunks(source_id, source_t0, dt, data) VALUES (?,?,?,?)",
-                    (src.id, float(up.t[0]), 1 / FPS,
+                    (src.id, float(up.t[a]), 1 / FPS,
                      json.dumps({k: [round(float(x), 4) for x in v] for k, v in data.items()})))
             for j in up.journal:  # source time kept: read back with the offset of then
                 journal_store.append(conn, "scene", j["text"], t=j["t"] + off, source_id=src.id,

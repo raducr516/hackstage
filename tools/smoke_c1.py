@@ -7,6 +7,11 @@ sources are indexed without holes, that the offsets are found with the
 contract's sign, and that a clip on demand passes the check and is queued.
 A4: the probe's shots (closed, with angles and thumbnails), its video signals
 and `scene` journal lines; against the truth file, when there is one.
+A6 (C2): at least one moment in every window a person noted (`moments` in the
+truth file); while the truth has none, the evening gets a constructed hall
+peak (presets/smoke-c1.json, "c2") and exactly one ready moment must sit on it,
+starting 3 s before its peak and ending after the hall calmed. An "Asta!" is
+pressed through POST /api/markers and must give a marker moment within 10 s.
 
 The probe is named in one place, `presets/smoke-c1.json` ("probe"), or by
 GREFIER_PROBE. While the real probe (B0) is missing, a stand-in edited
@@ -114,10 +119,9 @@ def holes(segs: list[dict]) -> int:
                if y["index"] != x["index"] + 1 or y["start_t"] - x["end_t"] > 1e-3)
 
 
-def check_shots(port: int, spec: dict) -> str:
+def check_shots(port: int, spec: dict, probe: Path) -> str:
     """A4: the probe's shots with angles and thumbnails, its video signals at 4 per
     second, `scene` journal lines; against the truth file when there is one."""
-    from engine.capture.evening import resolve_uri
     shots = [s for s in get(port, "/api/shots") if s["source_id"] == "proba"]
     closed = [s for s in shots if not s["open"]]
     assert closed and len(closed) == len(shots), "secvențele probei nu s-au încheiat"
@@ -131,19 +135,46 @@ def check_shots(port: int, spec: dict) -> str:
     scene = [j for j in get(port, "/api/journal") if j["kind"] == "scene"]
     assert scene, "nicio linie de jurnal de tip scenă"
     line = f"{len(closed)} secvențe, {len(scene)} linii de scenă"
-    truth = spec["probe"].get("truth")
-    if truth and Path(resolve_uri(truth)).exists() and not os.environ.get("GREFIER_PROBE"):
-        from tools.measure_shots import angle_by_duration, load_truth, match_cuts
-        tr = load_truth(resolve_uri(truth))
-        found = [s["start_t"] for s in closed[1:]]
-        m = match_cuts(tr["cuts"], found)
-        acc, _ = angle_by_duration(tr["spans"], [
-            {"start": s["start_t"], "end": s["end_t"], "angle": s["angle"]} for s in closed])
-        f_found, f_false = m / len(tr["cuts"]), (len(found) - m) / max(1, len(found))
-        line += (f" (față de adevăr: tăieturi {f_found:.0%}, false {f_false:.0%}, "
-                 f"unghi {acc:.0%})")
-        # a guard against regressions, looser than the card (tools/measure_shots.py has the card)
-        assert f_found >= 0.75 and f_false <= 0.25 and acc >= 0.7, line
+    truth = probe_truth(spec, probe)
+    if truth is not None:
+        line += " (" + check_truth(closed, truth) + ")"
+    return line
+
+
+def probe_truth(spec: dict, probe: Path) -> Path | None:
+    """The truth file of this probe (review A4, no. 5): the preset's `probe.truth`
+    for the preset's probe; for GREFIER_PROBE, GREFIER_PROBE_TRUTH or the
+    `<probe>.adevar.json` next to it. A truth file written for another video
+    stops the test. None when the probe has no truth file yet."""
+    from engine.capture.evening import resolve_uri
+    if os.environ.get("GREFIER_PROBE"):
+        given = os.environ.get("GREFIER_PROBE_TRUTH")
+        path = Path(resolve_uri(given)) if given else probe.with_name(probe.stem + ".adevar.json")
+    else:
+        t = spec["probe"].get("truth")
+        path = Path(resolve_uri(t)) if t else None
+    if path is None or not path.exists():
+        return None
+    video = json.loads(path.read_text(encoding="utf-8")).get("video", "")
+    assert Path(video).name == probe.name, \
+        f"adevărul {path.name} nu e al probei {probe.name} (e al lui {video})"
+    return path
+
+
+def check_truth(closed: list[dict], truth_path: Path) -> str:
+    """The probe's closed shots against its truth file, at the card's figures
+    (85 % of the cuts found, at most 15 % false, 80 % of the angle by duration)."""
+    from tools.measure_shots import GOALS, angle_by_duration, load_truth, match_cuts
+    tr = load_truth(truth_path)
+    found = [s["start_t"] for s in closed[1:]]
+    m = match_cuts(tr["cuts"], found)
+    acc, _ = angle_by_duration(tr["spans"], [
+        {"start": s["start_t"], "end": s["end_t"], "angle": s["angle"]} for s in closed])
+    f_found, f_false = m / max(1, len(tr["cuts"])), (len(found) - m) / max(1, len(found))
+    line = (f"față de adevăr: tăieturi {f_found:.0%}, false {f_false:.0%}, unghi {acc:.0%}")
+    assert f_found >= GOALS["found"], line + " — tăieturile sub 85 %"
+    assert f_false <= GOALS["false"], line + " — granițe false peste 15 %"
+    assert acc >= GOALS["angle"], line + " — unghiul sub 80 %"
     return line
 
 
@@ -181,6 +212,10 @@ def main() -> int:
     a, b = extract(probe, spec["extract"])
     ex = spec["extract"]
     rights = spec["probe"].get("rights", "organizer_preview")
+    truth_file = probe_truth(spec, probe)
+    truth = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file else None
+    c2 = spec.get("c2", {})
+    hall = None if (truth or {}).get("moments") else tuple(c2.get("hall_if_no_truth") or ()) or None
     preset = {"name": spec["name"], "speed": spec.get("speed", 4), "sources": [
         {"id": "proba", "name": "Proba de 3 minute", "uri": str(probe),
          "angle": spec["probe"].get("angle", "broadcast"),
@@ -190,11 +225,13 @@ def main() -> int:
         {"id": "extras-b", "name": "Extras 30 s decalat", "uri": str(b), "angle": "closeup",
          "rights": rights, "start_position_s": 0},
     ]}
+    if hall:  # A6: no window noted by a person yet, so a constructed hall peak
+        preset["constructed"] = {"hall": list(hall)}
     DATA.parent.mkdir(parents=True, exist_ok=True)
     preset_file = DATA.parent / "smoke-c1.preset.json"
     preset_file.write_text(json.dumps(preset, ensure_ascii=False))
     env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
-           "GREFIER_AUDIO": "1"}
+           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1"}
     py = str(ROOT / ".venv" / "bin" / "python")
     stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
                           capture_output=True, timeout=30)  # a leftover evening, if any
@@ -249,6 +286,12 @@ def main() -> int:
                                      clip["end_t"] - clip["start_t"], 1080, 1920, 30)
         assert not problems, problems
 
+        # A6: "Asta!" from the phone, through the route the interface calls
+        from tools.measure_moments import check_c2, press
+        mt = float(c2.get("marker_t", 40))
+        wait("ceasul serii la marcaj", lambda: get(port, "/api/clock")["now_t"] >= mt + 0.5, 60)
+        presses = [press(port, mt)]
+
         # the whole evening: capture over, then the sync's last pass
         wait("sfârșitul capturii", lambda: capture.poll() is not None, 90)
         assert capture.returncode == 0, capture.stderr.read().decode()
@@ -270,12 +313,21 @@ def main() -> int:
                 if length:
                     cover = sum(x["end_t"] - x["start_t"] for x in segs)
                     assert cover >= 0.95 * length, (sid, track, cover)
-        shots_line = check_shots(port, spec)
+        shots_line = check_shots(port, spec, probe)
         audio_line = check_audio(port)
+        wait("sfârșitul creierului", lambda: [p for p in get(port, "/api/processes")
+                                             if p["name"] == "brain" and p["state"] != "running"], 30)
+        c2_lines, c2_bad = check_c2(port, truth, hall, None, presses)
+        assert not c2_bad, "\n".join(c2_lines + c2_bad)
+        ready = [m for m in get(port, "/api/moments") if m["status"] == "ready"]
+        moments_line = (f"faze: {len(ready)} gata ({', '.join(m['origin'] + ' ' + m['kind'] for m in ready)}); "
+                        f"„Asta!” → fază în {presses[0]['real_s']} s"
+                        + (f"; sala construită {hall[0]:g}–{hall[1]:g} s" if hall else ""))
         time.sleep(0.6)
         kinds = [e["type"] for e in events]
         assert "shot.added" in kinds and "signals.appended" in kinds, set(kinds)
         assert "beats.updated" in kinds, set(kinds)
+        assert "moment.created" in kinds, set(kinds)
         assert kinds and kinds[0] == "hello", kinds[:3]
         assert "segment.added" in kinds and "clip.created" in kinds, set(kinds)
         moved = [e for e in events if e["type"] == "source.updated"
@@ -286,7 +338,7 @@ def main() -> int:
               f"(încredere {sources['extras-a']['sync_confidence']:g}), extras-b "
               f"{sources['extras-b']['offset_s']:+.4f} s (încredere "
               f"{sources['extras-b']['sync_confidence']:g}), diferența {shift:+.4f} s față de "
-              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; {shots_line}; {audio_line}; total "
+              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; {shots_line}; {audio_line}; {moments_line}; total "
               f"{time.monotonic() - t_start:.1f} s")
         return 0
     finally:
