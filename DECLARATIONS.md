@@ -1,6 +1,6 @@
 # Declarații (regulament, art. 5.2)
 
-Adus la zi în blocul B12 (12 decembrie 2026, noaptea), din metadatele pachetelor instalate, din `uv.lock`, din `web/package-lock.json` și din metadatele publice ale modelelor. Ce nu s-a putut verifica e scris la „Necunoscute”, la final.
+Adus la zi în blocul B12 (12 decembrie 2026, după-amiaza: primul commit B12 la 16:48, reparațiile după recenzie imediat după, ora României), din metadatele pachetelor instalate, din `uv.lock`, din `web/package-lock.json` și din metadatele publice ale modelelor. Ce nu s-a putut verifica e scris la „Necunoscute”, la final.
 
 ## Munca făcută în timpul concursului
 
@@ -10,16 +10,22 @@ Tot codul din acest repo s-a scris pe 12–13 decembrie 2026, în timpul HACKSTA
 
 Oamenii hotărăsc, verifică și judecă rezultatul; nu scriu cod. Codul, testele și documentele tehnice sunt scrise de agenți AI, în sesiuni conduse de echipă după planul din `docs/`.
 
+Pentru B, sursa e lista firelor din Cloudroom (proiectul „HACKSTAGE B”: modelul și firul părinte al fiecăruia) și `STATE-B.md`. Pentru A, sursa e `STATE-A.md`; firele lui A nu sunt vizibile de pe laptopul lui Tudor.
+
 | Partea | Cine a scris-o | De unde știm |
 |---|---|---|
-| Motorul (`engine/`, `tools/` în afară de unealta de pregătire, `fixtures/`, `profiles/` în afară de zonele rezervate, `config/`, `run`, `smoke`) și `CONTRACT.md` | Claude Code, model Claude Opus 5.5, câte o sesiune pe bloc (A0-A8U), pornite de o sesiune coordonator pe Claude Fable 5.2 | `STATE-A.md` (D6), commiturile cu `Co-Authored-By: Claude Opus 5.5` |
-| Interfața (`web/`), unealta de pregătire (`tools/prepare_media.py`), fișierul de adevăr (`tools/truth.py`, `docs/adevar/`), zonele rezervate, `docs/date.md`, `STATE-B.md`, acest fișier și ciorna README | Claude Code, model Claude Opus 5.5, câte o sesiune pe bloc (B0-B12) | `STATE-B.md`, commiturile pe `work-b` |
-| Blocul B9 (Subtitrări) | început de Gemini 4 Neon (Antigravity), oprit la cotă, terminat de Claude Opus 5.5 | `STATE-B.md`, secțiunea B9 |
-| Recenziile de cod (`reviews/`, `docs/reviews/`) | Codex, model GPT-6.3-Astra, doar citire; textul lor e păstrat neschimbat | antetul fiecărei recenzii |
-| Recenziile de design ale capturilor | Gemini 4 Neon, doar citire; reparațiile le-a scris Claude | `STATE-B.md`, „Reparații după recenziile…” |
+| Motorul (`engine/`, `tools/` în afară de uneltele lui B, `fixtures/`, `profiles/` în afară de zonele rezervate, `config/`, `run`, `smoke`) și `CONTRACT.md` | Claude Code, model Claude Opus 5.5, câte o sesiune pe bloc, pornite de o sesiune coordonator pe Claude Fable 5.2 | `STATE-A.md` (D6), commiturile cu `Co-Authored-By: Claude Opus 5.5`; neverificat din firele lui A |
+| B0 (unealta de pregătire `tools/prepare_media.py`, scheletul `web/`) | Claude Code; modelul nu e notat | `STATE-B.md`; sesiunea a rulat într-un worktree separat, nu apare în lista firelor |
+| B1, B2, reparațiile B1-B2, B3 (fișierul de adevăr, `tools/truth.py`, `docs/adevar/`, `docs/date.md`) | Claude Opus 5.5, fire pornite de un coordonator Gemini 4 Neon | lista firelor Cloudroom |
+| Reparațiile B3, B4-B8 cu reparațiile lor, B9 (Subtitrări) | Gemini 4 Neon (Antigravity), fire pornite de același coordonator Gemini 4 Neon | lista firelor Cloudroom; `STATE-B.md`, secțiunea B9 |
+| Reparațiile B9 | Claude Opus 5.5, pornit de un coordonator Claude Opus 5.5 | lista firelor Cloudroom |
+| B10 (Detectare) cu reparațiile, B12 (Cifre, acest fișier, ciorna README) | Claude Opus 5.5, fire pornite de un coordonator Codex, model GPT-6.3-Astra; recenzia B12 e tot a acestui coordonator | lista firelor Cloudroom |
+| B11 (Livrare, Setări) | **nefăcut**: spațiile Livrare și Setări sunt încă goale | `web/src/App.tsx` |
+| Recenziile de cod (`reviews/`, `docs/reviews/`, recenziile B) | Codex, model GPT-6.3-Astra, doar citire; textul lor e păstrat neschimbat | antetul fiecărei recenzii, lista firelor |
+| Recenziile de design ale capturilor B | Gemini 4 Neon, doar citire | lista firelor, `STATE-B.md` |
 | Planurile de dinainte de concurs (`docs/continuare aplicatie plan *.md`) | Claude, Codex și Gemini, ca text; nu conțin cod | planul de lucru, secțiunea despre surse |
 
-Autorul git al commiturilor e omul pe al cărui laptop a rulat sesiunea (Tudor Gavriliu sau Radu Cristian), nu agentul.
+Autorul git al commiturilor e omul pe al cărui laptop a rulat sesiunea (Tudor Gavriliu sau Radu Cristian), nu agentul. Firele Codex „fix phone qr login” și „enable dev server” au lăsat în checkout-ul lui Tudor modificări necomise (pagina de telefon, `vite.config.ts`); ele nu sunt în niciun commit la data acestui fișier.
 
 ### În aplicație
 
@@ -33,11 +39,23 @@ Nu antrenăm nimic. Ponderile publicate se încarcă doar din cache-ul local (`l
 
 | Model | Folosit pentru | Licența | Sursa licenței (verificată pe 12 dec 2026) |
 |---|---|---|---|
-| CLIP ViT-L/14, `openai/clip-vit-large-patch14` (revizia `32bd642`) | unghiul secvențelor (A4) | MIT | **metadatele de pe Hugging Face nu au câmp de licență**; depozitul `github.com/openai/CLIP` e MIT. Vezi „Necunoscute” |
+| CLIP ViT-L/14, `openai/clip-vit-large-patch14` (revizia `32bd642`) | unghiul secvențelor (A4) | **nedeclarată pentru ponderi** | metadatele Hugging Face nu au câmp de licență; doar codul din `github.com/openai/CLIP` e MIT, iar asta nu spune nimic despre ponderi. Vezi „Necunoscute” |
 | AST pe AudioSet, `MIT/ast-finetuned-audioset-10-10-0.4593` (revizia `f826b80`) | muzică, vorbire, urale și aplauze, cântat (A5) | BSD-3-Clause | metadatele Hugging Face (`license: bsd-3-clause`) |
 | beat_this, punctul de control `final0` | bătăile și începuturile de măsură (A5) | MIT, cod și ponderi | `github.com/CPJKU/beat_this` (MIT); ponderile vin de la `cloud.cp.jku.at`, prin încărcătorul pachetului |
 
-Nefolosite în cod (căutat în `engine/` și `tools/`), deși sunt în planul 6.4: RT-DETRv2 R18 (oamenii din imagine), Whisper large-v3-turbo prin mlx-whisper. Nu sunt nici instalate. Fără madmom (modele doar pentru uz necomercial), fără Ultralytics YOLO (AGPL-3.0), fără Demucs.
+Pe `work-b` (commitul acestui fișier) nu sunt în cod RT-DETRv2 și Whisper. Whisper large-v3-turbo nu e nici pe `origin/work-a`.
+
+### A9, doar pe `origin/work-a` (`ff69aa4`, eticheta `a9`), încă neunit în `work-b`
+
+Verificat din `git diff work-b...origin/work-a` și din sursele lor publice; nu e instalat pe laptopul lui Tudor.
+
+| Componenta | Folosită pentru | Licența | Sursa |
+|---|---|---|---|
+| RT-DETRv2 R18, `PekingU/rtdetr_v2_r18vd` (revizia `5650961`) | oamenii din imagine (`engine/signals/people.py`) | Apache-2.0 | metadatele Hugging Face (`license: apache-2.0`) |
+| YuNet, `face_detection_yunet_2023mar.onnx` | fețele și gura (cine cântă) | MIT (Shiqi Yu) | `opencv/opencv_zoo`, `models/face_detection_yunet/LICENSE`; fișierul stă în `~/.cache/grefier/models/` (sha256 în `STATE-A.md` de pe `work-a`) |
+| opencv-python-headless 5.1.0.95 | doar `cv2.FaceDetectorYN` | Apache-2.0 | PyPI (clasificatorul și câmpul `license`); intră în `pyproject.toml` și `uv.lock` pe `work-a` |
+
+Niciuna nu e nepotrivită. MediaPipe nu e folosit (după `STATE-A.md` de pe `work-a`). După unirea A9 în `work-b`, tabelul se mută în listele de mai sus. Fără madmom (modele doar pentru uz necomercial), fără Ultralytics YOLO (AGPL-3.0), fără Demucs.
 
 ## Programe folosite ca proces separat
 
@@ -117,8 +135,9 @@ Filmările, probele și drepturile lor sunt în `docs/date.md`. Nicio filmare, n
 
 ## Necunoscute (de lămurit înainte de predare)
 
-1. **CLIP ViT-L/14**: pagina modelului de pe Hugging Face nu declară licența în metadate. MIT vine din depozitul de cod al OpenAI; nu am găsit o declarație separată pentru ponderi. De hotărât de A dacă e de ajuns.
+1. **CLIP ViT-L/14**: licența ponderilor nu apare în metadatele Hugging Face (câmpul `license` și etichetele `license:*` lipsesc); textul paginii modelului nu l-am citit. Licența MIT a codului OpenAI nu acoperă automat ponderile. De lămurit de A înainte de predare (sau de înlocuit modelul).
 2. **ffmpeg-full** pe laptopul lui Cristi: versiunea și opțiunile de compilare (`--enable-nonfree` ar face binarul nedistribuibil; noi nu îl distribuim). De verificat cu `ffmpeg -version`.
 3. **Sursa și acordul scris pentru filmările cinestudy**: „de completat de Cristi” în `docs/date.md`.
-4. **Harta „cele mai reluate momente”** nu a venit cu filmările; comparația cu publicul din pagina Cifre nu are încă date reale.
-5. Lista pachetelor e de pe laptopul lui Tudor. Pe laptopul lui Cristi, `uv sync` din același `uv.lock` dă aceleași versiuni, dar nu am verificat acolo.
+4. **B0**: modelul sesiunii nu e notat nicăieri. Tot în lista firelor apare un fir Codex (GPT-6.3-Astra) „B10 detectare înaintea orarului”; nu am verificat dacă a scris cod care a ajuns în commiturile B10.
+5. **Harta „cele mai reluate momente”** nu a venit cu filmările; comparația cu publicul din pagina Cifre nu are încă date reale.
+6. Lista pachetelor e de pe laptopul lui Tudor. Pe laptopul lui Cristi, `uv sync` din același `uv.lock` dă aceleași versiuni, dar nu am verificat acolo.

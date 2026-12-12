@@ -1,15 +1,16 @@
-// Pagina Cifre (B12): cifrele serii din contract, câteva calculate aici din clipuri (cu n), ce lipsește
-// de la A13 și graficul suprapunerii dintre fazele aplicației și harta „cele mai reluate momente”.
-// Fiecare bloc spune de unde vin datele: exemplu (fixtures, inventate), server live sau lipsă.
+// Pagina Cifre (B12): cifrele serii, câteva calculate aici din clipuri (cu n), ce nu se măsoară încă
+// și graficul suprapunerii dintre fazele aplicației și harta „cele mai reluate momente”.
+// Pagina e pentru juriu: textele vizibile nu folosesc nume interne (blocuri, câmpuri, fișiere din repo).
+// Proveniența: exemplul se spune inventat; datele de la server și harta din fișier sunt „neverificate aici”.
 // dataviz: două benzi pe aceeași axă a timpului (fără axă dublă), legendă, etichete doar pe primele 3
 // vârfuri, indicator la trecerea cu mouse-ul, tabel cu aceleași date dedesubt.
-import { useLayoutEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ChangeEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { StatusBadge, type Tone } from "@/components/StatusBadge";
-import type { Moment, State } from "@/lib/contract";
+import type { CostMode, Moment, State } from "@/lib/contract";
 import { KIND_LABEL, MOMENT_STATUS_LABEL } from "@/lib/derive";
 import {
-  A13_MISSING, derive, isExampleReplayed, parseReplayed, peakHits, type Replayed,
+  comparableMoments, derive, isExampleReplayed, NOT_MEASURED, parseReplayed, peakHits, type Replayed,
 } from "@/lib/figures";
 import { duration, num, usd } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -22,17 +23,27 @@ const STORE_KEY = "grefier.cifre.replayed";
 
 type Origin = "none" | "example" | "live";
 const ORIGIN: Record<Origin, { tone: Tone; text: string }> = {
-  none: { tone: "bad", text: "Fără date: serverul nu a trimis starea" },
-  example: { tone: "warn", text: "Exemple inventate (fixtures/), nu cifre măsurate" },
-  live: { tone: "ok", text: "Date reale, de la serverul live" },
+  none: { tone: "bad", text: "Fără date: serverul nu a trimis starea serii" },
+  example: { tone: "warn", text: "Seară de exemplu: cifre inventate, nu măsurate" },
+  live: { tone: "neutral", text: "Seară live: cifrele vin de la server, neverificate aici" },
 };
+const COST_MODE: Record<CostMode, string> = {
+  recorded: "răspunsuri înregistrate", local: "scor local, fără apeluri", live: "apeluri reale",
+};
+
+/** „1 clip”, „2 clipuri”, „20 de clipuri” (româna cere „de” de la 20 în sus). */
+function clipsWord(n: number): string {
+  if (n === 1) return "1 clip";
+  const r = n % 100;
+  return n >= 20 && (r === 0 || r >= 20) ? `${n} de clipuri` : `${n} clipuri`;
+}
 
 function secs(x: number | null | undefined, digits = 1): string | null {
   return x == null || !Number.isFinite(x) ? null : `${num(x, digits)} s`;
 }
 
 function Tile({ k, label, value, note, source }: {
-  k: string; label: string; value: string | null; note?: string; source: "contract" | "derived";
+  k: string; label: string; value: string | null; note?: string; source: "server" | "derived";
 }) {
   const missing = value == null;
   return (
@@ -61,37 +72,37 @@ function Section({ title, aside, children, testId, className }: {
   );
 }
 
-function ContractFigures({ state }: { state: State }) {
+function EveningFigures({ state }: { state: State }) {
   const f = state.figures;
   const d = derive(state);
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-5 gap-2 2xl:grid-cols-10">
-        <Tile k="sources" source="contract" label="Surse" value={String(f.sources)} />
-        <Tile k="shots" source="contract" label="Secvențe" value={String(f.shots)} />
-        <Tile k="journal_lines" source="contract" label="Linii de jurnal" value={String(f.journal_lines)} />
-        <Tile k="moments" source="contract" label="Faze" value={String(f.moments)} />
-        <Tile k="clips_ready" source="contract" label="Clipuri gata" value={String(f.clips_ready)} />
-        <Tile k="clips_review" source="contract" label="De văzut" value={String(f.clips_review)} />
-        <Tile k="clips_approved" source="contract" label="Aprobate" value={String(f.clips_approved)} />
-        <Tile k="journal_lag_s" source="contract" label="Jurnalul în urmă" value={secs(f.journal_lag_s)} note="țintă ≤ 15 s" />
-        <Tile k="median_clip_latency_s" source="contract" label="Latența, mediana" value={secs(f.median_clip_latency_s)} note="țintă ≤ 90 s, pe ceasul serii" />
-        <Tile k="median_render_s" source="contract" label="Randarea, mediana" value={secs(f.median_render_s)} note="secunde reale" />
+        <Tile k="sources" source="server" label="Surse" value={String(f.sources)} />
+        <Tile k="shots" source="server" label="Secvențe" value={String(f.shots)} />
+        <Tile k="journal_lines" source="server" label="Linii de jurnal" value={String(f.journal_lines)} />
+        <Tile k="moments" source="server" label="Faze" value={String(f.moments)} />
+        <Tile k="clips_ready" source="server" label="Clipuri gata" value={String(f.clips_ready)} />
+        <Tile k="clips_review" source="server" label="De văzut" value={String(f.clips_review)} />
+        <Tile k="clips_approved" source="server" label="Aprobate" value={String(f.clips_approved)} />
+        <Tile k="journal_lag_s" source="server" label="Jurnalul în urmă" value={secs(f.journal_lag_s)} note="țintă ≤ 15 s" />
+        <Tile k="median_clip_latency_s" source="server" label="Latența, mediana" value={secs(f.median_clip_latency_s)} note="țintă ≤ 90 s, pe ceasul serii" />
+        <Tile k="median_render_s" source="server" label="Randarea, mediana" value={secs(f.median_render_s)} note="secunde reale" />
       </div>
       <div>
-        <h3 className="mb-1.5 text-sm font-bold text-ink-soft">Calculate aici din contract (nu de A13)</h3>
+        <h3 className="mb-1.5 text-sm font-bold text-ink-soft">Calculate de pagină din clipurile serii</h3>
         <div className="grid grid-cols-4 gap-2">
           <Tile k="clips_per_hour" source="derived" label="Clipuri ale fazelor pe oră"
             value={d.clipsPerHour == null ? null : num(d.clipsPerHour, 1)}
             note={d.clipsPerHour == null
               ? "seara are sub un minut"
-              : `${d.momentClips} clipuri în ${duration(d.eveningS)} pe ceasul serii`} />
+              : `${clipsWord(d.momentClips)} ${d.momentClips === 1 ? "terminat" : "terminate"} (fără cele care se randează) în ${duration(d.eveningS)} pe ceasul serii`} />
           <Tile k="latency_p90" source="derived" label="Latența, percentila 90" value={secs(d.latencyP90)}
-            note={d.latencyN ? `din timings_s.latency, n = ${d.latencyN}${d.latencyN < 10 ? " (prea puține)" : ""}` : "niciun clip nu are latency"} />
+            note={d.latencyN ? `din latența fiecărui clip, pe ${clipsWord(d.latencyN)}${d.latencyN < 10 ? " (prea puține)" : ""}` : "niciun clip nu are latența măsurată"} />
           <Tile k="work_mean" source="derived" label="Lucru pe clip, media" value={secs(d.workMean)}
-            note={d.workN ? `din timings_s.total, n = ${d.workN}` : "niciun clip nu are total"} />
-          <Tile k="cost_hour" source="contract" label="Cost AI, ultima oră" value={usd(state.cost.spent_last_hour_usd)}
-            note={`plafon ${usd(state.cost.cap_hour_usd)} / oră · ${state.cost.calls} apeluri reale · mod ${state.cost.mode}`} />
+            note={d.workN ? `din timpul total al fiecărui clip, pe ${clipsWord(d.workN)}` : "niciun clip nu are timpul măsurat"} />
+          <Tile k="cost_hour" source="server" label="Cost AI, ultima oră" value={usd(state.cost.spent_last_hour_usd)}
+            note={`plafon ${usd(state.cost.cap_hour_usd)} / oră · ${state.cost.calls} apeluri reale · ${COST_MODE[state.cost.mode]}`} />
         </div>
       </div>
     </div>
@@ -112,9 +123,10 @@ function useSize<T extends HTMLElement>(): [(el: T | null) => void, number] {
 }
 
 interface Tip { x: number; y: number; text: string }
+interface RankedRun { rank: number; first: number; last: number; start_s: number; end_s: number; intensity: number }
 
-function OverlapChart({ replayed, moments, offsetS, endT, hitRanks }: {
-  replayed: Replayed | null; moments: Moment[]; offsetS: number; endT: number; hitRanks: Map<number, number>;
+function OverlapChart({ replayed, moments, offsetS, endT, ranked }: {
+  replayed: Replayed | null; moments: Moment[]; offsetS: number; endT: number; ranked: RankedRun[];
 }) {
   const [ref, width] = useSize<HTMLDivElement>();
   const [tip, setTip] = useState<Tip | null>(null);
@@ -126,10 +138,12 @@ function OverlapChart({ replayed, moments, offsetS, endT, hitRanks }: {
   const ticks: number[] = [];
   for (let t = 0; t <= span + 1e-6; t += step) ticks.push(t);
   const lane2 = top + laneH + gap;
+  const rankOf = (i: number) => ranked.find((r) => i >= r.first && i <= r.last)?.rank;
   const show = (e: React.MouseEvent, text: string) => {
     const box = ((e.currentTarget as Element).closest("svg") ?? (e.currentTarget as Element)).getBoundingClientRect();
     setTip({ x: e.clientX - box.left, y: e.clientY - box.top, text });
   };
+  const yTop = (v: number) => top + laneH - Math.max(2, v * (laneH - 4));
   return (
     <div ref={ref} className="relative min-w-0" data-testid="overlap-chart">
       {width > 0 && (
@@ -147,24 +161,24 @@ function OverlapChart({ replayed, moments, offsetS, endT, hitRanks }: {
           <line x1={0} x2={width} y1={top + laneH} y2={top + laneH} stroke="#3f3f44" />
           {replayed?.intervals.map((iv, i) => {
             const a = x(iv.start_s + offsetS); const b = x(iv.end_s + offsetS);
-            const h = Math.max(2, iv.intensity * (laneH - 4));
-            const rank = hitRanks.get(i);
+            const rank = rankOf(i);
             return (
-              <g key={i}>
-                <rect data-testid="replayed-bar" data-rank={rank ?? ""} x={a + 1} y={top + laneH - h}
-                  width={Math.max(1, b - a - 2)} height={h} rx={2} fill={BLUE} fillOpacity={rank ? 0.95 : 0.55}
-                  onMouseMove={(e) => show(e, `Reluat ${duration(iv.start_s + offsetS)}–${duration(iv.end_s + offsetS)} · intensitatea ${num(iv.intensity, 2)}${rank ? ` · vârful ${rank}` : ""}`)} />
-                {rank && (
-                  <text x={(a + b) / 2} y={top + laneH - h - 4} textAnchor="middle" fontSize={13} fontWeight={700} fill="#f0efec">{rank}</text>
-                )}
-              </g>
+              <rect key={i} data-testid="replayed-bar" data-rank={rank ?? ""} x={a + 1} y={yTop(iv.intensity)}
+                width={Math.max(1, b - a - 2)} height={top + laneH - yTop(iv.intensity)} rx={2} fill={BLUE}
+                fillOpacity={rank ? 0.95 : 0.55}
+                onMouseMove={(e) => show(e, `Reluat ${duration(iv.start_s + offsetS)}–${duration(iv.end_s + offsetS)} · intensitatea ${num(iv.intensity, 2)}${rank ? ` · vârful ${rank}` : ""}`)} />
             );
           })}
+          {/* eticheta vârfului: o dată pe platou, la mijlocul lui */}
+          {replayed && ranked.map((r) => (
+            <text key={`r${r.rank}`} data-testid="peak-label" x={(x(r.start_s + offsetS) + x(r.end_s + offsetS)) / 2}
+              y={yTop(r.intensity) - 4} textAnchor="middle" fontSize={13} fontWeight={700} fill="#f0efec">{r.rank}</text>
+          ))}
           {/* banda 2: fazele aplicației, de la început la sfârșit, cu vârful */}
           <line x1={0} x2={width} y1={lane2 + laneH} y2={lane2 + laneH} stroke="#3f3f44" />
           {moments.map((m) => (
             <g key={m.id} data-testid="moment-span" data-moment-id={m.id}
-              onMouseMove={(e) => show(e, `${KIND_LABEL[m.kind] ?? m.kind} ${m.id} · ${duration(m.start_t)}–${duration(m.end_t)} · ${MOMENT_STATUS_LABEL[m.status]} · scor ${Math.round(m.score_total)}`)}>
+              onMouseMove={(e) => show(e, `${KIND_LABEL[m.kind] ?? m.kind} · ${duration(m.start_t)}–${duration(m.end_t)} · ${MOMENT_STATUS_LABEL[m.status]} · scor ${Math.round(m.score_total)}`)}>
               <rect x={x(m.start_t)} y={lane2 + 14} width={Math.max(3, x(m.end_t) - x(m.start_t))} height={laneH - 18}
                 rx={2} fill={ACCENT} fillOpacity={0.35} stroke={ACCENT} strokeWidth={1.5} />
               <line x1={x(m.peak_t)} x2={x(m.peak_t)} y1={lane2 + 14} y2={lane2 + laneH - 4} stroke={ACCENT} strokeWidth={2} />
@@ -182,26 +196,49 @@ function OverlapChart({ replayed, moments, offsetS, endT, hitRanks }: {
   );
 }
 
-function loadStored(): { name: string; text: string } | null {
+/** Harta încărcată ține de o singură seară (modul și ora de pornire), cu decalajul ei. */
+interface Stored { name: string; text: string; offsetS: number; evening: string }
+
+function eveningKey(state: State): string {
+  return `${state.clock.mode}|${state.clock.started_at}`;
+}
+
+function loadStored(): Stored | null {
   try {
     const raw = sessionStorage.getItem(STORE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const o = raw ? JSON.parse(raw) : null;
+    return o && typeof o.text === "string" && typeof o.evening === "string"
+      ? { name: String(o.name ?? ""), text: o.text, offsetS: Number.isFinite(o.offsetS) ? o.offsetS : 0, evening: o.evening }
+      : null;
   } catch { return null; }
 }
 
+function saveStored(s: Stored | null) {
+  try {
+    if (s) sessionStorage.setItem(STORE_KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(STORE_KEY);
+  } catch { /* fără memorie: harta rămâne doar cât e pagina deschisă */ }
+}
+
 function Overlap({ state }: { state: State }) {
-  const [stored, setStored] = useState(loadStored);
-  const [offsetS, setOffsetS] = useState(0);
-  const parsed = useMemo(() => (stored ? parseReplayed(stored.text) : null), [stored]);
+  const evening = eveningKey(state);
+  const [stored, setStoredRaw] = useState<Stored | null>(loadStored);
+  const setStored = (s: Stored | null) => { saveStored(s); setStoredRaw(s); };
+  // altă seară decât cea pentru care s-a încărcat harta: harta și decalajul se scot
+  const active = stored && stored.evening === evening ? stored : null;
+  useEffect(() => {
+    if (stored && stored.evening !== evening) { saveStored(null); setStoredRaw(null); }
+  }, [stored, evening]);
+
+  const offsetS = active?.offsetS ?? 0;
+  const parsed = useMemo(() => (active ? parseReplayed(active.text) : null), [active]);
   const replayed = parsed?.ok ? parsed.data : null;
-  const example = replayed ? isExampleReplayed(replayed) : false;
-  const moments = state.moments;
-  const hits = useMemo(() => (replayed ? peakHits(replayed, moments, offsetS) : []), [replayed, moments, offsetS]);
-  const hitRanks = useMemo(() => {
-    const m = new Map<number, number>();
-    if (replayed) hits.forEach((h) => m.set(replayed.intervals.indexOf(h.peak), h.rank));
-    return m;
-  }, [hits, replayed]);
+  const exampleMap = replayed ? isExampleReplayed(replayed) : false;
+  const exampleEvening = state.clock.mode === "example";
+  const moments = useMemo(() => comparableMoments(state.moments), [state.moments]);
+  const droppedN = state.moments.length - moments.length;
+  const hits = useMemo(() => (replayed ? peakHits(replayed, state.moments, offsetS) : []), [replayed, state.moments, offsetS]);
+  const ranked: RankedRun[] = hits.map((h) => ({ rank: h.rank, ...h.peak }));
   const endT = Math.max(
     state.clock.now_t,
     ...moments.map((m) => m.end_t),
@@ -213,19 +250,21 @@ function Overlap({ state }: { state: State }) {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
-    const next = { name: f.name, text: await f.text() };
-    try { sessionStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* fără memorie: rămâne doar în pagină */ }
-    setStored(next);
+    // fișier nou: decalajul începe de la 0
+    setStored({ name: f.name, text: await f.text(), offsetS: 0, evening });
   };
-  const clear = () => { try { sessionStorage.removeItem(STORE_KEY); } catch { /* nimic */ } setStored(null); };
+  const setOffset = (v: number) => { if (active) setStored({ ...active, offsetS: v }); };
 
-  const kind = !stored ? "none" : !replayed ? "error" : example ? "example" : "real";
+  const kind = !active ? "none" : !replayed ? "error" : exampleMap ? "example" : "file";
   const badge: Record<string, { tone: Tone; text: string }> = {
     none: { tone: "neutral", text: "Harta reluărilor lipsește" },
     error: { tone: "bad", text: "Fișier respins" },
     example: { tone: "warn", text: "Hartă de exemplu, inventată" },
-    real: { tone: "ok", text: "Hartă încărcată din fișier" },
+    file: { tone: "warn", text: "Hartă din fișier: sursă neverificată" },
   };
+  const caveat = exampleMap || exampleEvening
+    ? `nu e un rezultat: ${[exampleMap && "harta e inventată", exampleEvening && "fazele sunt din seara de exemplu"].filter(Boolean).join(", ")}`
+    : "sursa hărții și decalajul nu sunt verificate";
 
   return (
     <Section testId="overlap" title="Suprapunerea fazelor cu momentele reluate de public"
@@ -234,20 +273,20 @@ function Overlap({ state }: { state: State }) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded px-3 py-1.5 text-sm font-semibold text-ink ring-1 ring-rule hover:bg-panel-2 focus-within:outline-2 focus-within:outline-accent">
             <FileUp className="size-4 shrink-0" />
-            Încarcă harta (grefier-replayed/1)
+            Încarcă harta momentelor reluate
             <input data-testid="replayed-input" type="file" accept=".json,application/json" onChange={onFile} className="sr-only" />
           </label>
-          {stored && (
-            <button type="button" data-testid="replayed-clear" onClick={clear}
+          {active && (
+            <button type="button" data-testid="replayed-clear" onClick={() => setStored(null)}
               className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-sm text-ink-soft ring-1 ring-rule hover:text-ink">
-              <X className="size-4 shrink-0" /> Scoate fișierul
+              <X className="size-4 shrink-0" /> Scoate harta
             </button>
           )}
-          <label className="inline-flex items-center gap-2 text-sm text-ink-soft">
+          <label className={cn("inline-flex items-center gap-2 text-sm", active ? "text-ink-soft" : "text-ink-muted")}>
             Decalajul filmării față de seară
-            <input data-testid="replayed-offset" type="number" step={0.01} value={offsetS}
-              onChange={(e) => setOffsetS(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : 0)}
-              className="tabular w-24 rounded bg-panel-2 px-2 py-1 text-ink ring-1 ring-rule" />
+            <input data-testid="replayed-offset" type="number" step={0.01} value={offsetS} disabled={!active}
+              onChange={(e) => setOffset(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : 0)}
+              className="tabular w-24 rounded bg-panel-2 px-2 py-1 text-ink ring-1 ring-rule disabled:opacity-60" />
             s
           </label>
           <span className="flex items-center gap-3 text-sm text-ink-soft" data-testid="overlap-legend">
@@ -256,25 +295,30 @@ function Overlap({ state }: { state: State }) {
           </span>
         </div>
 
+        {exampleEvening && (
+          <p data-testid="example-evening-warning" className="text-sm font-semibold text-warn">
+            Aplicația arată seara de exemplu: fazele sunt inventate, deci comparația nu spune nimic despre aplicație.
+          </p>
+        )}
         {kind === "error" && parsed && !parsed.ok && (
-          <p data-testid="replayed-error" className="text-sm text-bad">{stored?.name}: {parsed.error}</p>
+          <p data-testid="replayed-error" className="text-sm text-bad">{active?.name}: {parsed.error}</p>
         )}
         {kind === "none" && (
           <p data-testid="replayed-missing" className="text-sm leading-relaxed text-ink-soft">
-            Nicio hartă „cele mai reluate momente” nu a venit odată cu filmările (docs/date.md). Fără ea nu există comparația
-            cu publicul; graficul arată doar fazele. Formatul și un exemplu inventat: docs/adevar/exemplu.reluate.json.
+            Nu avem încă o hartă a momentelor reluate de public pentru filmările noastre. Fără ea nu există comparația cu
+            publicul; graficul arată doar fazele găsite de aplicație.
           </p>
         )}
         {replayed && (
           <p data-testid="replayed-meta" className="text-[13px] leading-snug text-ink-muted">
-            {stored?.name} · filmarea {replayed.video || "nenumită"} · {duration(replayed.duration_s)} · sursa {replayed.url || "nespusă"}
+            {active?.name} · filmarea {replayed.video || "nenumită"} · {duration(replayed.duration_s)} · sursa {replayed.url || "nespusă"}
             {replayed.accessed ? ` (accesată ${replayed.accessed})` : ""}{replayed.note ? ` · „${replayed.note}”` : ""}
           </p>
         )}
         {replayed && (
           <p className="text-[13px] text-ink-muted">
-            Timpii hărții sunt de la începutul filmării; pe ceasul serii li se adaugă decalajul de mai sus. Implicit 0: nu e verificat
-            că filmarea și seara încep la fel.
+            Harta e citită așa cum e în fișier; nimeni nu a verificat de unde vine. Timpii ei sunt de la începutul filmării; pe
+            ceasul serii li se adaugă decalajul de mai sus, pus de mână. Harta și decalajul rămân doar pentru seara aceasta.
           </p>
         )}
 
@@ -285,18 +329,32 @@ function Overlap({ state }: { state: State }) {
             <span className="flex h-[92px] items-center">Fazele aplicației</span>
           </div>
           <div className="min-w-0 flex-1">
-            <OverlapChart replayed={replayed} moments={moments} offsetS={offsetS} endT={endT} hitRanks={hitRanks} />
+            <OverlapChart replayed={replayed} moments={moments} offsetS={offsetS} endT={endT} ranked={ranked} />
           </div>
         </div>
         {moments.length === 0 && (
           <p data-testid="moments-missing" className="text-sm text-ink-soft">Aplicația nu a găsit încă nicio fază în seara aceasta.</p>
         )}
+        {droppedN > 0 && (
+          <p data-testid="dropped-note" className="text-[13px] text-ink-muted">
+            {droppedN === 1 ? "O fază lăsată de aplicație nu intră" : `${droppedN} faze lăsate de aplicație nu intră`} în grafic și în comparație.
+          </p>
+        )}
 
-        {replayed && (
+        {replayed && hits.length === 0 && (
+          <p data-testid="no-peaks" className="text-base font-semibold text-ink-soft">
+            Harta nu are vârfuri: nicio porțiune nu e mai reluată decât vecinele ei. Nu există ce compara.
+          </p>
+        )}
+        {replayed && hits.length > 0 && (
           <div className="flex flex-col gap-2">
-            <p data-testid="hits-summary" data-hits={hitCount} className="text-lg font-bold text-ink">
-              {hitCount} din {hits.length} vârfuri ale hărții cad într-o fază găsită de aplicație
-              {example && <span className="ml-2 text-sm font-semibold text-warn">(pe o hartă inventată: nu e un rezultat)</span>}
+            <p data-testid="hits-summary" data-hits={hitCount} data-peaks={hits.length} className="text-lg font-bold text-ink">
+              {hitCount} din {hits.length} {hits.length === 1 ? "vârf al hărții cade" : "vârfuri ale hărții cad"} într-o fază găsită de aplicație
+              <span className="ml-2 text-sm font-semibold text-warn">({caveat})</span>
+            </p>
+            <p className="text-[13px] text-ink-muted">
+              Un vârf e o porțiune a hărții mai reluată decât porțiunile de lângă ea (porțiunile lipite cu aceeași valoare
+              contează ca una; o porțiune fără date contează ca zero; o hartă toată la fel nu are vârfuri). Se iau cel mult primele trei.
             </p>
             <table className="w-full text-left text-sm" data-testid="hits-table">
               <thead className="text-ink-muted">
@@ -311,7 +369,7 @@ function Overlap({ state }: { state: State }) {
                     <td className="pr-3">{num(h.peak.intensity, 2)}</td>
                     <td className={h.moments.length ? "text-ink" : "text-ink-muted"}>
                       {h.moments.length
-                        ? h.moments.map((m) => `${KIND_LABEL[m.kind] ?? m.kind} ${m.id} (${MOMENT_STATUS_LABEL[m.status]})`).join(", ")
+                        ? h.moments.map((m) => `${KIND_LABEL[m.kind] ?? m.kind} cu vârful la ${duration(m.peak_t)} (${MOMENT_STATUS_LABEL[m.status]})`).join(", ")
                         : "nicio fază"}
                     </td>
                   </tr>
@@ -334,23 +392,23 @@ export function Cifre() {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-extrabold tracking-tight text-ink">Cifre</h1>
           <StatusBadge testId="figures-origin" tone={ORIGIN[origin].tone} title={origin}>{ORIGIN[origin].text}</StatusBadge>
-          {state && <span className="tabular text-sm text-ink-muted">contract {state.contract_version} · seara la {duration(state.clock.now_t)}</span>}
+          {state && <span className="tabular text-sm text-ink-muted">seara la {duration(state.clock.now_t)}</span>}
         </div>
 
         <Section testId="figures" title="Cifrele serii">
           {state
-            ? <ContractFigures state={state} />
+            ? <EveningFigures state={state} />
             : <p data-testid="figures-missing" className="text-base text-ink-soft">Se așteaptă starea serii de la server. Nicio cifră nu se arată până atunci.</p>}
         </Section>
 
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_340px] gap-3 2xl:grid-cols-[minmax(0,1fr)_420px]">
           {state
             ? <Overlap state={state} />
-            : <Section title="Suprapunerea fazelor cu momentele reluate de public"><p className="text-ink-soft">Fără stare, fără faze.</p></Section>}
-          <Section testId="a13-missing" title="Încă lipsesc de la A13">
+            : <Section title="Suprapunerea fazelor cu momentele reluate de public"><p className="text-ink-soft">Fără starea serii nu există faze.</p></Section>}
+          <Section testId="not-measured" title="Încă nemăsurate">
             <ul className="flex flex-col gap-2 text-sm">
-              {A13_MISSING.map((m) => (
-                <li key={m.label} data-testid="a13-item">
+              {NOT_MEASURED.map((m) => (
+                <li key={m.label} data-testid="not-measured-item">
                   <span className="font-semibold text-ink">{m.label}</span>
                   <span className="block text-[13px] leading-snug text-ink-muted">{m.why}</span>
                 </li>

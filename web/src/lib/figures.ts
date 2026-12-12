@@ -53,23 +53,58 @@ export function isExampleReplayed(r: Replayed): boolean {
   return /exemplu|inventat/i.test(r.note) || /EXEMPLU/.test(r.url);
 }
 
-/** Primele n vârfuri ale hărții: intensitatea cea mai mare; la egalitate, cel mai devreme. */
-export function topPeaks(intervals: ReplayedInterval[], n = 3): ReplayedInterval[] {
-  return [...intervals].sort((a, b) => b.intensity - a.intensity || a.start_s - b.start_s).slice(0, n);
-}
+/** Un vârf al hărții: un platou (intervale lipite cu aceeași intensitate), cu indicii intervalelor lui. */
+export interface ReplayedPeak { start_s: number; end_s: number; intensity: number; first: number; last: number }
 
-export interface PeakHit { rank: number; peak: ReplayedInterval; start_t: number; end_t: number; moments: Moment[] }
+const EPS_T = 0.001;
+const EPS_V = 1e-9;
 
 /**
- * Comparația cu publicul (plan, A13 pasul 8): câte dintre primele trei vârfuri cad într-o fază găsită de aplicație.
+ * Vârfurile hărții, cel mult n, cele mai intense întâi (la egalitate, cel mai devreme).
+ * - Intervalele lipite (sfârșitul unuia = începutul următorului) cu aceeași intensitate fac un singur platou.
+ * - Un platou e vârf dacă are intensitatea peste 0 și e strict mai mare decât fiecare vecin al lui.
+ * - Vecinii: platoul lipit dinainte și cel de după; un gol (între intervale, sau între marginea filmării și
+ *   primul / ultimul interval) contează ca vecin cu intensitatea 0; marginea filmării atinsă de un interval nu e
+ *   vecin. Un platou fără niciun vecin (harta toată plată) nu e vârf.
+ */
+export function replayedPeaks(intervals: ReplayedInterval[], n = 3, durationS = Number.NaN): ReplayedPeak[] {
+  const runs: ReplayedPeak[] = [];
+  intervals.forEach((iv, i) => {
+    const prev = runs[runs.length - 1];
+    if (prev && Math.abs(iv.start_s - prev.end_s) <= EPS_T && Math.abs(iv.intensity - prev.intensity) <= EPS_V) {
+      prev.end_s = iv.end_s; prev.last = i;
+    } else runs.push({ start_s: iv.start_s, end_s: iv.end_s, intensity: iv.intensity, first: i, last: i });
+  });
+  const peaks = runs.filter((r, k) => {
+    if (r.intensity <= EPS_V) return false;
+    const nb: number[] = [];
+    if (k > 0) nb.push(Math.abs(r.start_s - runs[k - 1].end_s) <= EPS_T ? runs[k - 1].intensity : 0);
+    else if (r.start_s > EPS_T) nb.push(0);
+    if (k < runs.length - 1) nb.push(Math.abs(runs[k + 1].start_s - r.end_s) <= EPS_T ? runs[k + 1].intensity : 0);
+    else if (Number.isFinite(durationS) && r.end_s < durationS - EPS_T) nb.push(0);
+    return nb.length > 0 && nb.every((v) => r.intensity > v + EPS_V);
+  });
+  return peaks.sort((a, b) => b.intensity - a.intensity || a.start_s - b.start_s).slice(0, n);
+}
+
+/** Fazele care intră în comparație și în grafic: toate, în afară de cele lăsate de aplicație. */
+export function comparableMoments(moments: Moment[]): Moment[] {
+  return moments.filter((m) => m.status !== "dropped");
+}
+
+export interface PeakHit { rank: number; peak: ReplayedPeak; start_t: number; end_t: number; moments: Moment[] }
+
+/**
+ * Comparația cu publicul: câte dintre primele trei vârfuri cad într-o fază găsită de aplicație.
  * „Cade într-o fază” = intervalul vârfului, mutat pe ceasul serii cu `offsetS`, se intersectează cu
- * [start_t, end_t] al unei faze (orice stare). Timpii hărții sunt de la începutul filmării.
+ * [start_t, end_t] al unei faze care nu e lăsată („dropped”). Timpii hărții sunt de la începutul filmării.
  */
 export function peakHits(r: Replayed, moments: Moment[], offsetS: number, n = 3): PeakHit[] {
-  return topPeaks(r.intervals, n).map((peak, i) => {
+  const ms = comparableMoments(moments);
+  return replayedPeaks(r.intervals, n, r.duration_s).map((peak, i) => {
     const start_t = peak.start_s + offsetS;
     const end_t = peak.end_s + offsetS;
-    return { rank: i + 1, peak, start_t, end_t, moments: moments.filter((m) => m.start_t < end_t && m.end_t > start_t) };
+    return { rank: i + 1, peak, start_t, end_t, moments: ms.filter((m) => m.start_t < end_t && m.end_t > start_t) };
   });
 }
 
@@ -91,8 +126,11 @@ export function timings(clips: Clip[], key: string): number[] {
   return clips.map((c) => c.timings_s?.[key]).filter((x): x is number => isNum(x));
 }
 
+/** Clipurile terminate: randate și trecute de verificare (orice stare în afară de „se randează”). */
+export const FINISHED_CLIP: ReadonlySet<Clip["status"]> = new Set(["ready", "review", "approved", "rejected", "sent"]);
+
 export interface Derived {
-  /** clipuri ale fazelor (cu moment_id) pe ora ceasului serii; null sub un minut de seară */
+  /** clipuri terminate ale fazelor (cu moment_id) pe ora ceasului serii; null sub un minut de seară */
   clipsPerHour: number | null; momentClips: number; eveningS: number;
   latencyP90: number | null; latencyN: number;
   workMean: number | null; workN: number;
@@ -100,7 +138,7 @@ export interface Derived {
 
 /** Cifre calculate aici din contract (nu de A13): fiecare spune pe câte valori stă. */
 export function derive(state: State): Derived {
-  const momentClips = state.clips.filter((c) => c.moment_id).length;
+  const momentClips = state.clips.filter((c) => c.moment_id && FINISHED_CLIP.has(c.status)).length;
   const eveningS = state.clock.now_t;
   const lat = timings(state.clips, "latency");
   const work = timings(state.clips, "total");
@@ -111,12 +149,12 @@ export function derive(state: State): Derived {
   };
 }
 
-/** Ce cere planul de la A13 și nu are încă un câmp în contract (CONTRACT.md §4, „Figures”). */
-export const A13_MISSING: { label: string; why: string }[] = [
-  { label: "Secunde de captură pierdute", why: "nu există câmp în Figures; nu se poate calcula corect din segmente în interfață" },
-  { label: "Clipuri pe oră din prima trecere a probei lungi", why: "A13 nu a predat cifra; aici se arată doar calculul pe seara curentă" },
-  { label: "Percentila 90 a latenței, măsurată de A13", why: "Figures are doar mediana; aici se calculează din timings_s.latency" },
-  { label: "Timpul mediu de lucru pe clip, primele vs. ultimele 10 minute", why: "nu există câmp; aici e doar media din timings_s.total" },
-  { label: "Costul Redactorului pe oră, pe proba lungă", why: "Cost are doar „ultima oră” și totalul" },
-  { label: "docs/cifre.md", why: "nu există încă în repo" },
+/** Ce nu se măsoară încă (vine de la motor, cu proba lungă de o oră). Text pentru juriu, fără nume interne. */
+export const NOT_MEASURED: { label: string; why: string }[] = [
+  { label: "Secunde de înregistrare pierdute", why: "nu se măsoară încă" },
+  { label: "Clipuri pe oră pe o probă de o oră", why: "proba lungă nu s-a făcut încă; mai sus e doar seara curentă" },
+  { label: "Latența la percentila 90 pe proba lungă", why: "mai sus e calculată doar din clipurile serii curente" },
+  { label: "Timpul de lucru pe clip, la început și la sfârșit", why: "ar arăta dacă laptopul încetinește; nu se măsoară încă" },
+  { label: "Costul AI pe oră pe proba lungă", why: "acum se vede doar costul ultimei ore" },
+  { label: "Raportul cu cifrele finale", why: "nu e scris încă" },
 ];
