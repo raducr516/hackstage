@@ -1,0 +1,74 @@
+// Calcule mici peste starea din depozit, folosite de mai multe panouri.
+import type { Beats, Clip, ClipStatus, Edit, Moment, State } from "@/lib/contract";
+
+export const CLIP_STATUS_LABEL: Record<ClipStatus, string> = {
+  rendering: "se randează", ready: "gata", review: "de văzut",
+  approved: "aprobat", rejected: "respins", sent: "trimis",
+};
+
+/** Culoarea insignei de stare a clipului. */
+export const STATUS_CLS: Record<ClipStatus, string> = {
+  rendering: "bg-panel-2 text-ink-soft",
+  ready: "bg-accent text-accent-ink",
+  review: "bg-warn/20 text-warn",
+  approved: "bg-ok/20 text-ok",
+  rejected: "bg-bad/20 text-bad",
+  sent: "bg-panel-2 text-ink",
+};
+
+export const RIGHTS_SHORT = {
+  own: "al nostru",
+  written_consent: "cu acord scris",
+  organizer_preview: "previzualizare",
+} as const;
+
+export const ANGLE_LABEL: Record<string, string> = {
+  wide: "larg", medium: "mediu", closeup: "prim-plan", crowd: "public", broadcast: "transmisie", unknown: "necunoscut",
+};
+
+export const KIND_LABEL: Record<string, string> = {
+  drop: "drop", singalong: "cor", crowd_roar: "urale", speech: "vorbă", marker: "marcaj",
+};
+
+/** Clipul din Program: cel ales, altfel cel mai nou care se poate vedea. */
+export function programClip(state: State | null, selectedId: string | null): Clip | null {
+  if (!state) return null;
+  const clips = state.clips;
+  if (selectedId) {
+    const c = clips.find((x) => x.id === selectedId);
+    if (c) return c;
+  }
+  const viewable = clips.filter((c) => c.status !== "rendering" && c.status !== "rejected");
+  return viewable[viewable.length - 1] ?? clips[clips.length - 1] ?? null;
+}
+
+export function clipMoment(state: State | null, clip: Clip | null): Moment | null {
+  if (!state || !clip?.moment_id) return null;
+  return state.moments.find((m) => m.id === clip.moment_id) ?? null;
+}
+
+export function clipEdit(state: State | null, clip: Clip | null): Edit | null {
+  if (!state || !clip?.edit_id) return null;
+  return state.edits.find((e) => e.id === clip.edit_id) ?? null;
+}
+
+/** Măsura (de la 1) în care cade timpul t, după primele bătăi tari; null fără ritm. */
+export function barAt(beats: Beats | undefined, t: number, tempo?: number | null): number | null {
+  if (beats && beats.downbeats.length > 0) {
+    let n = 0;
+    for (const d of beats.downbeats) { if (d <= t + 1e-3) n++; else break; }
+    return Math.max(1, n);
+  }
+  const bpm = tempo ?? beats?.tempo_bpm;
+  if (!bpm) return null;
+  const origin = beats?.window.start_t ?? 0;
+  return Math.floor((t - origin) / (4 * 60 / bpm)) + 1;
+}
+
+/** Titlul unei faze: textul de sus, altfel felul ei. */
+export function momentTitle(m: Moment | null, clip?: Clip | null): string {
+  if (m) return m.top_text || KIND_LABEL[m.kind] || m.kind;
+  if (clip?.texts.top_text) return clip.texts.top_text;
+  if (clip && clip.start_t != null) return "Clip la comandă";
+  return "Fără fază";
+}

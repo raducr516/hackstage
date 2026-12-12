@@ -12,6 +12,9 @@ interface Store {
   link: Link;
   serverUrl: string;
   lastError: string | null;
+  /** clipul arătat în Program; null = cel mai nou clip gata sau de văzut */
+  selectedClipId: string | null;
+  selectClip: (id: string | null) => void;
   setLink: (link: Link, error?: string | null) => void;
   apply: (ev: GrefierEvent) => void;
 }
@@ -76,6 +79,8 @@ export const useGrefier = create<Store>((set) => ({
   link: "connecting",
   serverUrl,
   lastError: null,
+  selectedClipId: null,
+  selectClip: (id) => set({ selectedClipId: id }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
     if (ev.type === "error") {

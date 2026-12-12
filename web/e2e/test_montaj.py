@@ -1,0 +1,156 @@
+"""B1 „Gata când”: spațiul Montaj pe serverul în mod exemplu, la 1920 × 1080, fără text suprapus.
+
+Pornește serverul exemplu (reluare rapidă a evenimentelor) și Vite pe porturi libere,
+deschide /montaj în Chrome headless (Playwright) și face o singură captură în data/screens/.
+Rulare: .venv/bin/python -m pytest web/e2e -q
+"""
+from __future__ import annotations
+
+import glob
+import os
+import socket
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+WEB = ROOT / "web"
+SHOTS = ROOT / "data" / "screens"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_http(url: str, timeout: float = 30) -> None:
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            urllib.request.urlopen(url, timeout=1).read()
+            return
+        except OSError:
+            time.sleep(0.2)
+    raise TimeoutError(url)
+
+
+def chrome_path() -> str | None:
+    if os.environ.get("GREFIER_CHROME"):
+        return os.environ["GREFIER_CHROME"]
+    found = sorted(glob.glob(os.path.expanduser(
+        "~/Library/Caches/ms-playwright/chromium_headless_shell-*/"
+        "chrome-headless-shell-mac-arm64/chrome-headless-shell")))
+    return found[-1] if found else None
+
+
+@pytest.fixture(scope="module")
+def app_url():
+    api, ui = free_port(), free_port()
+    env = {**os.environ, "GREFIER_PORT": str(api), "GREFIER_MODE": "example",
+           "GREFIER_REPLAY_INTERVAL_S": "0.02"}
+    server = subprocess.Popen([str(ROOT / "run")], env=env, cwd=ROOT,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    vite = subprocess.Popen(["npx", "vite", "--port", str(ui), "--strictPort", "--host", "127.0.0.1"],
+                            cwd=WEB, env={**os.environ, "VITE_GREFIER_URL": f"http://127.0.0.1:{api}"},
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_http(f"http://127.0.0.1:{api}/api/health")
+        wait_http(f"http://127.0.0.1:{ui}/")
+        yield f"http://127.0.0.1:{ui}"
+    finally:
+        for p in (vite, server):
+            p.terminate()
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+# Perechi de elemente cu text ale căror dreptunghiuri vizibile se suprapun (tăiate la
+# containerele cu derulare), plus text care iese din propria cutie fără „truncate”.
+OVERLAP_JS = r"""
+() => {
+  const root = document.querySelector('main');
+  const leaves = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  for (let el = walker.currentNode; el; el = walker.nextNode()) {
+    if (el.closest('[data-overlay]')) continue;
+    const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+    if (!own) continue;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none') continue;
+    let r = el.getBoundingClientRect();
+    let vis = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      if (ps.overflow !== 'visible' || ps.overflowX !== 'visible' || ps.overflowY !== 'visible') {
+        const q = p.getBoundingClientRect();
+        vis = { l: Math.max(vis.l, q.left), t: Math.max(vis.t, q.top), r: Math.min(vis.r, q.right), b: Math.min(vis.b, q.bottom) };
+      }
+    }
+    if (vis.r - vis.l < 1 || vis.b - vis.t < 1) continue;
+    leaves.push({ el, vis, text: el.textContent.trim().slice(0, 40) });
+  }
+  const bad = [];
+  for (let i = 0; i < leaves.length; i++) {
+    const a = leaves[i];
+    if (!a.el.classList.contains('truncate') && a.el.scrollWidth > a.el.clientWidth + 1 && getComputedStyle(a.el).overflow !== 'visible')
+      bad.push(`iese din cutie: "${a.text}"`);
+    for (let j = i + 1; j < leaves.length; j++) {
+      const b = leaves[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const w = Math.min(a.vis.r, b.vis.r) - Math.max(a.vis.l, b.vis.l);
+      const h = Math.min(a.vis.b, b.vis.b) - Math.max(a.vis.t, b.vis.t);
+      if (w > 2 && h > 2) bad.push(`"${a.text}" peste "${b.text}" (${w.toFixed(0)}×${h.toFixed(0)})`);
+    }
+  }
+  for (const c of root.querySelectorAll('button, a, label'))
+    if (c.scrollWidth > c.clientWidth + 1) bad.push(`control tăiat: "${c.textContent.trim()}"`);
+  return { count: leaves.length, bad };
+}
+"""
+
+
+def test_montaj_1920(app_url):
+    pw = pytest.importorskip("playwright.sync_api")
+    exe = chrome_path()
+    if not exe:
+        pytest.skip("lipsește Chrome headless din cache-ul Playwright")
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=exe)
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(app_url + "/montaj")
+
+        # evenimentele exemplu s-au aplicat: 3 surse, 3 clipuri, montajul cu 8 cadre
+        page.wait_for_function("document.querySelectorAll('[data-testid=clip-row]').length === 3", timeout=20000)
+        page.wait_for_function("document.querySelectorAll('[data-testid=why-row]').length === 8", timeout=20000)
+        for panel in ("panel-sources", "panel-program", "panel-why", "panel-clips", "panel-timeline"):
+            assert page.get_by_test_id(panel).is_visible(), panel
+        assert page.locator("[data-testid^=monitor-]").count() == 3
+        assert page.get_by_test_id("sync-badge").filter(has_text="caută").count() == 1
+        assert page.get_by_test_id("score-total").inner_text().startswith("84")
+        assert page.get_by_test_id("score-parts").locator("li").count() == 5
+        assert page.get_by_test_id("safe-zones").is_visible()
+        assert page.get_by_test_id("approve").is_enabled()
+        box = page.locator("[data-testid=panel-program] .aspect-\\[9\\/16\\]").bounding_box()
+        assert box and abs(box["width"] / box["height"] - 9 / 16) < 0.01
+
+        # Aprobă cu tasta A (în mod exemplu, doar pe ecran)
+        page.keyboard.press("a")
+        page.wait_for_function("document.querySelector('[data-testid=clip-status]').textContent === 'aprobat'")
+
+        page.wait_for_timeout(300)
+        result = page.evaluate(OVERLAP_JS)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(SHOTS / "montaj-1920x1080.png"))
+        browser.close()
+
+    assert not errors, errors
+    assert result["count"] > 50
+    assert not result["bad"], "\n".join(result["bad"])
