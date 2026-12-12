@@ -330,7 +330,40 @@ def people(conn: sqlite3.Connection, root: Path, source: c.Source, a: float, b: 
                                  "VALUES (?,?,?)",
                                  [(source.id, t, json.dumps(v)) for t, v in new.items()])
         have.update(new)
-    return {round(t / 1000 + off, 3): have[t] for t in want if t in have}
+    # A14: the face, not the side of the head, where the detector alternates
+    return steady_faces({round(t / 1000 + off, 3): have[t] for t in want if t in have})
+
+
+FACE_SURE = 0.8      # A14: a face found with this score or more is the person's face
+FACE_NEAR_S = 1.0    # ... and stands for an unsure one of the same person this close in time
+
+
+def steady_faces(ppl: dict[float, list[list[float]]], sure: float = FACE_SURE,
+                 near_s: float = FACE_NEAR_S) -> dict[float, list[list[float]]]:
+    """A14: the face detector can alternate, on one person, between the face (high
+    score) and the side of the head (low score). An unsure face whose person had a
+    sure face within `near_s` (the body box centre within 0.12 of the width) takes
+    the nearest sure face's box, so the crop and the check of a whole face follow
+    the face. A copy; boxes without a sure neighbour stay as found."""
+    sures = [(t, b) for t, bs in ppl.items() for b in bs if len(b) >= 11 and b[9] >= sure]
+    if not sures:
+        return ppl
+    out: dict[float, list[list[float]]] = {}
+    for t, bs in ppl.items():
+        row = []
+        for b in bs:
+            b = list(b)
+            if len(b) >= 11 and b[9] < sure:
+                cx = (b[0] + b[2]) / 2
+                near = [(abs(u - t), f) for u, f in sures if abs(u - t) <= near_s + 1e-6
+                        and abs((f[0] + f[2]) / 2 - cx) <= 0.12]
+                if near:
+                    f = min(near, key=lambda x: x[0])[1]
+                    b[5:10] = f[5:10]
+                    b[10] = -1.0  # the mouth was measured on the wrong box
+            row.append(b)
+        out[t] = row
+    return out
 
 
 def timed(fn, *args, **kw):

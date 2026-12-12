@@ -397,7 +397,7 @@ class Renderer:
         choice = rec.get("choice")
         if choice is None:
             try:
-                return render_edit(conn, self.ev.root, new, m, self.ev.sources(), prof,
+                return render_edit(conn, self.ev.root, new, m, self.ev.render_sources(), prof,
                                    now_t=self.ev.now_t, clip_id=clip_id,
                                    check=self.check_second(first_ed, new, first, clip_id,
                                                            redo_s)), new
@@ -431,7 +431,7 @@ class Renderer:
         if (kd / KEPT_FILE).is_file():
             return adopt_kept(self.ev.conn, self.ev.root, kd, clip_id, kept_j, status, extra, m,
                               now_t=self.ev.now_t)
-        return render_edit(self.ev.conn, self.ev.root, first_ed, m, self.ev.sources(), prof,
+        return render_edit(self.ev.conn, self.ev.root, first_ed, m, self.ev.render_sources(), prof,
                            now_t=self.ev.now_t, clip_id=clip_id,
                            check=self.keep_first(first_ed, (kept_j, status, extra),
                                                  rec.get("first_v")))
@@ -471,7 +471,7 @@ class Renderer:
             else:
                 check = self.check_first(ed, m, clip_id) if self.judging else None
                 try:
-                    clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
+                    clip = render_edit(conn, self.ev.root, ed, m, self.ev.render_sources(), prof,
                                        now_t=self.ev.now_t, clip_id=clip_id, check=check)
                 except Redo as redo:  # AW: one new plan, rendered and judged again
                     queued = redo.edit

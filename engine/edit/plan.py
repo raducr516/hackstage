@@ -289,7 +289,33 @@ class Planner:
         a, b = self._bounds(lo, hi, rhythmic)
         if self.calm and self.inp.level:
             a, b = self.music_start(a, b, lo, hi, rhythmic, (a, b))
-        return a, b
+        return self._cap_length(a, b, rhythmic)
+
+    def _cap_length(self, a: float, b: float, rhythmic: bool) -> tuple[float, float]:
+        """A14: an automatic clip lasts at most `calm.auto_max_s` (20 s): a moment two
+        triggers merged into 32 s gave a 32-second clip. The clip keeps the peak with
+        at least `auto_lead_s` before it and as much of the end as fits; on bar starts
+        when there is rhythm."""
+        cfg = self.cfg.get("calm") or {}
+        cap = float(cfg.get("auto_max_s", 20.0))
+        if b - a <= cap + 0.25:
+            return a, b
+        peak = float(self.m["peak_t"])
+        lead = float(cfg.get("auto_lead_s", 6.0))
+        want = max(a, min(peak - lead, b - cap))
+        start, end = want, min(b, want + cap)
+        if rhythmic and self.inp.rhythm is not None:
+            downs = list(self.inp.rhythm.downbeats)
+            first = [d for d in downs if want - TOL <= d <= peak - 2.0]
+            if first:
+                start = first[0]
+            aim = min(b, start + cap)
+            # the last bar start near the capped end; where the beats stop before it
+            # (the reaction goes on off the bar) the end stays where it was aimed
+            last = [d for d in downs if max(peak + 1.0, aim - 2.5) <= d <= aim + TOL]
+            end = last[-1] if last else aim
+        self.capped = (round(a, 3), round(b, 3))
+        return round(start, 3), round(end, 3)
 
     def _bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
         m, rules = self.m, self.inp.rules
@@ -412,6 +438,14 @@ class Planner:
 
     def people_of(self, sid: str) -> dict[float, list[list[float]]]:
         return (self.inp.people or {}).get(sid) or {}
+
+    def worth_a_cut(self, shows: str | None, a: float, b: float) -> bool:
+        """A9T: a camera is worth a cut where it shows the singer (or everybody). A14:
+        where nobody sings (an instrumental stretch), also a player or the hands: the
+        long run held one camera for 15-16 s while the wide one showed both players."""
+        if shows in ("singer", "both"):
+            return True
+        return shows in ("other_performer", "hands_on_instrument") and not self.vocal_at(a, b)
 
     def vocal_at(self, a: float, b: float) -> bool:
         """A voice is heard over most of [a, b]."""
@@ -1298,7 +1332,8 @@ class Planner:
         usable = sum(1 for i, cd in enumerate(cands) if not cd.borrowed
                      and sum(1 for k in range(n) if cost[i][k] < INF) >= max(1, n // 2)
                      and (vt is None or cd.src.id not in vt.cameras
-                          or any(vt.shows(cd.src.id, pts[k], pts[k + 1]) in ("singer", "both")
+                          or any(self.worth_a_cut(vt.shows(cd.src.id, pts[k], pts[k + 1]),
+                                                  pts[k], pts[k + 1])
                                  for k in range(n))))  # A9T: a second camera worth a cut
         best, best_key = INF, None
         for key, (val, _) in cur.items():

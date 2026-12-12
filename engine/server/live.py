@@ -291,7 +291,6 @@ class LiveView:
     def figures(self, sources, journal) -> c.Figures:
         clips = self.clips()
         renders = sorted(x.timings_s["total"] for x in clips if "total" in x.timings_s)
-        lats = sorted(x.timings_s["latency"] for x in clips if "latency" in x.timings_s)  # A8
         count = lambda st: sum(1 for x in clips if x.status == st)  # noqa: E731
         n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
         n_moments = sum(1 for m in self.moments() if m.status != "dropped")
@@ -306,7 +305,8 @@ class LiveView:
                          clips_ready=count("ready"), clips_review=count("review"),
                          clips_approved=count("approved"),
                          median_render_s=renders[len(renders) // 2] if renders else None,
-                         median_clip_latency_s=lats[len(lats) // 2] if lats else None)
+                         # review a13, nr. 5: the same median as tools/figures.py
+                         median_clip_latency_s=f["median_clip_latency_s"])
 
     def playlist(self, source_id: str, from_start: bool = False) -> str | None:
         row = self.ev.source_row(source_id)

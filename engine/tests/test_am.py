@@ -116,7 +116,9 @@ def test_a10_no3_after_a_restart_the_comparison_still_has_the_whole_first_verdic
             return fake(conn, root, ed, *a, **k)
         return r
     ev, made, plans, rl, first = _setup(tmp_path, monkeypatch, render)
-    first_v = dict(_verdict_on_cut(0, "slate"), cuts=_cuts({0: "slate"}, face={1: True}))
+    # A14: a slate on cut 0 now lets a slate-free redo in (test_a14); the face-trade
+    # rule is checked with another hard defect on cut 0
+    first_v = dict(_verdict_on_cut(0, "empty"), cuts=_cuts({0: "empty"}, face={1: True}))
     r = rl.Renderer(ev, judge=True)
     calls: list = []
     _judges(r, monkeypatch, [first_v], calls)
@@ -170,7 +172,9 @@ def _split_redo():
 
 
 def test_aj_no2_a_face_shot_is_not_traded_for_half_face_half_hands(tmp_path, monkeypatch):
-    first_v = dict(_verdict_on_cut(0, "slate"), cuts=_cuts({0: "slate"}, face={1: True}))
+    # A14: a slate on cut 0 now lets a slate-free redo in (test_a14); the face-trade
+    # rule is checked with another hard defect on cut 0
+    first_v = dict(_verdict_on_cut(0, "empty"), cuts=_cuts({0: "empty"}, face={1: True}))
     second_v = _split_redo()
     ok, why = better(first_v, second_v, load_config())
     assert not ok and "fără față" in why

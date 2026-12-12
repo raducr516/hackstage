@@ -243,12 +243,9 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
     # AC: ... unless the face stays cut: two frames in a row of the same cut (about
     # two seconds with `frame_every_s`) with the face cut is a face leaving the shot
     for cut in out["cuts"]:
-        n_cut = sum(1 for f in cut["frames"] if "face_cut" in f["defects"])
-        n_whole = sum(1 for f in cut["frames"] if f["answers"].get("face_complete"))
-        if n_cut and n_whole >= n_cut and "face_cut" in cut["defects"] \
-                and not _cut_in_a_row(cut["frames"]):
+        if "face_cut" in cut["defects"] and face_cut_forgiven(cut["frames"]):
             cut["defects"].remove("face_cut")
-            cut["face_cut_overruled"] = n_cut
+            cut["face_cut_overruled"] = 1
     hard = False
     for cut in out["cuts"]:
         cut["reasons"] = [REASONS[c] for c in cut["defects"]]
@@ -289,6 +286,17 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
         except OSError:
             out["store_error"] = True
     return out
+
+
+def face_cut_forgiven(frames: list[dict[str, Any]]) -> bool:
+    """AJ: a face cut in one frame of a cut and whole in as many others is a close-up
+    moving on the border. AC: not when two frames in a row are cut. A14: nor when the
+    face is cut in two or more frames of the cut anywhere (clip-0004 of the long run:
+    a tight close-up with the face at the left edge most of the time, two of seven
+    frames answered cut, not next to each other, and judged "bun")."""
+    n_cut = sum(1 for f in frames if "face_cut" in f["defects"])
+    n_whole = sum(1 for f in frames if f["answers"].get("face_complete"))
+    return 0 < n_cut < 2 and n_whole >= n_cut and not _cut_in_a_row(frames)
 
 
 def _cut_in_a_row(frames: list[dict[str, Any]]) -> bool:

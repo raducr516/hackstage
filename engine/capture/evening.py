@@ -102,6 +102,20 @@ def item_specs(item: dict, k: int) -> list[dict]:
     return out
 
 
+def reference_at(conn, t: float) -> str | None:
+    """Review a13, nr. 2: the sound reference of the recording that played at show
+    time `t` (a playlist keeps one per recording, in `starts`); None when the
+    evening has one recording, or the start does not say (the current one holds)."""
+    pl = db.get_meta(conn, "playlist")
+    if not isinstance(pl, dict):
+        return None
+    best = None
+    for st in sorted(pl.get("starts") or [], key=lambda x: x.get("t", 0.0)):
+        if st.get("t", 0.0) <= t + 1e-6:
+            best = st.get("ref") or None
+    return best
+
+
 def playlist_pending(conn) -> bool:
     """A13: a playlist evening with recordings still to come (or the next one not
     started yet): the capture is not over even if every source has ended."""
@@ -181,6 +195,11 @@ def remove_source(ev: "Evening", source_id: str) -> c.Source:
             pass
     up_store.ensure_tables(ev.conn)
     with db.write(ev.conn):
+        # review a13, nr. 3: an edit planned before the removal still renders from the
+        # archive, which stays: the source's description is kept for the render
+        gone = db.get_meta(ev.conn, "removed_sources") or {}
+        gone[source_id] = src.model_dump(mode="json")
+        db.set_meta(ev.conn, "removed_sources", gone)
         ev.conn.execute("DELETE FROM sources WHERE id=?", (source_id,))
         ev.conn.execute("INSERT INTO events(type, data) VALUES (?, ?)",
                         ("source.removed", json.dumps({"source_id": source_id})))
@@ -277,6 +296,20 @@ class Evening:
             "SELECT data, offset_s, sync_confidence, sync_state, sync_reference "
             "FROM sources ORDER BY position").fetchall()
         return [self._source(r) for r in rows]
+
+    def render_sources(self) -> list[c.Source]:
+        """Review a13, nr. 3: the evening's sources plus those removed after an edit
+        may have been planned on them (their archive stays); only the render reads
+        these, a new plan sees `sources()` alone."""
+        out = self.sources()
+        have = {s.id for s in out}
+        for sid, d in (db.get_meta(self.conn, "removed_sources") or {}).items():
+            if sid not in have:
+                try:
+                    out.append(c.Source.model_validate(d))
+                except Exception:  # noqa: BLE001  an unreadable description: not rendered
+                    continue
+        return out
 
     @staticmethod
     def _source(r) -> c.Source:
@@ -379,7 +412,8 @@ class Evening:
                 "repeat": bool(preset.get("repeat", False)),
                 "min_length_s": float(preset.get("min_length_s", 0)), "index": 0, "count": 1,
                 "pass": 1, "done": False, "current_ids": [x["id"] for x in specs],
-                "starts": [{"k": 1, "t": 0.0, "pass": 1, "name": item.get("name", "")}]})
+                "starts": [{"k": 1, "t": 0.0, "pass": 1, "name": item.get("name", ""),
+                            "ref": reference_id({"sources": specs})}]})
             preset = {**item, "sources": specs, "playlist_name": preset.get("name", "")}
         db.set_meta(self.conn, "preset", preset)
         db.set_meta(self.conn, "preset_path", str(preset_path))
@@ -444,7 +478,9 @@ class Evening:
         specs = item_specs(item, k)
         pass_no = pl["pass"] + (1 if nxt == 0 else 0)
         pl.update(index=nxt, count=k, current_ids=[x["id"] for x in specs], **{"pass": pass_no})
-        pl["starts"].append({"k": k, "t": round(t, 3), "pass": pass_no, "name": item.get("name", "")})
+        # review a13, nr. 2: each recording keeps its own sound reference
+        pl["starts"].append({"k": k, "t": round(t, 3), "pass": pass_no, "name": item.get("name", ""),
+                             "ref": reference_id({"sources": specs})})
         with db.write(self.conn):
             # the new recording's sound becomes the show clock; the ended sources keep
             # their offsets (their clips are cut by source time)

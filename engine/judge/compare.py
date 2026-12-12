@@ -80,6 +80,16 @@ def better(first: dict[str, Any], second: dict[str, Any], cfg: dict[str, Any]) -
     gap = coverage_gap(first)
     if gap:
         return False, f"primul clip a fost controlat doar în parte ({gap}); comparația nu e sigură"
+    # A14: a shot refused for a slate (a film-production object in the picture) is never
+    # shown again: a redo without the slate enters when it has no more hard defects,
+    # even if it lost a face shot (the long run kept the slate in 3 of 8 clips that way)
+    def slate(v):
+        return any("slate" in (cut.get("defects") or []) for cut in v.get("cuts") or [])
+    if slate(first) and not slate(second):
+        h1, _ = tally(first, cfg)
+        h2, _ = tally(second, cfg)
+        if h2 <= h1:
+            return True, ""
     # AM (review AJ no. 2): every cut of the redo that overlaps a face shot of the
     # first must itself show a complete face; one whole face somewhere is not enough
     t2 = float(second.get("clip_start_t") or 0.0)

@@ -161,7 +161,10 @@
     },
     "open_hidden": 4.0,
     "_open_hidden": "AQ: prețul, pe slotul de deschidere, al unei fețe ascunse în primele două secunde (înmulțit cu partea din clipe în care e ascunsă).",
-    "last_short_s": 2.0
+    "last_short_s": 2.0,
+    "auto_max_s": 20.0,
+    "auto_lead_s": 6.0,
+    "_auto_max_s": "A14: un clip automat ține cel mult 20 s, cu vârful înăuntru și cel puțin 6 s înaintea lui; fereastra cerută în chat rămâne cum a fost cerută."
   },
   "_widen": "A9T, încadrarea lărgită: când un chip nu poate fi ținut întreg în fereastra 9:16 și nimic nu poate înlocui cadrul (o transmisie montată, o singură cameră, trei runde de montaj fără reușită), se arată o fereastră mai largă din același cadru (cât să țină fețele cu face_margin, cel puțin min_gain din fereastra standard, până la toată lățimea) peste o copie estompată (blur) și întunecată (darken) a aceluiași cadru. enabled=false o oprește.",
   "widen": {
