@@ -56,7 +56,15 @@ def measure_shift(conn: sqlite3.Connection, root: Path, source: c.Source) -> flo
     b, _ = _start(src, "a")
     if a is None or not rate:
         return 0.0
-    return round(a - (b or 0.0) + AAC_PRIMING / rate, 6)
+    # review A8, no. 2: with -copyts the first archive packet sits at the file's own
+    # time of the capture start (file start + start position) minus the encoder's
+    # priming; the muxer adds the priming back only when that would be negative
+    # (start position 0). Measured with ffmpeg 9.1 on a WAV with clicks: captured
+    # from 0 s, the click at 2.000 s decodes at 2.0213 (shift +21.3 ms); captured from
+    # 60 s, the click at 62.000 s decodes at 62.0000 (shift 0, first packet at
+    # 59.9787 s). The old formula counted the 60 s a second time.
+    pos = float(source.start_position_s or 0.0)
+    return round(a - (b or 0.0) - pos + AAC_PRIMING / rate, 6)
 
 
 def archive_shift(conn: sqlite3.Connection, root: Path, source: c.Source) -> float:

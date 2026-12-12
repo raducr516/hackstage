@@ -439,7 +439,7 @@ class Evening:
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots",
                           "signal_chunks", "beats", "beat_windows", "moments", "markers",
-                          "editor_calls", "edits"):
+                          "editor_calls", "edits", "people"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)

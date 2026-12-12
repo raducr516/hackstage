@@ -118,7 +118,9 @@ def test_overlapping_candidates_are_merged():
     assert len(det.triggers) == 2  # two triggers, one moment
 
 
-def test_a_level_surge_without_the_hall_waits_then_expires():
+def test_a_level_surge_without_the_hall_waits_then_is_judged_on_the_music():
+    """Block A9 (the people's premise): a moment the hall ignores no longer
+    expires; after a minute it is judged on the music alone."""
     surge = lambda t: 8.0 if 50 <= t < 56 else 0.0  # noqa: E731
     p, f, sec = curve(150, level=surge)
     det = detect.Detector(RULES, scorer=score.score)
@@ -129,7 +131,9 @@ def test_a_level_surge_without_the_hall_waits_then_expires():
                                    sec={k: v[:ns] for k, v in sec.items()},
                                    archive=(0.0, float(now)), cfg=CFG))
         seen.append(det.moments[0].status if det.moments else None)
-    assert "pending" in seen and seen[-1] == "expired", seen
+    assert "pending" in seen and "expired" not in seen, seen
+    assert seen[-1] in ("ready", "dropped"), seen
+    assert det.moments[0].hall_measured is False
 
 
 # ---------------------------------------------------------------- the Redactor

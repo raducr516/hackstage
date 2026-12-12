@@ -170,3 +170,28 @@ def test_locked_sources_in_fixtures_have_ratio_at_least_four():
     for s in load_state().sources:
         if s.sync_state == "locked" and not s.sync_reference:  # the reference is the clock
             assert s.sync_confidence >= 4, s.id
+
+
+def test_planned_uploads_fixtures():
+    """0.12.0 (A9T): the planned upload shapes for B, with one example of each ending."""
+    from engine.core.fixtures import _read
+    s = load_state()
+    assert s.clock.name
+    src = {x.id for x in s.sources}
+    ups = s.uploads
+    assert {u.status for u in ups} >= {"added", "aligned", "same_picture", "refused",
+                                       "uploading"}
+    assert {u.origin for u in ups} == {"desktop", "phone"}
+    for u in ups:
+        assert u.message
+        if u.status in ("aligned", "added", "same_picture"):
+            assert u.offset_s is not None and u.confidence is not None
+            assert u.start_t is not None and u.end_t > u.start_t
+        if u.status == "same_picture":
+            assert u.same_as_source_id in src and u.similarity is not None
+    evs = [c.Event.model_validate(e) for e in _read("upload_events")]
+    kinds = {e.type for e in evs}
+    assert kinds >= {"upload.created", "upload.progress", "upload.aligned",
+                     "upload.refused", "upload.updated"}
+    for e in evs:
+        e.payload()

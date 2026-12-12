@@ -8,7 +8,9 @@ in `edits` and marks the moment `edited`; `edits(conn)` reads them back.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import time
 
 from engine.capture.evening import Evening
 from engine.core import contract as c
@@ -16,6 +18,7 @@ from engine.core import db
 from engine.core.fixtures import load_profiles
 from engine.edit.plan import EditError, EditInput, Rhythm, Shot, SourceInfo, plan
 from engine.journal import store as journal_store
+from engine.signals import people as people_mod
 
 JOIN_S = 0.02  # archive segments this close are one continuous span
 
@@ -55,6 +58,24 @@ def read_rhythm(conn: sqlite3.Connection, source_id: str, a: float, b: float) ->
                              if not w["rhythm"]])
 
 
+def read_vocal(conn: sqlite3.Connection, source_id: str, least: float) -> list[tuple[float, float]]:
+    """A9: the stretches (show clock) in which a voice is heard: AST's "singing"
+    of the reference at 1 value per second, the value at T describing the 5 s
+    before; a value of at least `least` puts the voice over [T - 4, T - 1]."""
+    off = journal_store.offsets(conn).get(source_id, 0.0)
+    spans = []
+    for r in conn.execute("SELECT source_t0, dt, data FROM signal_chunks WHERE source_id=? "
+                          "ORDER BY source_t0", (source_id,)):
+        vals = json.loads(r["data"]).get("singing")
+        if not vals:
+            continue
+        for i, v in enumerate(vals):
+            if v is not None and v >= least:
+                t = r["source_t0"] + i * r["dt"] + off
+                spans.append((t - 4.0, t - 1.0))
+    return merge_spans(spans)
+
+
 def beats_until(conn: sqlite3.Connection, source_id: str) -> float | None:
     """Show time up to which the beats are committed (they come ~7,5 s late)."""
     off = journal_store.offsets(conn).get(source_id, 0.0)
@@ -88,11 +109,13 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
                   angle=r["angle"], confidence=r["confidence"])
              for r in conn.execute("SELECT * FROM shots ORDER BY source_id, start_t")]
     prof = profile_of(conn)
+    from engine.edit.plan import load_config
+    least = (load_config().get("performer") or {}).get("vocal_min", 0.07)
     return EditInput(moment=moment, profile_id=prof.id, rules=prof.rules.model_dump(),
                      sources=sources, shots=shots,
                      rhythm=read_rhythm(conn, ref.id, moment["start_t"], moment["end_t"]),
                      audio_source_id=ref.id, started_at=db.get_meta(conn, "started_at"),
-                     edit_id=edit_id)
+                     edit_id=edit_id, vocal=read_vocal(conn, ref.id, least))
 
 
 def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
@@ -107,23 +130,139 @@ def next_edit_id(conn: sqlite3.Connection) -> str:
     return f"edit-{n + 1:04d}"
 
 
-def make_edit(ev: Evening, moment_id: str) -> c.Edit:
+PLAN_STEP_S = 1.0   # A9: people for the plan, 1 frame per second on every source (plan 6.5)
+SEND_BACK_ROUNDS = 3  # A9: plan, draw the trajectories, send back the cuts not seen whole, again
+LAST_TIMINGS: dict = {}  # A9: the timings of the last make_edit in this process (the brain reads them)
+
+
+def people_enabled() -> bool:
+    return os.environ.get("GREFIER_PEOPLE", "1") != "0"
+
+
+def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
-    reads cannot pair an old offset with shots already moved by the new one."""
+    reads cannot pair an old offset with shots already moved by the new one.
+
+    A9: the people in the picture. The plan's window is found first; the people of
+    every source with picture are detected there at 1 frame per second (they make
+    the virtual camera's candidates and the visibility of every shot), the edit is
+    planned, then every cut's crop is drawn again from the people at 5 frames per
+    second on that cut. Detections are kept in the evening's `people` table, so the
+    same data gives the same edit. A detection that fails leaves centred crops and
+    a line in the journal; it never stops the edit. `timings["reframe"]` gets the
+    seconds the people and the trajectories took."""
+    from engine.edit.plan import Planner
     if ev.conn.in_transaction:
         inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
     else:
         with db.snapshot(ev.conn):
             inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
-    return plan(inp)
+    if not people_enabled():
+        return plan(inp)
+    t0 = time.monotonic()
+    by_id = {s.id: s for s in ev.sources()}
+    try:
+        a, b = Planner(inp).window()
+        inp.people = {}
+        for s in inp.sources:
+            if s.has_video and s.id in by_id:
+                inp.people[s.id] = people_mod.people(ev.conn, ev.root, by_id[s.id], a - 0.5, b + 0.5,
+                                                     offset_s=s.offset_s, step=PLAN_STEP_S)
+    except EditError:
+        raise
+    except Exception as exc:  # noqa: BLE001  no people: centred crops, the edit goes on
+        _note(ev, f"Oamenii din imagine nu s-au putut detecta ({type(exc).__name__}: {exc}); "
+                  "decupajul rămâne centrat.")
+        inp.people = None
+        return plan(inp)
+    from engine.edit.plan import load_config
+    least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
+    inp.sent_back = []
+    for _ in range(SEND_BACK_ROUNDS):
+        planner = Planner(inp)
+        edit = planner.plan()
+        try:
+            edit = refine(ev, edit, planner.hints, inp, by_id)
+        except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
+            _note(ev, f"Traiectoria decupajului la 5 cadre pe secundă nu s-a putut face "
+                      f"({type(exc).__name__}: {exc}); rămâne cea de la 1 cadru pe secundă.")
+            break
+        # card A9, step 6: a cut whose subject is whole under 60 % of the time (measured
+        # on its 5-per-second trajectory) is sent back: the plan pays for it there and
+        # shortens or replaces it. A detail without a person (visibility unknown) stays.
+        back = [(h["key"], x.start_t, x.end_t) for x, h in zip(edit.cuts, planner.hints)
+                if h.get("measured") and x.visibility < least]
+        if not back:
+            break
+        inp.sent_back = inp.sent_back + back
+    took = round(time.monotonic() - t0, 2)
+    LAST_TIMINGS["reframe"] = took
+    if timings is not None:
+        timings["reframe"] = took
+    return edit
 
 
-def save_edit(ev: Evening, edit: c.Edit) -> None:
-    """Store the edit and mark its moment `edited` (the brain keeps that status)."""
+def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
+           by_id: dict[str, c.Source]) -> c.Edit:
+    """Every cut's crop drawn again from the people at 5 frames per second (card
+    A9, step 1: 5 per second on the clip's window), on the cut's own picture."""
+    from engine.edit.plan import crop_keys, load_config
+    from engine.edit import reframe as rf
+    cfg = load_config().get("reframe")
+    info = {s.id: s for s in inp.sources}
+    cuts = []
+    for x, hint in zip(edit.cuts, hints):
+        s = info[x.source_id]
+        shift = hint.get("shift", 0.0)
+        if still(inp.people.get(x.source_id) or {}, x.start_t + shift, x.end_t + shift, cfg):
+            # everyone in the picture sat still at 1 frame per second (one person to the
+            # next within the dead zone, nobody missing): 5 per second would draw the
+            # same still crop; the plan's framing and visibility stay (saves the time)
+            hint["measured"] = x.visibility is not None and hint.get("seen1") is not None
+            cuts.append(x)
+            continue
+        ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
+                                x.end_t + shift + 0.2, offset_s=s.offset_s)
+        vocal = [t for t in ppl if any(a <= t <= b for a, b in (inp.vocal or []))]
+        fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
+                            cfg, hint.get("subject_cx"), shift, vocal)
+        vis = round(fr.visibility, 3) if fr.visibility is not None else x.visibility
+        hint["measured"] = fr.visibility is not None
+        cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
+    return edit.model_copy(update={"cuts": cuts})
+
+
+def still(ppl: dict, a: float, b: float, cfg: dict | None) -> bool:
+    """The people of [a, b] (1 per second) did not move more than the dead zone,
+    and the same number was there in every frame."""
+    times = [t for t in sorted(ppl) if a - 0.5 <= t <= b + 0.5]
+    if len(times) < 2:
+        return False
+    counts = {sum(1 for x in ppl[t] if x[3] - x[1] >= 0.12) for t in times}
+    if len(counts) != 1 or counts == {0}:
+        return False
+    dz = (cfg or {}).get("dead_zone", 0.04)
+    rows = [sorted((x[0] + x[2]) / 2 for x in ppl[t] if x[3] - x[1] >= 0.12) for t in times]
+    return all(max(r[i] for r in rows) - min(r[i] for r in rows) < dz for i in range(len(rows[0])))
+
+
+def _note(ev: Evening, text: str) -> None:
+    with db.write(ev.conn):
+        ev.journal(text)
+
+
+def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None) -> None:
+    """Store the edit and mark its moment `edited` (the brain keeps that status).
+    A9: the seconds the reframing took go to the evening's meta `reframe_s`, from
+    which the clip's `timings_s.reframe` is read by the render."""
     conn = ev.conn
     with db.write(conn):
+        if reframe_s is not None:
+            took = db.get_meta(conn, "reframe_s") or {}
+            took[edit.id] = reframe_s
+            db.set_meta(conn, "reframe_s", took)
         seq = conn.execute("SELECT COALESCE(MAX(created_seq), 0) + 1 FROM edits").fetchone()[0]
         conn.execute("INSERT OR REPLACE INTO edits(id, moment_id, created_seq, data) VALUES (?,?,?,?)",
                      (edit.id, edit.moment_id, seq, edit.model_dump_json()))

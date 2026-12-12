@@ -138,6 +138,7 @@ def test_the_hall_adds_when_it_is_there_and_is_named_only_then():
     in the scale (25/25/20/15/15), the moment waits for it, nothing names the hall."""
     snap = evening_of(band(150.0, louder_from=100.0))
     snap.audience = True
+    snap.ended, snap.now_t = False, 150.0  # A9: while it waits (after a minute: judged on the music)
     d = detect.Detector(RULES, scorer=score.score)
     d.update(snap)
     (m,) = d.moments

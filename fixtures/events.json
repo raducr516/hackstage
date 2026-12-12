@@ -7,7 +7,8 @@
       "mode": "example",
       "now_t": 0.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -636,7 +637,8 @@
       "mode": "example",
       "now_t": 15.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -731,7 +733,8 @@
       "mode": "example",
       "now_t": 30.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -811,7 +814,8 @@
       "mode": "example",
       "now_t": 45.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -904,7 +908,8 @@
       "mode": "example",
       "now_t": 60.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -969,7 +974,8 @@
       "mode": "example",
       "now_t": 75.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1047,7 +1053,8 @@
       "mode": "example",
       "now_t": 90.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1216,7 +1223,8 @@
       "mode": "example",
       "now_t": 105.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1298,20 +1306,22 @@
             {
               "t": 78.0,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 81.75,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.7,
           "reason": "deschidere largă înaintea drop-ului",
           "picture_start_t": null,
-          "offset_s": 0.0
+          "offset_s": 0.0,
+          "virtual": false,
+          "zoom": 1.0
         },
         {
           "start_t": 81.75,
@@ -1324,20 +1334,22 @@
             {
               "t": 81.75,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 85.5,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.9,
           "reason": "solistul ridică mâna",
           "picture_start_t": null,
-          "offset_s": 1.37
+          "offset_s": 1.37,
+          "virtual": false,
+          "zoom": 1.0
         },
         {
           "start_t": 85.5,
@@ -1350,20 +1362,22 @@
             {
               "t": 85.5,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 87.375,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.7,
           "reason": "publicul începe să sară",
           "picture_start_t": null,
-          "offset_s": 0.0
+          "offset_s": 0.0,
+          "virtual": false,
+          "zoom": 1.0
         },
         {
           "start_t": 87.375,
@@ -1376,20 +1390,22 @@
             {
               "t": 87.375,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 89.25,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.9,
           "reason": "ultimele bătăi înainte de drop",
           "picture_start_t": null,
-          "offset_s": 1.37
+          "offset_s": 1.37,
+          "virtual": false,
+          "zoom": 1.0
         },
         {
           "start_t": 89.25,
@@ -1402,20 +1418,22 @@
             {
               "t": 89.25,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 93.0,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.7,
           "reason": "drop-ul, cadru larg cu confetti",
           "picture_start_t": null,
-          "offset_s": 0.0
+          "offset_s": 0.0,
+          "virtual": false,
+          "zoom": 1.0
         },
         {
           "start_t": 93.0,
@@ -1428,46 +1446,56 @@
             {
               "t": 93.0,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 96.75,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.9,
           "reason": "solistul pe marginea scenei",
           "picture_start_t": null,
-          "offset_s": 1.37
+          "offset_s": 1.37,
+          "virtual": false,
+          "zoom": 1.0
         },
         {
           "start_t": 96.75,
           "end_t": 100.5,
           "source_id": "src-wide",
-          "angle": "crowd",
+          "angle": "medium",
           "beats": 8.0,
           "borrowed": false,
           "crop": [
             {
               "t": 96.75,
-              "cx": 0.5,
-              "cy": 0.45,
-              "w": 0.316
+              "cx": 0.62,
+              "cy": 0.38,
+              "w": 0.2409
+            },
+            {
+              "t": 97.35,
+              "cx": 0.63,
+              "cy": 0.38,
+              "w": 0.2409
             },
             {
               "t": 100.5,
-              "cx": 0.54,
-              "cy": 0.45,
-              "w": 0.316
+              "cx": 0.66,
+              "cy": 0.39,
+              "w": 0.2409
             }
           ],
-          "visibility": 0.7,
-          "reason": "publicul strigă refrenul",
+          "visibility": 1.0,
+          "reason": "finalul, după vârf: planul mediu, o încadrare mai strânsă a aceluiași cadru din „Camera largă” (camera virtuală, ×1,31, mărire 3,5×); „Camera apropiată” nu arată pe cine cântă",
           "picture_start_t": null,
-          "offset_s": 0.0
+          "offset_s": 0.0,
+          "virtual": true,
+          "zoom": 1.312
         },
         {
           "start_t": 100.5,
@@ -1480,20 +1508,22 @@
             {
               "t": 100.5,
               "cx": 0.5,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             },
             {
               "t": 108.0,
               "cx": 0.54,
-              "cy": 0.45,
+              "cy": 0.5,
               "w": 0.316
             }
           ],
           "visibility": 0.9,
           "reason": "încheiere pe solist",
           "picture_start_t": null,
-          "offset_s": 1.37
+          "offset_s": 1.37,
+          "virtual": false,
+          "zoom": 1.0
         }
       ]
     }
@@ -1600,7 +1630,8 @@
       "mode": "example",
       "now_t": 120.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1713,7 +1744,8 @@
       "mode": "example",
       "now_t": 135.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1757,7 +1789,8 @@
       "mode": "example",
       "now_t": 150.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1856,7 +1889,8 @@
       "mode": "example",
       "now_t": 165.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1943,7 +1977,8 @@
       "mode": "example",
       "now_t": 180.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
