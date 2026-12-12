@@ -1,0 +1,127 @@
+{
+  "_doc": "Stilurile celor două profiluri (blocul A10), scrise în profiles/*.json de tools/make_fixtures.py. Zonele rezervate: marginile prudente din fișa A10 (B3 nu a scris zone în profiluri). Fonturile stau în assets/fonts/ (OFL). Culorile în #RRGGBB, mărimile în pixeli pe cadrul 1080 × 1920.",
+  "label": {
+    "id": "label",
+    "name": "Label",
+    "safe_zones": {
+      "top": 0.12,
+      "bottom": 0.25,
+      "left": 0.06,
+      "right": 0.14
+    },
+    "top_text": {
+      "font": "Archivo-ExtraBold.ttf",
+      "size": 64,
+      "min_size": 46,
+      "color": "#FFFFFF",
+      "outline": "#000000",
+      "outline_px": 3,
+      "shadow_px": 3,
+      "uppercase": false,
+      "align": "left",
+      "max_lines": 3
+    },
+    "band": {
+      "font": "Archivo-SemiBold.ttf",
+      "size": 36,
+      "color": "#FFFFFF",
+      "fill": "#121212",
+      "fill_alpha": 0.8,
+      "accent": "#E8B23A",
+      "pad_px": 16,
+      "max_lines": 2
+    },
+    "mark": {
+      "text": "montat automat cu AI",
+      "font": "Archivo-SemiBold.ttf",
+      "size": 30,
+      "color": "#FFFFFF",
+      "alpha": 0.9,
+      "outline": "#000000",
+      "outline_px": 2
+    },
+    "preview": {
+      "text": "folosit doar la HACKSTAGE",
+      "font": "Archivo-SemiBold.ttf",
+      "size": 28,
+      "color": "#FFFFFF",
+      "fill": "#B3261E",
+      "fill_alpha": 0.9,
+      "pad_px": 10
+    },
+    "subtitles": {
+      "font": "Archivo-ExtraBold.ttf",
+      "size": 56,
+      "color": "#FFFFFF",
+      "highlight": "#E8B23A",
+      "outline": "#000000",
+      "outline_px": 4,
+      "group_words": [
+        2,
+        4
+      ]
+    }
+  },
+  "ugc": {
+    "id": "ugc",
+    "name": "UGC",
+    "safe_zones": {
+      "top": 0.12,
+      "bottom": 0.25,
+      "left": 0.06,
+      "right": 0.14
+    },
+    "top_text": {
+      "font": "ArchivoBlack-Regular.ttf",
+      "size": 70,
+      "min_size": 50,
+      "color": "#FFFFFF",
+      "outline": "#000000",
+      "outline_px": 6,
+      "shadow_px": 0,
+      "uppercase": true,
+      "align": "center",
+      "max_lines": 3
+    },
+    "band": {
+      "font": "ArchivoBlack-Regular.ttf",
+      "size": 34,
+      "color": "#111111",
+      "fill": "#FFE14D",
+      "fill_alpha": 1.0,
+      "accent": null,
+      "pad_px": 14,
+      "max_lines": 2
+    },
+    "mark": {
+      "text": "montat automat cu AI",
+      "font": "Archivo-SemiBold.ttf",
+      "size": 30,
+      "color": "#FFFFFF",
+      "alpha": 0.9,
+      "outline": "#000000",
+      "outline_px": 2
+    },
+    "preview": {
+      "text": "folosit doar la HACKSTAGE",
+      "font": "Archivo-SemiBold.ttf",
+      "size": 28,
+      "color": "#FFFFFF",
+      "fill": "#B3261E",
+      "fill_alpha": 0.9,
+      "pad_px": 10
+    },
+    "subtitles": {
+      "font": "ArchivoBlack-Regular.ttf",
+      "size": 60,
+      "color": "#FFFFFF",
+      "highlight": "#FFE14D",
+      "outline": "#000000",
+      "outline_px": 6,
+      "group_words": [
+        2,
+        3
+      ]
+    }
+  }
+}

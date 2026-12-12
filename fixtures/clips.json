@@ -7,7 +7,7 @@
     "start_t": null,
     "end_t": null,
     "profile_id": "label",
-    "style_id": "label-default",
+    "style_id": "label",
     "files": {
       "clean": "/media/clips/clip-0001/clean.mp4",
       "final": "/media/clips/clip-0001/final.mp4",
@@ -16,13 +16,16 @@
     "status": "ready",
     "rights": "own",
     "texts": {
-      "top_text": "Când a picat drop-ul",
+      "top_text": "Solistul cu șapcă aprinde sala la refren",
       "post_text": "Drop-ul serii. Montat automat cu AI.",
-      "name_band": ""
+      "name_band": "Before You Accuse Me · cinestudy, sesiune live",
+      "top_origin": "claude",
+      "top_local": "Drop-ul piesei"
     },
     "duration_s": 30.0,
     "width": 1080,
     "height": 1920,
+    "fps": 30.0,
     "timings_s": {
       "cut": 12.1,
       "reframe": 5.0,
@@ -45,6 +48,38 @@
       "elapsed_s": 5.4,
       "cost_usd": 0.019,
       "checked_at": "2026-12-12T21:31:58+02:00"
+    },
+    "subtitles": [
+      {
+        "id": "cue-1",
+        "start_s": 1.0,
+        "end_s": 2.4,
+        "text": "Mulțumim, București!",
+        "words": [
+          {
+            "start_s": 1.0,
+            "end_s": 1.8,
+            "text": "Mulțumim,"
+          },
+          {
+            "start_s": 1.8,
+            "end_s": 2.4,
+            "text": "București!"
+          }
+        ]
+      }
+    ],
+    "text_rev": 1,
+    "text_state": "idle",
+    "text_error": null,
+    "text_layout": {
+      "top_slot": "top",
+      "top_size_px": 64,
+      "top_lines": 2,
+      "per_cut": [],
+      "faces_known": true,
+      "covered_faces": [],
+      "covers": []
     }
   },
   {
@@ -55,7 +90,7 @@
     "start_t": null,
     "end_t": null,
     "profile_id": "label",
-    "style_id": "label-noapte",
+    "style_id": "ugc",
     "files": {
       "clean": "/media/clips/clip-0001/clean.mp4",
       "final": "/media/clips/clip-0002/final.mp4",
@@ -64,13 +99,16 @@
     "status": "review",
     "rights": "own",
     "texts": {
-      "top_text": "Când a picat drop-ul",
+      "top_text": "Solistul cu șapcă aprinde sala la refren",
       "post_text": "Drop-ul serii. Montat automat cu AI.",
-      "name_band": ""
+      "name_band": "Before You Accuse Me · cinestudy, sesiune live",
+      "top_origin": "claude",
+      "top_local": "Drop-ul piesei"
     },
     "duration_s": 30.0,
     "width": 1080,
     "height": 1920,
+    "fps": 30.0,
     "timings_s": {
       "text": 5.2,
       "judge": 11.3,
@@ -106,6 +144,25 @@
       "elapsed_s": 11.3,
       "cost_usd": 0.041,
       "checked_at": "2026-12-12T21:32:11+02:00"
+    },
+    "subtitles": [],
+    "text_rev": 2,
+    "text_state": "idle",
+    "text_error": null,
+    "text_layout": {
+      "top_slot": "per_cut",
+      "top_size_px": 60,
+      "top_lines": 2,
+      "per_cut": [
+        "top",
+        "low",
+        "top"
+      ],
+      "faces_known": true,
+      "covered_faces": [],
+      "covers": [
+        1
+      ]
     }
   },
   {
@@ -116,7 +173,7 @@
     "start_t": null,
     "end_t": null,
     "profile_id": "label",
-    "style_id": "label-default",
+    "style_id": "label",
     "files": {
       "clean": null,
       "final": null,
@@ -125,15 +182,23 @@
     "status": "rendering",
     "rights": "own",
     "texts": {
-      "top_text": "Când a picat drop-ul",
+      "top_text": "Solistul cu șapcă aprinde sala la refren",
       "post_text": "Drop-ul serii. Montat automat cu AI.",
-      "name_band": ""
+      "name_band": "Before You Accuse Me · cinestudy, sesiune live",
+      "top_origin": "claude",
+      "top_local": "Drop-ul piesei"
     },
     "duration_s": 30.0,
     "width": 1080,
     "height": 1920,
+    "fps": 30.0,
     "timings_s": {},
     "created_at": "2026-12-12T21:32:50+02:00",
-    "judge": null
+    "judge": null,
+    "subtitles": [],
+    "text_rev": 0,
+    "text_state": "idle",
+    "text_error": null,
+    "text_layout": null
   }
 ]

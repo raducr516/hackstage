@@ -105,7 +105,7 @@ def profile_of(conn: sqlite3.Connection) -> c.Profile:
     return profiles.get(want, profiles["label"])
 
 
-def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
+def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: str | None = None) -> EditInput:
     conn = ev.conn
     media = {r["id"]: r["media"] for r in conn.execute("SELECT id, media FROM sources")}
     sources = []
@@ -116,7 +116,8 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
             sync_confidence=s.sync_confidence, reference=s.sync_reference,
             has_video=media.get(s.id) == "av" and s.capture_state != "refused",
             width=s.width, height=s.height, archive=archive_spans(conn, s.id),
-            continuous=bool(getattr(s, "continuous", False))))
+            continuous=bool(getattr(s, "continuous", False)),
+            avoid_regions=[r.model_dump(mode="json") for r in (s.avoid_regions or [])]))
     ref = next((s for s in sources if s.reference), None)
     if ref is None:
         raise EditError("seara nu are o sursă de referință pentru sunet")
@@ -124,6 +125,8 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
                   angle=r["angle"], confidence=r["confidence"])
              for r in conn.execute("SELECT * FROM shots ORDER BY source_id, start_t")]
     prof = profile_of(conn)
+    if profile_id:  # A10: a clip remade for another profile
+        prof = {p.id: p for p in load_profiles()}.get(profile_id, prof)
     from engine.edit.plan import load_config
     least = (load_config().get("performer") or {}).get("vocal_min", 0.07)
     return EditInput(moment=moment, profile_id=prof.id, rules=prof.rules.model_dump(),
@@ -211,7 +214,9 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
 
 
 def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
-              forbidden: list[tuple[str, float, float]] | None = None) -> c.Edit:
+              forbidden: list[tuple[str, float, float]] | None = None,
+              stored_only: bool = False, profile_id: str | None = None,
+              edit_id: str | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
@@ -227,10 +232,10 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
     seconds the people and the trajectories took."""
     from engine.edit.plan import Planner
     if ev.conn.in_transaction:
-        inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+        inp = gather(ev, moment_row(ev.conn, moment_id), edit_id or next_edit_id(ev.conn), profile_id)
     else:
         with db.snapshot(ev.conn):
-            inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
+            inp = gather(ev, moment_row(ev.conn, moment_id), edit_id or next_edit_id(ev.conn), profile_id)
     inp.forbidden = forbidden
     if not people_enabled():
         return keep_out(_plan_or_unbanned(inp), inp, forbidden)
@@ -242,7 +247,7 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
         from engine.edit import vision
         seen = vision.look(ev.conn, ev.root, moment_id,
                            [by_id[s.id] for s in inp.sources if s.has_video and s.id in by_id],
-                           a, b, note=lambda text: _note(ev, text))
+                           a, b, note=lambda text: _note(ev, text), stored_only=stored_only)
         inp.vision = vision.Table(seen) if seen else None
         if timings is not None and seen:
             timings["vision"] = seen.get("seconds")
@@ -433,12 +438,15 @@ def _note(ev: Evening, text: str) -> None:
         ev.journal(text)
 
 
-def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None) -> None:
+def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None, also=None) -> None:
     """Store the edit and mark its moment `edited` (the brain keeps that status).
     A9: the seconds the reframing took go to the evening's meta `reframe_s`, from
-    which the clip's `timings_s.reframe` is read by the render."""
+    which the clip's `timings_s.reframe` is read by the render. AM (review A10
+    no. 3): `also(conn)` runs in the same transaction (the redo's record)."""
     conn = ev.conn
     with db.write(conn):
+        if also is not None:
+            also(conn)
         if reframe_s is not None:
             took = db.get_meta(conn, "reframe_s") or {}
             took[edit.id] = reframe_s

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.13.0"
+CONTRACT_VERSION = "0.14.0"
 
 
 class Model(BaseModel):
@@ -317,7 +317,7 @@ class Profile(Model):
     id: str
     name: str
     rules: ProfileRules
-    style: dict[str, Any] | None = None  # filled in by block A10
+    style: dict[str, Any] | None = None  # A10: see `engine/render/text.py` (STYLE_KEYS) and CONTRACT.md
 
 
 class CropKey(Model):
@@ -416,6 +416,39 @@ class ClipTexts(Model):
     top_text: str = ""
     post_text: str = ""
     name_band: str = ""
+    # 0.14.0 (A10): who wrote the top text: "claude" (the Redactor, through the API),
+    # "local" (what the application knows: the moment's text, the song, the event)
+    # or "person" (corrected in Subtitrări); `top_local` is the local text, kept
+    top_origin: str = ""
+    top_local: str = ""
+
+
+class SubtitleWord(Model):
+    """A10: one word of a subtitle cue, seconds from the clip's start."""
+    start_s: float = Field(ge=0)
+    end_s: float = Field(ge=0)
+    text: str
+
+
+class SubtitleCue(Model):
+    """A10 (0.14.0): a subtitle line on a spoken stretch, seconds from the clip's start;
+    `end_s - start_s >= 0.5`, sorted, no overlaps (the end is excluded)."""
+    id: str = ""
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+    text: str
+    words: list[SubtitleWord] = []
+
+
+class TextLayout(Model):
+    """A10 (0.14.0): where the text layer put the top text, and why."""
+    top_slot: str  # "top" (under the reserved top band), "low" (above the name band), "per_cut"
+    top_size_px: int
+    top_lines: int
+    per_cut: list[str] = []         # the slot of every cut when it changes between cuts
+    faces_known: bool = True        # False: head positions estimated (no detections)
+    covered_faces: list[int] = []   # cuts where no place avoided every head (should be empty)
+    covers: list[int] = []          # cuts where a region to avoid (logo, band) is covered
 
 
 class JudgeVerdict(str, Enum):
@@ -476,11 +509,22 @@ class Clip(Model):
     duration_s: float = Field(gt=0)
     width: int = 1080
     height: int = 1920
+    # 0.14.0 (A10, review 19:00): the clip keeps its sources' frame rate (the source with
+    # the most screen time), e.g. 23.976024 for 24000/1001; 30 on clips from before
+    fps: float = 30.0
     timings_s: dict[str, float] = {}  # e.g. cut, reframe, text, total, latency
     created_at: str
     # AW (0.13.0): the last word; timings_s gains `judge` (seconds, both attempts) and
     # `redo` (seconds of the second plan and render) when there was one
     judge: ClipJudge | None = None
+    # A10 (0.14.0): the text layer. `text_rev` grows by one at every new text layer
+    # (style or text change); `text_state` is "idle", "rendering" or "failed"
+    # (`text_error` then says why, in Romanian; the previous final.mp4 stays)
+    subtitles: list[SubtitleCue] = []
+    text_rev: int = 0
+    text_state: str = "idle"
+    text_error: str | None = None
+    text_layout: TextLayout | None = None
 
 
 # ---------------------------------------------------------------- data for the interface

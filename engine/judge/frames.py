@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from engine.capture.media import ffmpeg_bin
+from engine.capture.media import ffmpeg_bin, ffprobe_bin
 
 FPS = 30
 
@@ -23,11 +23,24 @@ def frame_times(start: float, end: float, cfg: dict[str, Any]) -> list[float]:
     return [min(hi, max(lo, t)) for t in times]
 
 
+def clip_rate(clip) -> float:
+    """The clip's own frame rate (A10: clips keep their sources' rate, e.g. 24000/1001)."""
+    try:
+        out = subprocess.run([ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
+                              "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", str(clip)],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+        a, b = out.split("/")
+        return float(a) / float(b)
+    except Exception:  # noqa: BLE001
+        return float(FPS)
+
+
 def extract(clip: str, times: list[float], width: int, height: int, out_dir: Path,
             timeout_s: float = 60.0) -> list[Path]:
     """One JPEG per time (nearest output frame), scaled to width x height, in one ffmpeg pass."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    nums = sorted({max(0, int(round(t * FPS))) for t in times})
+    fps = clip_rate(clip)
+    nums = sorted({max(0, int(round(t * fps))) for t in times})
     expr = "+".join(f"eq(n\\,{n})" for n in nums)
     subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-i", clip, "-an",
                     "-vf", f"select='{expr}',scale={width}:{height}",
@@ -37,7 +50,7 @@ def extract(clip: str, times: list[float], width: int, height: int, out_dir: Pat
     by_num = dict(zip(nums, got))
     paths = []
     for t in times:
-        p = by_num.get(max(0, int(round(t * FPS))))
+        p = by_num.get(max(0, int(round(t * fps))))
         if p is None:
             raise RuntimeError(f"cadrul de la {t:.2f} s nu s-a putut scoate din clip")
         paths.append(p)
