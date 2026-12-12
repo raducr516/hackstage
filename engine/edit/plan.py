@@ -425,7 +425,10 @@ class Planner:
         key = cand.src.id
         vt = self.inp.vision
         if vt is not None and key in vt.cameras:
-            x = vt.singer_x(key, a, b) if vt.who_sings(a, b) in ("A", "B", "C", "D") else None
+            sung = vt.who_sings(a, b) in ("A", "B", "C", "D") or (
+                vt.dense and any(vt.said.get(i) in ("A", "B", "C", "D") for i in vt.near(a, b)))
+            # AQ: a wide shot in which someone sings is framed on the singer
+            x = vt.singer_x(key, a, b) if sung else None
             if x is None and vt.dense:  # AQ: nobody sings: the performer whose face is seen
                 x = vt.visible_x(key, a, b)
             if x is None:
@@ -543,6 +546,14 @@ class Planner:
             sh = self.shot_at(s.id, a, b)
             if sh is not None and sh.angle in EDITABLE:
                 return sh.angle, sh.confidence, s.id
+            if vt is not None and vt.dense and s.id in vt.cameras:
+                # AQ: no label yet (the shot detection is behind on a fourth camera): what
+                # Claude saw there, a face close, the performers together wide
+                kinds = [vt.kind(v) for v in vt.views(s.id, a, b)]
+                if kinds:
+                    top = max(set(kinds), key=lambda k: (kinds.count(k), k))
+                    if top in ("face", "both"):
+                        return ("closeup" if top == "face" else "wide"), 0.5, s.id
             angle = s.angle if s.angle in EDITABLE else None
             return (angle, 0.5, s.id) if angle else None
         if not s.edited:
