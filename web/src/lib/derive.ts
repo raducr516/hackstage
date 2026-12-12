@@ -87,43 +87,105 @@ export function programClip(state: State | null, selectedId: string | null): Cli
   return viewable[viewable.length - 1] ?? clips[clips.length - 1] ?? null;
 }
 
-export function clipMoment(state: State | null, clip: Clip | null): Moment | null {
+export function clipMoment(state: Pick<State, "moments"> | null | undefined, clip: Clip | null): Moment | null {
   if (!state || !clip?.moment_id) return null;
   return state.moments.find((m) => m.id === clip.moment_id) ?? null;
 }
 
-export function clipEdit(state: State | null, clip: Clip | null): Edit | null {
+export function clipEdit(state: Pick<State, "edits"> | null | undefined, clip: Clip | null): Edit | null {
   if (!state || !clip?.edit_id) return null;
   return state.edits.find((e) => e.id === clip.edit_id) ?? null;
 }
 
-export function momentEdit(state: State | null, moment: Moment | null): Edit | null {
+export function momentEdit(state: Pick<State, "edits"> | null | undefined, moment: Moment | null): Edit | null {
   if (!state || !moment) return null;
   const matches = state.edits.filter((e) => e.moment_id === moment.id);
   return matches[matches.length - 1] ?? null;
 }
 
-/** Montajul activ pentru „De ce așa” și Cronologie: al clipului din Program, sau al fazei active în lucru. */
+export interface ProgramTarget {
+  clip: Clip | null;
+  edit: Edit | null;
+  moment: Moment | null;
+}
+
+/** Selector comun pentru Program, „De ce așa” și Cronologie:
+ *  - dacă există un clip selectat explicit (`selectedClipId`), returnează strict acel clip și montajul lui
+ *    (`null` pentru clipuri la comandă fără `edit_id`, fără a moșteni montajul ultimei faze active);
+ *  - dacă utilizatorul a selectat o fază care are `Edit` dar încă nu are clip gata, returnează `clip: null`
+ *    cu acel `Edit` și acea fază (Program arată starea de lucru, nu un clip anterior);
+ *  - altfel cade pe cel mai nou clip vizibil și montajul lui, sau pe faza activă dacă nu există clipuri. */
+export function programTarget(
+  state: Pick<State, "clips" | "edits" | "moments"> | null | undefined,
+  selectedClipId: string | null,
+  selectedMomentId: string | null,
+): ProgramTarget {
+  if (!state) return { clip: null, edit: null, moment: null };
+  if (selectedClipId) {
+    const chosen = state.clips.find((c) => c.id === selectedClipId) ?? null;
+    if (chosen) {
+      return {
+        clip: chosen,
+        edit: clipEdit(state, chosen),
+        moment: clipMoment(state, chosen),
+      };
+    }
+  }
+  if (selectedMomentId) {
+    const selMoment = state.moments.find((m) => m.id === selectedMomentId) ?? null;
+    if (selMoment) {
+      const matching = state.clips.filter((c) => c.moment_id === selMoment.id);
+      const viewable = matching.filter((c) => c.status !== "rendering" && c.status !== "rejected");
+      const selClip = viewable[viewable.length - 1] ?? matching.find((c) => c.status === "rendering") ?? null;
+      if (selClip) {
+        return {
+          clip: selClip,
+          edit: clipEdit(state, selClip) ?? (selClip.status === "rendering" ? momentEdit(state, selMoment) : null),
+          moment: selMoment,
+        };
+      }
+      const pendingEdit = momentEdit(state, selMoment);
+      if (pendingEdit) {
+        return { clip: null, edit: pendingEdit, moment: selMoment };
+      }
+    }
+  }
+  const viewable = state.clips.filter((c) => c.status !== "rendering" && c.status !== "rejected");
+  const fallbackClip = viewable[viewable.length - 1] ?? state.clips[state.clips.length - 1] ?? null;
+  if (fallbackClip) {
+    return {
+      clip: fallbackClip,
+      edit: clipEdit(state, fallbackClip),
+      moment: clipMoment(state, fallbackClip),
+    };
+  }
+  const fallbackMoment = activeMoment(state, selectedMomentId);
+  return {
+    clip: null,
+    edit: momentEdit(state, fallbackMoment),
+    moment: fallbackMoment,
+  };
+}
+
+/** Montajul activ pentru „De ce așa” și Cronologie (derivat din selectorul comun `programTarget`). */
 export function activeEdit(
-  state: State | null,
+  state: Pick<State, "clips" | "edits" | "moments"> | null | undefined,
   selectedClipId: string | null,
   selectedMomentId: string | null,
 ): Edit | null {
-  if (!state) return null;
-  const clip = programClip(state, selectedClipId);
-  const selMoment = activeMoment(state, selectedMomentId);
-  if (selMoment) {
-    const selHasViewableClip = state.clips.some(
-      (c) => c.moment_id === selMoment.id && c.status !== "rendering" && c.status !== "rejected",
-    );
-    if (!selHasViewableClip) {
-      const pendingEdit = momentEdit(state, selMoment);
-      if (pendingEdit) return pendingEdit;
-    }
-  }
-  const fromClip = clipEdit(state, clip);
-  if (fromClip) return fromClip;
-  return momentEdit(state, selMoment);
+  return programTarget(state, selectedClipId, selectedMomentId).edit;
+}
+
+/** Poziția curentă (în secunde față de începutul clipului) a `<video>` din Program,
+ *  validată pe perechea (clip, edit), unificată la redare, pauză și la secunda 0. */
+export function playbackOffsetS(
+  pb: { clipId: string | null; currentTime: number | null; playing: boolean },
+  clip: Clip | null,
+  edit: Edit | null,
+): number | null {
+  if (!clip || pb.clipId !== clip.id || pb.currentTime == null || !Number.isFinite(pb.currentTime)) return null;
+  if (edit && clip.edit_id !== edit.id) return null;
+  return Math.max(0, pb.currentTime);
 }
 
 /** Curăță ID-urile interne (ex. „clip-0003 în lucru” → „clip #3 în lucru”) pentru afișare pe proiector. */
@@ -134,7 +196,7 @@ export function formatRenderMessage(msg: string | null | undefined): string {
 
 export interface ProgramWorkState {
   scope: "foreground" | "background";
-  phase: "editing" | "rendering";
+  phase: "editing" | "rendering" | "waiting" | "failed";
   label: string;
   detail: string;
   rawDetail?: string;
@@ -154,13 +216,48 @@ export function programWorkState(
   selectedMomentId: string | null,
 ): ProgramWorkState | null {
   if (!state) return null;
-  const clip = programClip(state, selectedClipId);
-  const selMoment = activeMoment(state, selectedMomentId);
+  const { clip, edit, moment } = programTarget(state, selectedClipId, selectedMomentId);
   const renderProc = state.processes.find((p) => p.name === "render");
-  const renderRunning = renderProc?.state === "running";
+  const renderState = renderProc?.state ?? "idle";
+  const renderRunning = renderState === "running";
+  const renderFailed = renderState === "failed";
   const rawRenderMsg = renderProc?.message?.trim() ?? "";
   const cleanRenderMsg = formatRenderMessage(rawRenderMsg);
-  const hasViewableClip = !!clip && clip.status !== "rendering";
+
+  const editWork = (
+    scope: "foreground" | "background",
+    targetEdit: Edit,
+    targetMoment: Moment | null,
+  ): ProgramWorkState => {
+    if (renderRunning) {
+      return {
+        scope,
+        phase: "rendering",
+        label: "Se randează…",
+        detail: cleanRenderMsg || `${targetEdit.cuts.length} cadre pregătite`,
+        rawDetail: rawRenderMsg || undefined,
+        moment: targetMoment,
+      };
+    }
+    if (renderFailed) {
+      return {
+        scope,
+        phase: "failed",
+        label: "Randare oprită / eșuată",
+        detail: cleanRenderMsg || "Procesul de randare a eșuat",
+        rawDetail: rawRenderMsg || undefined,
+        moment: targetMoment,
+      };
+    }
+    return {
+      scope,
+      phase: "waiting",
+      label: "În așteptarea randării",
+      detail: cleanRenderMsg || `${targetEdit.cuts.length} cadre pregătite`,
+      rawDetail: rawRenderMsg || undefined,
+      moment: targetMoment,
+    };
+  };
 
   if (clip && clip.status === "rendering") {
     return {
@@ -169,34 +266,23 @@ export function programWorkState(
       label: "Se randează…",
       detail: cleanRenderMsg || "Se pregătește clipul 9:16",
       rawDetail: rawRenderMsg || undefined,
-      moment: clipMoment(state, clip),
+      moment,
     };
   }
 
-  if (!hasViewableClip) {
-    const target = selMoment ?? state.moments.find((m) => isEditableMoment(m)) ?? null;
-    if (target) {
-      const targetEdit = momentEdit(state, target);
-      const targetClip = state.clips.find((c) => c.moment_id === target.id && c.status !== "rejected") ?? null;
-      if (targetClip?.status === "rendering" || targetEdit || (renderRunning && !targetClip)) {
-        return {
-          scope: "foreground",
-          phase: "rendering",
-          label: "Se randează…",
-          detail: cleanRenderMsg || (targetEdit ? `${targetEdit.cuts.length} cadre pregătite` : "Se pregătește clipul 9:16"),
-          rawDetail: rawRenderMsg || undefined,
-          moment: target,
-        };
-      }
-      if (isEditableMoment(target) && !targetEdit && !targetClip) {
-        return {
-          scope: "foreground",
-          phase: "editing",
-          label: "Se montează…",
-          detail: "Se aleg cadrele pe bătăi",
-          moment: target,
-        };
-      }
+  if (!clip) {
+    if (edit) {
+      return editWork("foreground", edit, moment);
+    }
+    const targetMoment = moment ?? state.moments.find((m) => isEditableMoment(m)) ?? null;
+    if (targetMoment && isEditableMoment(targetMoment)) {
+      return {
+        scope: "foreground",
+        phase: "editing",
+        label: "Se montează…",
+        detail: "Se aleg cadrele pe bătăi",
+        moment: targetMoment,
+      };
     }
     if (renderRunning) {
       return {
@@ -215,7 +301,7 @@ export function programWorkState(
   const editWithoutReadyClip = state.edits.find(
     (e) => !state.clips.some((c) => c.edit_id === e.id && c.status !== "rendering"),
   ) ?? null;
-  if (renderingClip || editWithoutReadyClip || renderRunning) {
+  if (renderingClip || renderRunning) {
     const m = renderingClip
       ? clipMoment(state, renderingClip)
       : editWithoutReadyClip
@@ -229,6 +315,10 @@ export function programWorkState(
       rawDetail: rawRenderMsg || undefined,
       moment: m,
     };
+  }
+  if (editWithoutReadyClip) {
+    const m = state.moments.find((x) => x.id === editWithoutReadyClip.moment_id) ?? null;
+    return editWork("background", editWithoutReadyClip, m);
   }
 
   const editingMoment = state.moments.find(

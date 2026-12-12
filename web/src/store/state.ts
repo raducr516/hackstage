@@ -7,6 +7,8 @@ import type {
 
 export type Link = "connecting" | "open" | "closed";
 
+export type SelectionSource = "auto" | "manual";
+
 export interface LocalMarker { id: string; t: number; text: string }
 
 let nextLocalMarkerId = 1;
@@ -20,6 +22,10 @@ interface Store {
   selectedClipId: string | null;
   /** faza selectată în cronologie (poate fi și una fără clip încă) */
   selectedMomentId: string | null;
+  /** distinge selecția automată de cea manuală (pentru reconectare `hello` și reluări `clip.created`) */
+  selectionSource: SelectionSource;
+  /** ID-urile clipurilor deja văzute în seara curentă */
+  seenClipIds: string[];
   /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
   localMarkers: LocalMarker[];
   /** salt cerut în Program (clic pe un cadru din cronologie sau din „De ce așa”) */
@@ -152,20 +158,30 @@ export const useGrefier = create<Store>((set) => ({
   lastError: null,
   selectedClipId: null,
   selectedMomentId: null,
+  selectionSource: "auto",
+  seenClipIds: [],
   localMarkers: [],
   programSeek: null,
   selectClip: (id) => set((s) => {
     const clip = id ? s.state?.clips.find((c) => c.id === id) : null;
-    return { selectedClipId: id, selectedMomentId: clip?.moment_id ?? null, programSeek: null };
+    return {
+      selectedClipId: id,
+      selectedMomentId: clip?.moment_id ?? null,
+      selectionSource: id ? "manual" : "auto",
+      programSeek: null,
+    };
   }),
   selectMoment: (id) => set((s) => {
-    if (!id) return { selectedMomentId: null };
+    if (!id) return { selectedMomentId: null, selectionSource: "auto" };
     const matching = s.state?.clips.filter((c) => c.moment_id === id) ?? [];
     const viewable = matching.filter((c) => c.status !== "rendering" && c.status !== "rejected");
     const clip = viewable[viewable.length - 1] ?? matching[matching.length - 1] ?? null;
-    return clip
-      ? { selectedMomentId: id, selectedClipId: clip.id, programSeek: null }
-      : { selectedMomentId: id, programSeek: null };
+    return {
+      selectedMomentId: id,
+      selectedClipId: clip ? clip.id : null,
+      selectionSource: "manual",
+      programSeek: null,
+    };
   }),
   seekProgram: (clipId, offsetS, cutIndex = null, opts) => set((s) => {
     const clip = clipId ? s.state?.clips.find((c) => c.id === clipId) ?? null : null;
@@ -174,6 +190,7 @@ export const useGrefier = create<Store>((set) => ({
     return {
       selectedClipId: clipId,
       selectedMomentId: clip?.moment_id ?? edit?.moment_id ?? (clipId ? null : s.selectedMomentId),
+      selectionSource: "manual",
       programSeek: {
         clipId,
         editId,
@@ -200,10 +217,51 @@ export const useGrefier = create<Store>((set) => ({
       const next = reduce(s.state, ev);
       if (ev.type === "hello") {
         // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic; marcajele locale se golesc la orice hello
-        const fresh = !!s.state && !!next && s.state.clock.started_at !== next.clock.started_at;
-        return fresh
-          ? { state: next, selectedClipId: null, selectedMomentId: null, programSeek: null, localMarkers: [] }
-          : { state: next, localMarkers: [] };
+        const helloClips = next?.clips ?? [];
+        const fresh = !s.state || !next || s.state.clock.started_at !== next.clock.started_at;
+        if (fresh) {
+          return {
+            state: next,
+            selectedClipId: null,
+            selectedMomentId: null,
+            selectionSource: "auto",
+            seenClipIds: helloClips.map((c) => c.id),
+            programSeek: null,
+            localMarkers: [],
+          };
+        }
+        // reconectare în aceeași seară: păstrăm selecția manuală, dar la „auto” sărim la un clip gata/review mai nou
+        const nextSeen = Array.from(new Set([...s.seenClipIds, ...helloClips.map((c) => c.id)]));
+        const latestReady = [...helloClips].reverse().find((c) => c.status === "ready" || c.status === "review") ?? null;
+        if (s.selectionSource === "auto") {
+          if (latestReady && latestReady.id !== s.selectedClipId) {
+            return {
+              state: next,
+              selectedClipId: latestReady.id,
+              selectedMomentId: latestReady.moment_id ?? null,
+              selectionSource: "auto",
+              seenClipIds: nextSeen,
+              programSeek: null,
+              localMarkers: [],
+            };
+          }
+          const stillHasClip = !s.selectedClipId || helloClips.some((c) => c.id === s.selectedClipId);
+          return {
+            state: next,
+            selectedClipId: stillHasClip ? s.selectedClipId : null,
+            seenClipIds: nextSeen,
+            localMarkers: [],
+          };
+        }
+        const stillHasClip = !s.selectedClipId || helloClips.some((c) => c.id === s.selectedClipId);
+        const stillHasMoment = !s.selectedMomentId || next.moments.some((m) => m.id === s.selectedMomentId);
+        return {
+          state: next,
+          selectedClipId: stillHasClip ? s.selectedClipId : null,
+          selectedMomentId: stillHasMoment ? s.selectedMomentId : null,
+          seenClipIds: nextSeen,
+          localMarkers: [],
+        };
       }
       if (ev.type === "moment.created") {
         const m = ev.data as Moment;
@@ -213,16 +271,37 @@ export const useGrefier = create<Store>((set) => ({
       }
       if (ev.type === "clip.created") {
         const c = ev.data as Clip;
-        if (c.status === "ready" || c.status === "review") {
-          return { state: next, selectedClipId: c.id, selectedMomentId: c.moment_id ?? null, programSeek: null };
+        const prev = s.state?.clips.find((x) => x.id === c.id);
+        const alreadySeen = s.seenClipIds.includes(c.id);
+        const nextSeen = alreadySeen ? s.seenClipIds : [...s.seenClipIds, c.id];
+        const isNewReady = (c.status === "ready" || c.status === "review") && (!alreadySeen || prev?.status === "rendering");
+        if (isNewReady) {
+          return {
+            state: next,
+            seenClipIds: nextSeen,
+            selectedClipId: c.id,
+            selectedMomentId: c.moment_id ?? null,
+            selectionSource: "auto",
+            programSeek: null,
+          };
         }
+        return { state: next, seenClipIds: nextSeen };
       }
       if (ev.type === "clip.updated") {
         const c = ev.data as Clip;
         const prev = s.state?.clips.find((x) => x.id === c.id);
+        const nextSeen = s.seenClipIds.includes(c.id) ? s.seenClipIds : [...s.seenClipIds, c.id];
         if (prev?.status === "rendering" && (c.status === "ready" || c.status === "review")) {
-          return { state: next, selectedClipId: c.id, selectedMomentId: c.moment_id ?? null, programSeek: null };
+          return {
+            state: next,
+            seenClipIds: nextSeen,
+            selectedClipId: c.id,
+            selectedMomentId: c.moment_id ?? null,
+            selectionSource: "auto",
+            programSeek: null,
+          };
         }
+        return { state: next, seenClipIds: nextSeen };
       }
       return { state: next };
     });

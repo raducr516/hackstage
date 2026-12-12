@@ -1,7 +1,7 @@
 import { useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
-import { CLIP_STATUS_LABEL, clipMoment, momentTitle, programClip, RIGHTS_SHORT, STATUS_TONE } from "@/lib/derive";
+import { CLIP_STATUS_LABEL, clipMoment, momentTitle, programTarget, RIGHTS_SHORT, STATUS_TONE } from "@/lib/derive";
 import { num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -9,8 +9,9 @@ import { cn } from "@/lib/utils";
 export function ClipListPanel() {
   const state = useGrefier((s) => s.state);
   const selectedId = useGrefier((s) => s.selectedClipId);
+  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
   const select = useGrefier((s) => s.selectClip);
-  const current = programClip(state, selectedId);
+  const current = programTarget(state, selectedId, selectedMomentId).clip;
   const clips = [...(state?.clips ?? [])].reverse();
   const ready = clips.filter((c) => c.status === "ready").length;
 

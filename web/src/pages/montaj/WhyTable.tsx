@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
-import { activeEdit, ANGLE_LABEL, barAt, cutIndexAt, programClip } from "@/lib/derive";
+import { ANGLE_LABEL, barAt, cutIndexAt, playbackOffsetS, programTarget } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -13,35 +13,26 @@ export function WhyPanel() {
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
   const programSeek = useGrefier((s) => s.programSeek);
   const seekProgram = useGrefier((s) => s.seekProgram);
-  const clip = programClip(state, selectedId);
-  const edit = activeEdit(state, selectedId, selectedMomentId);
+  const { clip, edit } = programTarget(state, selectedId, selectedMomentId);
   const [playbackCut, setPlaybackCut] = useState<number | null>(null);
 
-  // Sincronizare inversă la redare: urmărește poziția <video> fără să declanșeze un seek în buclă.
+  // Sincronizare inversă la redare și pauză (inclusiv la t === 0): urmărește poziția <video> fără buclă de seek.
   useEffect(() => {
     const sync = () => {
-      if (!edit || !clip) {
+      const offsetS = playbackOffsetS(getProgramPlayback(), clip, edit);
+      if (!edit || offsetS == null) {
         setPlaybackCut((cur) => (cur === null ? cur : null));
         return;
       }
-      const pb = getProgramPlayback();
-      if (pb.clipId !== clip.id || pb.currentTime == null) {
-        setPlaybackCut((cur) => (cur === null ? cur : null));
-        return;
-      }
-      if (!pb.playing && pb.currentTime <= 0.01) {
-        setPlaybackCut((cur) => (cur === null ? cur : null));
-        return;
-      }
-      const idx = cutIndexAt(edit, pb.currentTime);
+      const idx = cutIndexAt(edit, offsetS);
       setPlaybackCut((cur) => (cur === idx ? cur : idx));
     };
     sync();
     return subscribeProgramPlayback(sync);
   }, [clip, edit]);
 
-  const seekMatches = !!programSeek && (
-    (!!clip && programSeek.clipId === clip.id) || (!!edit && programSeek.editId === edit.id)
+  const seekMatches = !!programSeek && !!edit && (
+    programSeek.editId === edit.id || (!!clip && clip.edit_id === edit.id && programSeek.clipId === clip.id)
   );
   const seekCut = seekMatches ? programSeek.cutIndex : null;
   const activeCut = playbackCut ?? seekCut;
@@ -54,7 +45,7 @@ export function WhyPanel() {
     const offsetS = Math.max(0, startT - edit.clip_start_t);
     const clipForEdit = clip && clip.edit_id === edit.id
       ? clip
-      : state?.clips.find((c) => c.edit_id === edit.id) ?? null;
+      : state?.clips.find((c) => c.edit_id === edit.id && c.status !== "rejected") ?? null;
     seekProgram(clipForEdit?.id ?? null, offsetS, index, { editId: edit.id, focusTimeline: true });
   };
 
@@ -96,26 +87,34 @@ export function WhyPanel() {
                     }
                   }}
                   className={cn(
-                    "cursor-pointer border-b border-rule/80 align-middle outline-none transition-colors focus-visible:bg-panel-2 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
+                    "group cursor-pointer border-b border-rule/80 align-middle outline-none transition-colors focus-visible:bg-panel-2 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent",
                     isActive
-                      ? "bg-accent/[0.16] shadow-[inset_3px_0_0_var(--color-accent)]"
-                      : "hover:bg-panel-2",
+                      ? "bg-accent/20 shadow-[inset_4px_0_0_var(--color-accent)]"
+                      : "even:bg-white/[0.02] hover:bg-panel-2",
                   )}>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-ink-soft">{duration(c.start_t - edit.clip_start_t)}</td>
+                  <td className={cn(
+                    "whitespace-nowrap px-3 py-1.5 transition-colors",
+                    isActive ? "font-semibold text-accent" : "text-ink-soft group-hover:text-accent",
+                  )}>
+                    <span aria-hidden="true" className={cn("mr-1 inline-block text-[13px]", isActive ? "text-accent" : "text-ink-muted/70 group-hover:text-accent")}>▸</span>
+                    {duration(c.start_t - edit.clip_start_t)}
+                  </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-ink">{bar ?? "–"}</td>
                   <td className="whitespace-nowrap px-2 py-1.5">
                     <span className="font-semibold text-ink">{ANGLE_LABEL[c.angle] ?? c.angle}</span>
-                    <span className="ml-2 text-[13px] text-ink-muted">{sourceName(c.source_id)}</span>
+                    <span className="ml-2 text-sm text-ink-soft">{sourceName(c.source_id)}</span>
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.beats, c.beats % 1 ? 1 : 0)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.end_t - c.start_t, 2)}</td>
-                  <td className="px-3 py-1.5 text-ink-soft">
-                    {c.reason}
-                    {c.borrowed && state && (
-                      <StatusBadge testId="borrowed" tone="warn" className="ml-2">
-                        împrumutat · {wallClock(state.clock.started_at, c.start_t)}
-                      </StatusBadge>
-                    )}
+                  <td className="px-3 py-1.5 text-ink">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span>{c.reason}</span>
+                      {c.borrowed && state && (
+                        <StatusBadge testId="borrowed" tone="warn">
+                          împrumutat · {wallClock(state.clock.started_at, c.start_t)}
+                        </StatusBadge>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

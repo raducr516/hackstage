@@ -3,7 +3,7 @@ import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { createMarker, mediaUrl } from "@/lib/api";
-import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle } from "@/lib/derive";
+import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle, playbackOffsetS, programTarget } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -108,27 +108,16 @@ export function TimelinePanel() {
     };
   }, [startedAt]);
 
-  const clip = useMemo(() => {
-    if (!clips) return null;
-    if (selectedClipId) {
-      const c = clips.find((x) => x.id === selectedClipId);
-      if (c) return c;
-    }
-    const viewable = clips.filter((c) => c.status !== "rendering" && c.status !== "rejected");
-    return viewable[viewable.length - 1] ?? clips[clips.length - 1] ?? null;
-  }, [clips, selectedClipId]);
-
-  const edit = useMemo(() => {
-    if (!edits) return null;
-    if (clip?.edit_id) {
-      const fromClip = edits.find((e) => e.id === clip.edit_id);
-      if (fromClip) return fromClip;
-    }
-    const m = activeMoment(moments ? { moments } : null, selectedMomentId);
-    if (!m) return null;
-    const matches = edits.filter((e) => e.moment_id === m.id);
-    return matches[matches.length - 1] ?? null;
-  }, [edits, clip, moments, selectedMomentId]);
+  const target = useMemo(
+    () => programTarget(
+      clips && edits && moments ? { clips, edits, moments } : null,
+      selectedClipId,
+      selectedMomentId,
+    ),
+    [clips, edits, moments, selectedClipId, selectedMomentId],
+  );
+  const clip = target.clip;
+  const edit = target.edit;
 
   const [mode, setMode] = useState<Mode>("evening");
   const effectiveMode: Mode = mode === "clip" && !clip && !edit ? "evening" : mode;
@@ -136,9 +125,11 @@ export function TimelinePanel() {
     () => activeMoment(moments ? { moments } : null, selectedMomentId)?.id ?? null,
     [moments, selectedMomentId],
   );
-  const selectedCutId = edit && programSeek && programSeek.cutIndex != null && (
-    (clip && programSeek.clipId === clip.id) || programSeek.editId === edit.id
-  )
+  const seekMatches = !!programSeek && (
+    (!!clip && programSeek.clipId === clip.id && (!programSeek.editId || (!!edit && clip.edit_id === edit.id && programSeek.editId === edit.id)))
+    || (!clip && !!edit && programSeek.editId === edit.id)
+  );
+  const selectedCutId = edit && seekMatches && programSeek.cutIndex != null
     ? `${edit.id}#${programSeek.cutIndex}` : null;
 
   // La clic pe un rând din „De ce așa”, comutăm automat Cronologia pe „Clipul” ca evidențierea cadrului să fie vizibilă
@@ -180,8 +171,8 @@ export function TimelinePanel() {
     [size.h, rows],
   );
 
-  // resetăm auto-fit când schimbăm modul, clipul în modul „clipul” sau seara
-  const clipKey = effectiveMode === "clip" ? clip?.id ?? "" : "";
+  // resetăm auto-fit când schimbăm modul, clipul/montajul în modul „clipul” sau seara
+  const clipKey = effectiveMode === "clip" ? (clip?.id ?? edit?.id ?? "") : "";
   useEffect(() => { autoFitRef.current = true; }, [effectiveMode, clipKey, startedAt]);
 
   // invalidăm cache-ul miniaturilor la schimbarea serii (started_at)
@@ -271,18 +262,18 @@ export function TimelinePanel() {
       return null;
     };
 
-    const pb = getProgramPlayback();
+    const pbOffset = playbackOffsetS(getProgramPlayback(), clip, edit);
     const playhead = effectiveMode === "clip"
-      ? (clip && pb.clipId === clip.id && pb.currentTime != null
-        ? scene.start + pb.currentTime
-        : programSeek && ((clip && programSeek.clipId === clip.id) || (edit && programSeek.editId === edit.id))
+      ? (pbOffset != null
+        ? scene.start + pbOffset
+        : seekMatches && programSeek
           ? scene.start + programSeek.offsetS
           : nowT >= scene.start && nowT <= scene.end
             ? nowT
             : scene.start)
       : nowT;
-    const liveCutIdx = effectiveMode === "clip" && edit && clip && pb.clipId === clip.id && pb.currentTime != null && pb.playing
-      ? cutIndexAt(edit, pb.currentTime)
+    const liveCutIdx = effectiveMode === "clip" && edit && pbOffset != null
+      ? cutIndexAt(edit, pbOffset)
       : null;
     const highlightedCutId = liveCutIdx != null && edit ? `${edit.id}#${liveCutIdx}` : selectedCutId;
 
@@ -300,7 +291,7 @@ export function TimelinePanel() {
       thumb,
     });
     ctx.restore();
-  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, edit, programSeek, activeMomentId, selectedCutId]);
+  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, edit, programSeek, seekMatches, activeMomentId, selectedCutId]);
 
   useEffect(() => {
     drawNowRef.current = drawNow;
@@ -410,8 +401,16 @@ export function TimelinePanel() {
       if (m) selectMoment(m.id);
       return;
     }
-    if (hit.kind === "cut" && scene.clip) {
-      seekProgram(scene.clip.id, Math.max(0, hit.t0 - scene.start), hit.block?.cutIndex ?? null);
+    if (hit.kind === "cut" && (scene.clip || scene.edit)) {
+      const targetClipId = scene.clip && (!scene.edit || scene.clip.edit_id === scene.edit.id)
+        ? scene.clip.id
+        : null;
+      seekProgram(
+        targetClipId,
+        Math.max(0, hit.t0 - scene.start),
+        hit.block?.cutIndex ?? null,
+        { editId: scene.edit?.id ?? null },
+      );
       return;
     }
     if (hit.kind === "shot" && hit.block) {
@@ -424,12 +423,10 @@ export function TimelinePanel() {
           (c) => c.source_id === sourceId && t >= c.start_t - 1e-3 && t <= c.end_t + 1e-3,
         );
         if (cutIdx < 0) continue;
-        const matchClip = clips.find((c) => c.edit_id === e.id);
-        if (matchClip) {
-          const clamped = Math.max(e.clip_start_t, Math.min(e.clip_end_t, t));
-          seekProgram(matchClip.id, clamped - e.clip_start_t, cutIdx);
-          return;
-        }
+        const matchClip = clips.find((c) => c.edit_id === e.id && c.status !== "rejected") ?? null;
+        const clamped = Math.max(e.clip_start_t, Math.min(e.clip_end_t, t));
+        seekProgram(matchClip?.id ?? null, clamped - e.clip_start_t, cutIdx, { editId: e.id });
+        return;
       }
       const matchSingle = clips.find(
         (c) => !c.edit_id && c.source_id === sourceId && c.start_t != null && c.end_t != null && t >= c.start_t && t <= c.end_t,
@@ -518,18 +515,22 @@ export function TimelinePanel() {
     (window as unknown as { __timeline?: unknown }).__timeline = {
       getState: () => {
         const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
-        const pb = getProgramPlayback();
+        const pbOffset = playbackOffsetS(getProgramPlayback(), clip, edit);
         const playhead = scene
           ? (effectiveMode === "clip"
-            ? (clip && pb.clipId === clip.id && pb.currentTime != null
-              ? scene.start + pb.currentTime
-              : clip && programSeek?.clipId === clip.id
+            ? (pbOffset != null
+              ? scene.start + pbOffset
+              : seekMatches && programSeek
                 ? scene.start + programSeek.offsetS
                 : nowT >= scene.start && nowT <= scene.end
                   ? nowT
                   : scene.start)
             : nowT)
           : null;
+        const liveCutIdx = effectiveMode === "clip" && edit && pbOffset != null
+          ? cutIndexAt(edit, pbOffset)
+          : null;
+        const highlightedCutId = liveCutIdx != null && edit ? `${edit.id}#${liveCutIdx}` : selectedCutId;
         return {
           mode: effectiveMode,
           view: { ...viewRef.current },
@@ -539,6 +540,7 @@ export function TimelinePanel() {
           rows,
           hits: hitsRef.current,
           activeMomentId,
+          highlightedCutId,
           rulerBars: scene ? clipRulerBars(scene, viewRef.current, size.w) : [],
           scene: scene ? { ...scene, end: effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end } : null,
           playhead,
@@ -548,16 +550,16 @@ export function TimelinePanel() {
       setMode: (m: Mode) => setMode(m),
       paintNow: () => drawNow(),
     };
-  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, programSeek, activeMomentId, drawNow]);
+  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, edit, programSeek, seekMatches, activeMomentId, selectedCutId, drawNow]);
 
   return (
     <PanelFrame testId="panel-timeline"
       title={
         <>
           Cronologie
-          {effectiveMode === "clip" && clip && (
+          {effectiveMode === "clip" && (edit || clip) && (
             <span className="tabular ml-2 text-sm font-semibold text-ink-muted">
-              {edit ? `${edit.cuts.length} cadre · ${num(edit.clip_end_t - edit.clip_start_t, 1)} s` : `${num(clip.duration_s, 1)} s`}
+              {edit ? `${edit.cuts.length} cadre · ${num(edit.clip_end_t - edit.clip_start_t, 1)} s` : clip ? `${num(clip.duration_s, 1)} s` : ""}
             </span>
           )}
         </>

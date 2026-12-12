@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, Film, Loader2, Smartphone, X } from "lucide-react";
+import { AlertTriangle, Check, Clock, Film, Loader2, Smartphone, X } from "lucide-react";
 import { setProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
-  activeEdit, ANGLE_LABEL, CLIP_STATUS_LABEL, clipMoment, momentTitle, programClip,
+  ANGLE_LABEL, CLIP_STATUS_LABEL, momentTitle, programTarget,
   programWorkState, RIGHTS_SHORT, STATUS_TONE, type ProgramWorkState,
 } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
@@ -34,9 +34,11 @@ function SafeZones() {
   );
 }
 
-function ClipMonitor({ clip, title, guides, seek, cutLabel, work }: {
+function ClipMonitor({ clip, title, guides, seek, videoSeek, cutLabel, work }: {
   clip: Clip | null; title: string; guides: boolean;
-  seek: { offsetS: number; nonce: number } | null; cutLabel: string | null;
+  seek: { offsetS: number; nonce: number } | null;
+  videoSeek: { offsetS: number; nonce: number } | null;
+  cutLabel: string | null;
   work: ProgramWorkState | null;
 }) {
   const [broken, setBroken] = useState(false);
@@ -45,10 +47,12 @@ function ClipMonitor({ clip, title, guides, seek, cutLabel, work }: {
   // material organizator: doar previzualizare, fără descărcare din controalele native
   const preview = clip?.rights === "organizer_preview";
   const fgWork = work?.scope === "foreground" ? work : null;
+  const videoVisible = !!clip && !!src && !broken && !fgWork;
+
   useEffect(() => setBroken(false), [clip?.id, src]);
   useEffect(() => {
     const clipId = clip?.id ?? null;
-    if (!src || broken) {
+    if (!videoVisible) {
       setProgramPlayback(clipId, null, false);
       return;
     }
@@ -109,35 +113,41 @@ function ClipMonitor({ clip, title, guides, seek, cutLabel, work }: {
       v.removeEventListener("ended", onPauseOrEnd);
       setProgramPlayback(null, null, false);
     };
-  }, [clip?.id, src, broken]);
+  }, [clip?.id, src, videoVisible]);
 
   useEffect(() => {
-    if (!seek) return;
+    if (!videoSeek || !videoVisible) return;
     const v = videoRef.current;
     if (!v) return;
     const jump = () => {
-      v.currentTime = seek.offsetS;
-      if (clip?.id) setProgramPlayback(clip.id, seek.offsetS, !v.paused && !v.ended);
+      v.currentTime = videoSeek.offsetS;
+      if (clip?.id) setProgramPlayback(clip.id, videoSeek.offsetS, !v.paused && !v.ended);
     };
     if (v.readyState >= 1) jump();
     else { v.addEventListener("loadedmetadata", jump, { once: true }); return () => v.removeEventListener("loadedmetadata", jump); }
-  }, [seek, clip?.id]);
+  }, [videoSeek, clip?.id, videoVisible]);
 
   return (
     <div data-testid="program-monitor" data-seek-s={seek ? seek.offsetS.toFixed(2) : undefined} className="relative aspect-[9/16] h-[min(calc(100cqh-24px),calc((100cqw-340px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)]">
-      {src && !broken && !fgWork ? (
+      {videoVisible && src ? (
         <video ref={videoRef} key={`${clip?.id ?? ""}:${src}`} data-testid="program-video" src={src} poster={mediaUrl(clip?.files.poster) ?? undefined}
           controls playsInline onError={() => setBroken(true)}
           controlsList={preview ? "nodownload noplaybackrate" : undefined} disablePictureInPicture={preview}
           onContextMenu={preview ? (e) => e.preventDefault() : undefined} className="absolute inset-0 size-full object-contain" />
       ) : fgWork ? (
-        <div data-testid="program-work-state" title={fgWork.rawDetail ?? fgWork.detail}
-          className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center">
-          <Loader2 className="size-7 animate-spin text-accent" />
-          <span className="text-base font-bold text-ink">{fgWork.label}</span>
-          {fgWork.detail && <span className="text-sm text-ink-soft">{fgWork.detail}</span>}
+        <div data-testid="program-work-state" data-work-phase={fgWork.phase} title={fgWork.rawDetail ?? fgWork.detail}
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+          {fgWork.phase === "failed" ? (
+            <AlertTriangle className="size-9 text-bad" />
+          ) : fgWork.phase === "waiting" ? (
+            <Clock className="size-9 text-ink-soft" />
+          ) : (
+            <Loader2 className="size-9 animate-spin text-accent" />
+          )}
+          <span className="text-xl font-extrabold leading-tight text-ink">{fgWork.label}</span>
+          {fgWork.detail && <span className="text-[15px] text-ink-soft">{fgWork.detail}</span>}
           {cutLabel && (
-            <span data-testid="program-cut-info" className="tabular rounded bg-panel-2 px-2 py-0.5 text-[13px] font-semibold text-ink ring-1 ring-rule">
+            <span data-testid="program-cut-info" className="tabular rounded bg-panel-2 px-2.5 py-0.5 text-sm font-semibold text-ink ring-1 ring-rule">
               {cutLabel}
             </span>
           )}
@@ -153,7 +163,7 @@ function ClipMonitor({ clip, title, guides, seek, cutLabel, work }: {
           )}
         </div>
       )}
-      {clip && src && !broken && !fgWork && (
+      {videoVisible && (
         <p data-overlay className="pointer-events-none absolute left-[8%] right-[16%] top-[12%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
           {title}
         </p>
@@ -169,12 +179,18 @@ export function ProgramPanel() {
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
   const programSeek = useGrefier((s) => s.programSeek);
   const apply = useGrefier((s) => s.apply);
-  const clip = programClip(state, selectedId);
+  const target = programTarget(state, selectedId, selectedMomentId);
+  const clip = target.clip;
+  const edit = target.edit;
   const work = programWorkState(state, selectedId, selectedMomentId);
-  const moment = clipMoment(state, clip) ?? (work?.scope === "foreground" ? work.moment : null);
-  const edit = activeEdit(state, selectedId, selectedMomentId);
+  const moment = target.moment ?? (work?.scope === "foreground" ? work.moment : null);
   const title = momentTitle(moment, clip);
-  const seek = programSeek && ((clip && programSeek.clipId === clip.id) || (edit && programSeek.editId === edit.id))
+  const seekMatchesClip = !!programSeek && !!clip && programSeek.clipId === clip.id && (
+    !programSeek.editId || (!!edit && clip.edit_id === edit.id && programSeek.editId === edit.id)
+  );
+  const seekMatchesEditOnly = !!programSeek && !clip && !!edit && programSeek.editId === edit.id;
+  const seek = seekMatchesClip || seekMatchesEditOnly ? programSeek : null;
+  const videoSeek = seekMatchesClip && (!programSeek.editId || (!!clip && !!edit && clip.edit_id === edit.id))
     ? programSeek
     : null;
   const cut = seek && edit && seek.cutIndex != null ? edit.cuts[seek.cutIndex] : null;
@@ -182,45 +198,63 @@ export function ProgramPanel() {
     ? cut ? `${duration(seek.offsetS)} · ${ANGLE_LABEL[cut.angle] ?? cut.angle}` : `Poziție ${duration(seek.offsetS)}`
     : null;
   const [guides, setGuides] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
-  const [note, setNote] = useState<string | null>(null);
+  const startedAt = state?.clock.started_at ?? "";
+  const decisionKey = clip && startedAt ? `${startedAt}::${clip.id}` : null;
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set());
+  const [noteState, setNoteState] = useState<{ key: string; text: string } | null>(null);
+  const busy = !!decisionKey && busyKeys.has(decisionKey);
+  const note = noteState && decisionKey && noteState.key === decisionKey ? noteState.text : null;
   const example = state?.clock.mode === "example";
   const canDecide = !!clip && clip.status !== "rendering" && clip.status !== "sent" && !busy;
   const approved = clip?.status === "approved";
   const rejected = clip?.status === "rejected";
   const bgWork = work?.scope === "background" ? work : null;
 
-  useEffect(() => {
-    setNote(null);
-  }, [clip?.id, state?.clock.started_at]);
-
   const decide = useCallback(async (kind: "approve" | "reject") => {
-    if (!clip || !canDecide || busyRef.current) return;
-    setNote(null);
+    if (!clip || !decisionKey || !canDecide || inFlightRef.current.has(decisionKey)) return;
+    const reqKey = decisionKey;
+    const reqClip = clip;
+    const reqStartedAt = startedAt;
+    const reqNowT = state?.clock.now_t ?? 0;
+    setNoteState((cur) => (cur?.key === reqKey ? null : cur));
     const status: ClipStatus = kind === "approve" ? "approved" : "rejected";
-    if (clip.status === status) return;
+    if (reqClip.status === status) return;
     if (example) {
       // modul exemplu nu are comenzi (contract §5): schimbarea rămâne doar în interfață
-      apply({ type: "clip.updated", seq: -1, t: state?.clock.now_t ?? 0, data: { ...clip, status } });
-      setNote("Mod exemplu: schimbarea rămâne doar pe ecran.");
+      apply({ type: "clip.updated", seq: -1, t: reqNowT, data: { ...reqClip, status } });
+      setNoteState({ key: reqKey, text: "Mod exemplu: schimbarea rămâne doar pe ecran." });
       return;
     }
-    busyRef.current = true;
-    setBusy(true);
+    inFlightRef.current.add(reqKey);
+    setBusyKeys((cur) => {
+      const next = new Set(cur);
+      next.add(reqKey);
+      return next;
+    });
     try {
-      const updated = await (kind === "approve" ? approveClip(clip.id) : rejectClip(clip.id));
+      const updated = await (kind === "approve" ? approveClip(reqClip.id) : rejectClip(reqClip.id));
+      const curState = useGrefier.getState().state;
+      if (!curState || curState.clock.started_at !== reqStartedAt) return;
       // WebSocket-ul e autoritar: dacă un clip.updated a venit cât a durat cererea,
       // răspunsul HTTP (mai vechi) nu îl mai suprascrie
-      const now = useGrefier.getState().state?.clips.find((c) => c.id === clip.id);
-      if (now === clip) apply({ type: "clip.updated", seq: -1, t: state?.clock.now_t ?? 0, data: updated });
+      const now = curState.clips.find((c) => c.id === reqClip.id);
+      if (now === reqClip) apply({ type: "clip.updated", seq: -1, t: curState.clock.now_t ?? reqNowT, data: updated });
     } catch (e) {
-      setNote((e as Error).message);
+      const curState = useGrefier.getState().state;
+      if (curState?.clock.started_at === reqStartedAt) {
+        setNoteState({ key: reqKey, text: (e as Error).message });
+      }
     } finally {
-      busyRef.current = false;
-      setBusy(false);
+      inFlightRef.current.delete(reqKey);
+      setBusyKeys((cur) => {
+        if (!cur.has(reqKey)) return cur;
+        const next = new Set(cur);
+        next.delete(reqKey);
+        return next;
+      });
     }
-  }, [clip, canDecide, example, apply, state?.clock.now_t]);
+  }, [clip, decisionKey, canDecide, startedAt, example, apply, state?.clock.now_t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -236,15 +270,30 @@ export function ProgramPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [decide]);
 
+  const bgText = bgWork
+    ? (bgWork.detail ? `${bgWork.label.replace(/…$/, "")}: ${bgWork.detail}` : bgWork.label)
+    : "";
+
   return (
     <PanelFrame testId="panel-program" dataClipId={clip?.id} title={<>Program{clip && <span className="tabular ml-2 font-semibold text-ink-muted">{wallClock(clip.created_at)} · {num(clip.duration_s, 1)} s</span>}</>}
       aside={
         <div className="flex items-center gap-3">
           {bgWork && (
-            <span data-testid="program-bg-work" title={bgWork.rawDetail ?? bgWork.detail}
-              className="inline-flex max-w-[240px] items-center gap-1.5 truncate rounded bg-panel-2 px-2 py-0.5 text-[13px] font-semibold text-accent ring-1 ring-inset ring-accent/40">
-              <Loader2 className="size-3.5 shrink-0 animate-spin" />
-              <span className="truncate">{bgWork.detail ? `${bgWork.label} · ${bgWork.detail}` : bgWork.label}</span>
+            <span data-testid="program-bg-work" data-work-phase={bgWork.phase} title={bgWork.rawDetail ?? bgWork.detail}
+              className={cn(
+                "inline-flex max-w-[260px] items-center gap-1.5 truncate rounded bg-panel-2 px-2.5 py-0.5 text-sm font-semibold ring-1 ring-inset",
+                bgWork.phase === "failed"
+                  ? "text-bad ring-bad/40"
+                  : "text-ink-soft ring-white/20",
+              )}>
+              {bgWork.phase === "failed" ? (
+                <AlertTriangle className="size-3.5 shrink-0 text-bad" />
+              ) : bgWork.phase === "waiting" ? (
+                <Clock className="size-3.5 shrink-0 text-ink-soft" />
+              ) : (
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-ink-soft" />
+              )}
+              <span className="truncate">{bgText}</span>
             </span>
           )}
           <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-ink-soft">
@@ -257,19 +306,25 @@ export function ProgramPanel() {
       <div className="h-full [container-type:size]">
       <div className="flex h-full min-h-0 gap-4 p-3">
         <div className="flex h-full min-h-0 shrink-0 items-start justify-center">
-          <ClipMonitor clip={clip} title={title} guides={guides} seek={seek} cutLabel={cutLabel} work={work} />
+          <ClipMonitor clip={clip} title={title} guides={guides} seek={seek} videoSeek={videoSeek} cutLabel={cutLabel} work={work} />
         </div>
 
         <div className="flex min-w-[300px] flex-1 flex-col gap-4 overflow-y-auto">
           <div className="flex flex-col gap-1.5">
             <h3 data-testid="moment-title" className="text-xl font-extrabold leading-tight text-balance text-ink">{title}</h3>
             {clip && (
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <StatusBadge testId="clip-status" tone={STATUS_TONE[clip.status]}>{CLIP_STATUS_LABEL[clip.status]}</StatusBadge>
-                <span title={RIGHTS_LABEL[clip.rights]} className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
-                <span className="tabular text-ink-muted">{num(clip.duration_s, 1)} s</span>
-                <span data-testid="ai-disclosure" className="text-[13px] text-ink-muted">· Montat automat cu AI</span>
-              </div>
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <StatusBadge testId="clip-status" tone={STATUS_TONE[clip.status]}>{CLIP_STATUS_LABEL[clip.status]}</StatusBadge>
+                  <span title={RIGHTS_LABEL[clip.rights]} className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
+                  <span className="tabular text-ink-muted">{num(clip.duration_s, 1)} s</span>
+                </div>
+                <div className="flex">
+                  <span data-testid="ai-disclosure" className="rounded px-2 py-0.5 text-sm text-ink-soft ring-1 ring-inset ring-rule/70">
+                    Montat automat cu AI
+                  </span>
+                </div>
+              </>
             )}
           </div>
 
