@@ -267,7 +267,7 @@ export function ProgramPanel() {
     : "";
 
   return (
-    <PanelFrame testId="panel-program" dataClipId={clip?.id} title={<>Program{clip && <span className="tabular ml-2 font-semibold text-ink-muted">{wallClock(clip.created_at)} · {num(clip.duration_s, 1)} s</span>}</>}
+    <PanelFrame testId="panel-program" dataClipId={clip?.id} title={<>Program{clip && <span className="created tabular ml-2 font-semibold text-ink-muted">{wallClock(clip.created_at)} · {num(clip.duration_s, 1)} s</span>}</>}
       aside={
         <div className="flex items-center gap-2 2xl:gap-3">
           {bgWork && (
@@ -296,18 +296,18 @@ export function ProgramPanel() {
       }>
       {/* containerul dă monitorului înălțimea: 9:16 cât încape, cu coloana de scor min 260 px (<2xl) / 280 px (2xl) */}
       <div className="h-full [container-type:size]">
-      <div className="flex h-full min-h-0 gap-3 p-2.5 2xl:gap-4 2xl:p-3">
+      <div className="programGrid flex h-full min-h-0 gap-3 p-2.5 2xl:gap-4 2xl:p-3">
         <div className="flex h-full min-h-0 shrink-0 items-start justify-center">
           <ClipMonitor clip={clip} title={title} guides={guides} seek={seek} videoSeek={videoSeek} cutLabel={cutLabel} work={work} />
         </div>
 
-        <div className="flex min-w-[260px] flex-1 flex-col gap-2.5 overflow-y-auto 2xl:min-w-[280px] 2xl:gap-4">
+        <div className="inspector flex min-w-[260px] flex-1 flex-col gap-2.5 overflow-y-auto 2xl:min-w-[280px] 2xl:gap-4">
           <div className="flex flex-col gap-1 2xl:gap-1.5">
-            <h3 data-testid="moment-title" className="text-lg font-extrabold leading-tight text-balance text-ink 2xl:text-xl">{title}</h3>
+            <h3 key={clip?.id} data-testid="moment-title" className="text-lg font-extrabold leading-tight text-balance text-ink 2xl:text-xl">{title}</h3>
             {clip && (
               <>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <StatusBadge testId="clip-status" tone={STATUS_TONE[clip.status]}>{CLIP_STATUS_LABEL[clip.status]}</StatusBadge>
+                  <StatusBadge key={clip.status} testId="clip-status" tone={STATUS_TONE[clip.status]}>{CLIP_STATUS_LABEL[clip.status]}</StatusBadge>
                   <span title={RIGHTS_LABEL[clip.rights]} className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
                   <span className="tabular text-ink-muted">{num(clip.duration_s, 1)} s</span>
                 </div>
@@ -356,7 +356,7 @@ export function ProgramPanel() {
             clip && <p className="text-ink-muted">Clip tăiat la cerere, fără fază: nu are scor.</p>
           )}
 
-          <div className="flex flex-col gap-1.5 border-t border-rule pt-2.5 2xl:gap-2 2xl:pt-4">
+          <div className="decisions flex flex-col gap-1.5 border-t border-rule pt-2.5 2xl:gap-2 2xl:pt-4">
             <div className="flex gap-1.5 2xl:gap-2">
               {approved ? (
                 <button data-testid="approve" disabled

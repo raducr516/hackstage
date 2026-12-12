@@ -93,6 +93,7 @@ function SyncedSourceVideo({
       srcVid.pause();
       syncSeek();
     };
+    if (!clipVid.paused) onPlay();
     clipVid.addEventListener("play", onPlay);
     clipVid.addEventListener("pause", onPause);
     clipVid.addEventListener("seeked", syncSeek);

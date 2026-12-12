@@ -54,7 +54,6 @@ export function Perete() {
   const state = useGrefier((s) => s.state);
   const link = useGrefier((s) => s.link);
   const selectClip = useGrefier((s) => s.selectClip);
-  const selectMoment = useGrefier((s) => s.selectMoment);
 
   const [statusFilter, setStatusFilter] = useState<WallStatusFilter>("all");
   const [sortKey, setSortKey] = useState<WallSortKey>("newest");
@@ -131,9 +130,8 @@ export function Perete() {
   }, [isFullscreen, previewClipId, toggleFullscreen]);
 
   const handleOpenInMontaj = useCallback(
-    (clipId: string, momentId: string | null) => {
+    (clipId: string) => {
       selectClip(clipId);
-      if (momentId) selectMoment(momentId);
       setPreviewClipId(null);
       if (isFullscreen && document.fullscreenElement) {
         void document.exitFullscreen().catch(() => {});
@@ -141,7 +139,7 @@ export function Perete() {
       setIsFullscreen(false);
       navigate("/montaj");
     },
-    [isFullscreen, navigate, selectClip, selectMoment],
+    [isFullscreen, navigate, selectClip],
   );
 
   const handleLocalStatusChange = useCallback((clipId: string, status: "approved" | "rejected") => {

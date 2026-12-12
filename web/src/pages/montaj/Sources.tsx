@@ -42,10 +42,10 @@ function proxySpan(segments: Segment[], id: string): { first: number; last: numb
   return first === Infinity ? null : { first, last };
 }
 
-function Monitor({ src, span, startedAt, example, single }: {
+function Monitor({ src, span, startedAt, example, single, selected, toggle, position }: {
   src: Source; span: { first: number; last: number } | null; startedAt: string | null; example: boolean;
   /** o singură coloană (≤ 3 surse): monitorul se micșorează ca toate trei să încapă pe înălțime */
-  single: boolean;
+  single: boolean; selected: boolean; toggle: () => void; position: number;
 }) {
   const [live, setLive] = useState(false);
   const [pos, setPos] = useState<number | null>(null);
@@ -69,7 +69,22 @@ function Monitor({ src, span, startedAt, example, single }: {
   const offsetInBadge = !src.sync_reference && src.sync_state === "locked";
 
   return (
-    <article data-testid={`monitor-${src.id}`} className="flex min-w-0 flex-col gap-1.5">
+    <article
+      data-expanded={selected}
+      role="button"
+      aria-pressed={selected}
+      tabIndex={0}
+      title={selected ? "Arată toate sursele" : "Mărește sursa"}
+      onClick={toggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggle();
+        }
+      }}
+      data-testid={`monitor-${src.id}`}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
       <div className={cn("relative aspect-video overflow-hidden rounded-sm bg-black ring-1 ring-white/15", single && "mx-auto w-[min(100%,calc(((100cqh-64px)/3-62px)*16/9))]")}>
         <HlsVideo src={url} onState={onState} onTime={setPos} className="absolute inset-0 size-full object-cover" />
         {!live && (
@@ -79,7 +94,7 @@ function Monitor({ src, span, startedAt, example, single }: {
           </div>
         )}
         <span data-overlay className="absolute left-1.5 top-1.5 rounded-sm bg-black/70 px-1.5 py-0.5 text-[13px] font-semibold text-ink-soft">
-          {ANGLE_LABEL[src.angle]}
+          {String(position).padStart(2, "0")} {ANGLE_LABEL[src.angle]}
         </span>
         {frameTime && (
           <span data-overlay data-testid="frame-time" title={live ? "Ora cadrului" : "Ora ultimului cadru"} className="tabular absolute bottom-1.5 right-1.5 rounded-sm bg-black/70 px-1.5 py-0.5 text-sm font-semibold text-ink">
@@ -187,9 +202,11 @@ export function SourcesPanel() {
   const spans = useMemo(() => new Map(sources.map((s) => [s.id, proxySpan(segments, s.id)])), [sources, segments]);
   const locked = sources.filter((s) => s.sync_state === "locked").length;
   const single = sources.length <= 3;
+  const [picked, setPicked] = useState("");
+  const focus = sources.find((s) => s.id === picked);
 
   return (
-    <PanelFrame testId="panel-sources" title="Surse sincronizate"
+    <PanelFrame testId="panel-sources" title="Surse"
       aside={
         <>
           <span className="tabular shrink-0" title={`${locked} din ${sources.length} prinse`}>{locked}/{sources.length}</span>
@@ -209,8 +226,20 @@ export function SourcesPanel() {
           </div>
         ) : (
           <div className="min-h-0 flex-1 [container-type:size]">
-            <div className={cn("grid h-full gap-x-3 gap-y-4 overflow-x-hidden overflow-y-auto p-3 2xl:gap-y-5", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>
-              {sources.map((s) => <Monitor key={`${startedAt}:${s.id}`} src={s} span={spans.get(s.id) ?? null} startedAt={startedAt} example={example} single={single} />)}
+            <div className={cn("cameras grid h-full gap-x-3 gap-y-4 overflow-x-hidden overflow-y-auto p-3 2xl:gap-y-5", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>
+              {sources.map((s, i) => (
+                <Monitor
+                  selected={focus === s}
+                  position={i + 1}
+                  toggle={() => setPicked(focus === s ? "" : s.id)}
+                  key={`${startedAt}:${s.id}`}
+                  src={s}
+                  span={spans.get(s.id) ?? null}
+                  startedAt={startedAt}
+                  example={example}
+                  single={single}
+                />
+              ))}
             </div>
           </div>
         )}

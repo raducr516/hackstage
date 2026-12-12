@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
-  AlertTriangle, Circle, Clapperboard, Keyboard, Maximize2, Minimize2, QrCode, Radio, RefreshCw, Wallet, X,
+  AlertTriangle, AudioLines, Captions, ChartNoAxesColumn, Circle, Clapperboard, Keyboard, LayoutGrid, Maximize2, Minimize2, PanelsTopLeft, QrCode, Radio, RefreshCw, Send, Settings2, Wallet, X,
 } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { PROCESS_LABEL, type ProcessState } from "@/lib/contract";
@@ -18,6 +18,10 @@ const PROC_COLOR: Record<ProcessState, string> = {
 const PROC_STATE: Record<ProcessState, string> = {
   running: "merge", idle: "în așteptare", stopped: "oprit", failed: "căzut",
 };
+
+const TAB_ICONS = [
+  PanelsTopLeft, AudioLines, Captions, Send, LayoutGrid, Settings2, ChartNoAxesColumn,
+];
 
 export function TopBar({
   isFullscreen = false,
@@ -55,9 +59,13 @@ export function TopBar({
     .join(" · ");
 
   return (
-    <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-panel px-3 text-[15px] 2xl:gap-6 2xl:px-4">
+    <>
+    <header data-testid="topbar" className="mast flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-panel px-3 text-[15px] 2xl:gap-6 2xl:px-4">
       <div className="flex min-w-0 shrink items-center gap-2.5 2xl:gap-3">
-        <span className="whitespace-nowrap text-lg font-extrabold tracking-tight text-accent">Grefier</span>
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="var(--color-accent)" aria-hidden className="shrink-0">
+          <path d="M1 4h11L1 22zm14 0h10L14 22H4zm10 5v13h-8z" />
+        </svg>
+        <span className="brand whitespace-nowrap text-lg font-extrabold tracking-tight text-accent">Grefier</span>
         <span aria-hidden className="h-4 w-px shrink-0 bg-rule" />
         <span
           data-testid="evening-name"
@@ -69,15 +77,19 @@ export function TopBar({
       </div>
 
       <nav className="flex shrink-0 items-center gap-0.5 2xl:gap-1">
-        {WORKSPACE_TABS.map((t) => (
-          <NavLink key={t.to} to={t.to} title={`${t.label} (tasta ${t.key})`}
-            className={({ isActive }) => cn(
-              "whitespace-nowrap rounded px-2 py-1.5 font-semibold transition-colors 2xl:px-3",
-              isActive ? "bg-accent/15 text-accent shadow-[inset_0_-2px_0_var(--color-accent)]" : "text-ink-soft hover:bg-panel-2 hover:text-ink",
-            )}>
-            {t.label}
-          </NavLink>
-        ))}
+        {WORKSPACE_TABS.map((t, i) => {
+          const Icon = TAB_ICONS[i];
+          return (
+            <NavLink key={t.to} to={t.to} title={`${t.label} (tasta ${t.key})`}
+              className={({ isActive }) => cn(
+                "whitespace-nowrap rounded px-2 py-1.5 font-semibold transition-colors 2xl:px-3",
+                isActive ? "bg-accent/15 text-accent shadow-[inset_0_-2px_0_var(--color-accent)]" : "text-ink-soft hover:bg-panel-2 hover:text-ink",
+              )}>
+              {Icon && <Icon size={16} />}
+              {t.label}
+            </NavLink>
+          );
+        })}
       </nav>
 
       <div className="ml-auto flex shrink-0 items-center gap-2.5 tabular 2xl:gap-4">
@@ -89,40 +101,6 @@ export function TopBar({
           <span className="font-semibold">{clock ? duration(clock.now_t) : "--:--"}</span>
           {clock && <span className="text-ink-muted">· {wallClock(clock.started_at, clock.now_t)}</span>}
           {clock && clock.speed !== 1 && <span className="rounded bg-panel-2 px-1.5 text-[13px] text-ink-soft 2xl:text-sm">×{clock.speed}</span>}
-        </span>
-
-        <span data-testid="clips" title="Clipurile serii" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-          <Clapperboard className="size-4 shrink-0 text-ink-muted" />
-          <span className="font-semibold">{clips.length}</span>
-          <span className="text-ink-muted">clipuri</span>
-        </span>
-
-        <span data-testid="cost" title="Costul AI față de plafon" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-          <Wallet className="size-4 shrink-0 text-ink-muted" />
-          <span className="font-semibold">{cost ? usd(cost.spent_usd) : "–"}</span>
-          <span className="text-ink-muted">/ {cost ? usd(cost.cap_total_usd) : "–"}</span>
-          {cost?.mode === "recorded" && (
-            <StatusBadge testId="recorded-mode" tone="accent">răspunsuri înregistrate</StatusBadge>
-          )}
-          {cost?.mode === "local" && <span className="text-[13px] text-ink-muted 2xl:text-sm">scor local</span>}
-        </span>
-
-        {/* Pe laptop (< 1536 px) rezumat compact ca bara să nu se rupă; pe proiector (2xl) toate 5 procesele */}
-        {procs.length > 0 && (
-          <span data-testid="processes-compact" title={procsSummaryTitle}
-            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-ink-soft 2xl:hidden">
-            <Circle className={cn("size-2.5 shrink-0 fill-current", PROC_COLOR[worstProcState])} />
-            <span>{runningProcs}/{procs.length} procese</span>
-          </span>
-        )}
-        <span data-testid="processes" className="hidden shrink-0 items-center gap-2 whitespace-nowrap 2xl:flex">
-          {procs.map((p) => (
-            <span key={p.name} title={`${PROCESS_LABEL[p.name]}: ${PROC_STATE[p.state]}${p.message ? ` (${p.message})` : ""}`}
-              className="flex items-center gap-1 text-sm text-ink-soft">
-              <Circle className={cn("size-2.5 fill-current", PROC_COLOR[p.state])} />
-              {PROCESS_LABEL[p.name]}
-            </span>
-          ))}
         </span>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -170,8 +148,44 @@ export function TopBar({
           )}
         </div>
       </div>
-      <PhoneQrDialog open={qrOpen} onClose={() => setQrOpen(false)} />
     </header>
+    <footer className="systemLine">
+      <span data-testid="clips" title="Clipurile serii" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+        <Clapperboard className="size-4 shrink-0 text-ink-muted" />
+        <span className="font-semibold">{clips.length}</span>
+        <span className="text-ink-muted">clipuri</span>
+      </span>
+
+      <span data-testid="cost" title="Costul AI față de plafon" className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+        <Wallet className="size-4 shrink-0 text-ink-muted" />
+        <span className="font-semibold">{cost ? usd(cost.spent_usd) : "–"}</span>
+        <span className="text-ink-muted">/ {cost ? usd(cost.cap_total_usd) : "–"}</span>
+        {cost?.mode === "recorded" && (
+          <StatusBadge testId="recorded-mode" tone="accent">răspunsuri înregistrate</StatusBadge>
+        )}
+        {cost?.mode === "local" && <span className="text-[13px] text-ink-muted 2xl:text-sm">scor local</span>}
+      </span>
+
+      {/* Pe laptop (< 1536 px) rezumat compact ca bara să nu se rupă; pe proiector (2xl) toate 5 procesele */}
+      {procs.length > 0 && (
+        <span data-testid="processes-compact" title={procsSummaryTitle}
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-ink-soft 2xl:hidden">
+          <Circle className={cn("size-2.5 shrink-0 fill-current", PROC_COLOR[worstProcState])} />
+          <span>{runningProcs}/{procs.length} procese</span>
+        </span>
+      )}
+      <span data-testid="processes" className="hidden shrink-0 items-center gap-2 whitespace-nowrap 2xl:flex">
+        {procs.map((p) => (
+          <span key={p.name} title={`${PROCESS_LABEL[p.name]}: ${PROC_STATE[p.state]}${p.message ? ` (${p.message})` : ""}`}
+            className="flex items-center gap-1 text-sm text-ink-soft">
+            <Circle className={cn("size-2.5 fill-current", PROC_COLOR[p.state])} />
+            {PROCESS_LABEL[p.name]}
+          </span>
+        ))}
+      </span>
+    </footer>
+    <PhoneQrDialog open={qrOpen} onClose={() => setQrOpen(false)} />
+    </>
   );
 }
 
