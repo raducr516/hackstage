@@ -743,6 +743,26 @@ Gata când: primele cinci defecte sunt închise sau amânate cu motiv scris, iar
 
 05:00-05:15. Testul scurt, eticheta `c6`, copia stabilă adusă la zi. De aici intră doar reparații.
 
+### AP. Postarea pe TikTok, Instagram și YouTube Shorts
+
+Adăugată de oameni la 00:25 (13 dec.) · după A14, înainte de înghețarea funcțiilor · efort high · `engine/publish`, contract · interfața e a lui B
+
+Predă: un clip aprobat ajunge pe conturile legate, fără să iasă din aplicație.
+
+Cum:
+1. Legarea contului, pe fiecare platformă, prin pagina ei de autentificare (OAuth). Cheile aplicațiilor de dezvoltator și jetoanele stau doar în fișiere ignorate de git.
+2. Două moduri, alese de om pe fiecare cont: „aprob eu” (implicit) și „postează singur”. În modul al doilea pleacă singure doar clipurile care au primit „bun” la ultimul cuvânt și au drept de postare pe toate sursele; cele „de văzut” așteaptă mereu omul.
+3. Fiecare postare are stare (la rând, se urcă, postat, eșuat cu motiv), intră în jurnal și poartă descrierea cu „Montat automat cu AI” și sursa filmării.
+4. YouTube: `videos.insert` cu drepturile `youtube.upload`. TikTok: Content Posting API; o aplicație neauditată postează doar privat, pe un cont privat, cel mult 5 conturi în 24 de ore. Instagram: publicare de Reels prin container; urcarea directă a fișierului cere Facebook Login for Business, altfel clipul trebuie să stea la o adresă publică.
+5. Testele folosesc servere false; nicio postare reală în teste sau în `./smoke`.
+
+Gata când:
+- cu aplicațiile de dezvoltator făcute de oameni, un clip ajunge pe fiecare platformă legată, ca postare privată sau ciornă, iar starea se vede în coadă;
+- fără ele, drumul e verificat doar pe serverele false și asta e scris limpede în `STATE-A.md` și în instrucțiuni.
+
+Dacă întârzie: întâi YouTube, apoi TikTok, apoi Instagram.
+
+
 ### A15. Întărirea pentru demo
 
 05:15-06:30 · efort high · `tools/`, `presets/` · citește și 12.3 și 12.4
