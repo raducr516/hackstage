@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 
 const RETRY_MS = 3000;
+const LIVE_MAX = 4;
 
 export function HlsVideo({ src, className, onState, onTime }: {
   src: string | null; className?: string;
@@ -29,12 +30,22 @@ export function HlsVideo({ src, className, onState, onTime }: {
     };
     const ok = () => { setFailed(false); cb.current.onState?.("playing"); };
     const tick = setInterval(() => {
+      const sync = hls?.liveSyncPosition;
+      if (hls && sync != null && hls.latency > hls.maxLatency) video.currentTime = sync;
       if (video.readyState >= 2) cb.current.onTime?.(video.currentTime);
     }, 500);
     video.addEventListener("playing", ok);
     let hls: Hls | null = null;
     if (Hls.isSupported()) {
-      hls = new Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 2 });
+      // captura la ×4 scrie segmente mai repede decât le redă playerul la ×1: peste
+      // LIVE_MAX segmente de întârziere, hls.js (și verificarea din tick) sare la marginea live
+      hls = new Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: LIVE_MAX, manifestLoadingMaxRetry: 2 });
+      let firstLevel = true;
+      hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => {
+        // sursa încheiată (ENDLIST) la prima încărcare: ultimul cadru, nu începutul
+        if (firstLevel && !data.details.live) video.currentTime = Math.max(0, data.details.totalduration - 0.2);
+        firstLevel = false;
+      });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return;
         hls?.destroy();
@@ -52,7 +63,9 @@ export function HlsVideo({ src, className, onState, onTime }: {
       clearTimeout(retry);
       clearInterval(tick);
       video.removeEventListener("playing", ok);
-      hls?.destroy();
+      video.removeEventListener("error", fail);
+      if (hls) hls.destroy();
+      else { video.pause(); video.removeAttribute("src"); video.load(); }
     };
   }, [src, attempt]);
 

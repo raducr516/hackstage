@@ -1,16 +1,17 @@
 @import "tailwindcss";
 @import "@fontsource-variable/archivo";
 
-/* Tema din schița „Montaj”: gri închis, un singur accent galben, text alb-gri. */
+/* Tema din schița „Montaj”: gri închis, un singur accent galben, text alb-gri.
+   Contrastul e pentru proiector (2-3 m): fundal adânc, panouri și linii vizibile, text minim 13 px. */
 @theme {
   --font-sans: "Archivo Variable", Arial, Helvetica, sans-serif;
-  --color-bg: #121212;
-  --color-panel: #1c1c1c;
-  --color-panel-2: #262626;
-  --color-rule: #333333;
+  --color-bg: #0b0b0c;
+  --color-panel: #1a1a1c;
+  --color-panel-2: #28282c;
+  --color-rule: #3f3f44;
   --color-ink: #f0efec;
   --color-ink-soft: #c9c7c2;
-  --color-ink-muted: #9a9893;
+  --color-ink-muted: #b0aea8;
   --color-accent: #f2d24b;
   --color-accent-ink: #1a1600;
   --color-ok: #7fc97f;

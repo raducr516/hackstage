@@ -100,7 +100,12 @@ export const useGrefier = create<Store>((set) => ({
       set({ lastError: body.message ?? "eroare" });
       return;
     }
-    set((s) => ({ state: reduce(s.state, ev) }));
+    set((s) => {
+      const next = reduce(s.state, ev);
+      // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic
+      const fresh = ev.type === "hello" && !!s.state && !!next && s.state.clock.started_at !== next.clock.started_at;
+      return fresh ? { state: next, selectedClipId: null } : { state: next };
+    });
   },
 }));
 

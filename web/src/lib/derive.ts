@@ -1,26 +1,22 @@
 // Calcule mici peste starea din depozit, folosite de mai multe panouri.
-import type { Beats, Clip, ClipStatus, Edit, Moment, State } from "@/lib/contract";
+import { RIGHTS_LABEL, type Beats, type Clip, type ClipStatus, type Edit, type Moment, type Rights, type State } from "@/lib/contract";
+import type { Tone } from "@/components/StatusBadge";
 
 export const CLIP_STATUS_LABEL: Record<ClipStatus, string> = {
   rendering: "se randează", ready: "gata", review: "de văzut",
   approved: "aprobat", rejected: "respins", sent: "trimis",
 };
 
-/** Culoarea insignei de stare a clipului. */
-export const STATUS_CLS: Record<ClipStatus, string> = {
-  rendering: "bg-panel-2 text-ink-soft",
-  ready: "bg-accent text-accent-ink",
-  review: "bg-warn/20 text-warn",
-  approved: "bg-ok/20 text-ok",
-  rejected: "bg-bad/20 text-bad",
-  sent: "bg-panel-2 text-ink",
+/** Tonul insignei de stare a clipului (galbenul plin rămâne doar pe Aprobă). */
+export const STATUS_TONE: Record<ClipStatus, Tone> = {
+  rendering: "neutral", ready: "accent", review: "warn", approved: "ok", rejected: "bad", sent: "neutral",
 };
 
-export const RIGHTS_SHORT = {
-  own: "al nostru",
-  written_consent: "cu acord scris",
+/** Drepturile pe scurt; textul lung e RIGHTS_LABEL din contract (în titlu). */
+export const RIGHTS_SHORT: Record<Rights, string> = {
+  ...RIGHTS_LABEL,
   organizer_preview: "previzualizare",
-} as const;
+};
 
 export const ANGLE_LABEL: Record<string, string> = {
   wide: "larg", medium: "mediu", closeup: "prim-plan", crowd: "public", broadcast: "transmisie", unknown: "necunoscut",

@@ -7,6 +7,7 @@ Rulare: .venv/bin/python -m pytest web/e2e -q
 from __future__ import annotations
 
 import glob
+import json
 import os
 import socket
 import subprocess
@@ -19,6 +20,18 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 SHOTS = ROOT / "data" / "screens"
+FIX = ROOT / "fixtures"
+
+
+def fixture(name: str):
+    return json.loads((FIX / f"{name}.json").read_text())
+
+
+def program_clip_expected() -> dict:
+    """Clipul pe care Program îl arată singur: cel mai nou care nu se randează și nu e respins."""
+    clips = fixture("clips")
+    viewable = [c for c in clips if c["status"] not in ("rendering", "rejected")]
+    return (viewable or clips)[-1]
 
 
 def free_port() -> int:
@@ -44,6 +57,7 @@ def chrome_path() -> str | None:
     found = sorted(glob.glob(os.path.expanduser(
         "~/Library/Caches/ms-playwright/chromium_headless_shell-*/"
         "chrome-headless-shell-mac-arm64/chrome-headless-shell")))
+    # fără cache: Chromium-ul implicit al Playwright (None)
     return found[-1] if found else None
 
 
@@ -76,26 +90,34 @@ OVERLAP_JS = r"""
 () => {
   const root = document.querySelector('main');
   const leaves = [];
+  const bad = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   for (let el = walker.currentNode; el; el = walker.nextNode()) {
-    if (el.closest('[data-overlay]')) continue;
     const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
     if (!own) continue;
     const st = getComputedStyle(el);
     if (st.visibility === 'hidden' || st.display === 'none') continue;
     let r = el.getBoundingClientRect();
     let vis = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    let cut = null;
+    const ellipsis = !!el.closest('.truncate');
     for (let p = el.parentElement; p; p = p.parentElement) {
       const ps = getComputedStyle(p);
       if (ps.overflow !== 'visible' || ps.overflowX !== 'visible' || ps.overflowY !== 'visible') {
         const q = p.getBoundingClientRect();
-        vis = { l: Math.max(vis.l, q.left), t: Math.max(vis.t, q.top), r: Math.min(vis.r, q.right), b: Math.min(vis.b, q.bottom) };
+        const next = { l: Math.max(vis.l, q.left), t: Math.max(vis.t, q.top), r: Math.min(vis.r, q.right), b: Math.min(vis.b, q.bottom) };
+        // un părinte cu overflow hidden/clip (nu derulare) care taie din text: text pierdut
+        const scrolls = /(auto|scroll)/.test(ps.overflow + ps.overflowX + ps.overflowY);
+        const lost = (vis.r - vis.l) - (next.r - next.l) > 1 || (vis.b - vis.t) - (next.b - next.t) > 1;
+        if (!scrolls && lost && !ellipsis && next.r - next.l >= 1 && next.b - next.t >= 1) cut = cut || p;
+        vis = next;
       }
     }
     if (vis.r - vis.l < 1 || vis.b - vis.t < 1) continue;
-    leaves.push({ el, vis, text: el.textContent.trim().slice(0, 40) });
+    const text = el.textContent.trim().slice(0, 40);
+    if (cut) bad.push(`tăiat de părinte: "${text}"`);
+    leaves.push({ el, vis, text });
   }
-  const bad = [];
   for (let i = 0; i < leaves.length; i++) {
     const a = leaves[i];
     if (!a.el.classList.contains('truncate') && a.el.scrollWidth > a.el.clientWidth + 1 && getComputedStyle(a.el).overflow !== 'visible')
@@ -108,6 +130,12 @@ OVERLAP_JS = r"""
       if (w > 2 && h > 2) bad.push(`"${a.text}" peste "${b.text}" (${w.toFixed(0)}×${h.toFixed(0)})`);
     }
   }
+  // derulare orizontală într-un panou: ceva nu încape pe lățime
+  for (const el of root.querySelectorAll('*')) {
+    const st = getComputedStyle(el);
+    if (/(auto|scroll)/.test(st.overflowX) && el.scrollWidth > el.clientWidth + 1)
+      bad.push(`derulare orizontală (${el.scrollWidth}>${el.clientWidth}): "${el.textContent.trim().slice(0, 30)}"`);
+  }
   for (const c of root.querySelectorAll('button, a, label'))
     if (c.scrollWidth > c.clientWidth + 1) bad.push(`control tăiat: "${c.textContent.trim()}"`);
   return { count: leaves.length, bad };
@@ -118,8 +146,6 @@ OVERLAP_JS = r"""
 def test_montaj_1920(app_url):
     pw = pytest.importorskip("playwright.sync_api")
     exe = chrome_path()
-    if not exe:
-        pytest.skip("lipsește Chrome headless din cache-ul Playwright")
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=exe)
         page = browser.new_page(viewport={"width": 1920, "height": 1080})
@@ -134,16 +160,43 @@ def test_montaj_1920(app_url):
             assert page.get_by_test_id(panel).is_visible(), panel
         assert page.locator("[data-testid^=monitor-]").count() == 3
         assert page.get_by_test_id("sync-badge").filter(has_text="caută").count() == 1
-        assert page.get_by_test_id("score-total").inner_text().startswith("84")
-        assert page.get_by_test_id("score-parts").locator("li").count() == 5
+        # valorile vin din fixtures/, nu scrise de mână
+        expected = program_clip_expected()
+        moment = next(m for m in fixture("moments") if m["id"] == expected["moment_id"])
+        program = page.get_by_test_id("panel-program")
+        assert program.get_attribute("data-clip-id") == expected["id"]
+        assert page.get_by_test_id("score-total").inner_text().replace("\n", "") == f"{round(moment['score_total'])}/100"
+        parts = page.get_by_test_id("score-parts").locator("li")
+        assert parts.count() == 5
+        maxes = {"hook": 25, "strength": 25, "clarity": 20, "reaction": 15, "quality": 15}
+        for i, key in enumerate(maxes):
+            got = parts.nth(i).locator("span.tabular").inner_text().replace("\n", "")
+            assert got == f"{round(moment['score'][key])}/{maxes[key]}", (key, got)
+        conf = f"{moment['confidence']:.2f}".replace(".", ",")
+        assert page.get_by_test_id("confidence").inner_text().startswith(conf)
         assert page.get_by_test_id("safe-zones").is_visible()
         assert page.get_by_test_id("approve").is_enabled()
         box = page.locator("[data-testid=panel-program] .aspect-\\[9\\/16\\]").bounding_box()
         assert box and abs(box["width"] / box["height"] - 9 / 16) < 0.01
 
-        # Aprobă cu tasta A (în mod exemplu, doar pe ecran)
+        # Aprobă cu tasta A (în mod exemplu, doar pe ecran): același clip, aprobat în ambele panouri
+        cid = expected["id"]
         page.keyboard.press("a")
         page.wait_for_function("document.querySelector('[data-testid=clip-status]').textContent === 'aprobat'")
+        assert program.get_attribute("data-clip-id") == cid
+        row = page.locator(f"[data-testid=clip-row][data-clip-id={cid}]")
+        assert row.get_by_test_id("clip-row-status").inner_text() == "aprobat"
+        assert page.locator("[data-testid=clip-row-status]", has_text="aprobat").count() == 1
+        assert page.get_by_test_id("approve").inner_text().strip() == "Aprobat"
+        assert page.get_by_test_id("approve").is_disabled()
+        # tasta ținută (repeat) nu respinge: R cu repeat=true e ignorat
+        page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'r', repeat: true}))")
+        page.wait_for_timeout(100)
+        assert page.get_by_test_id("clip-status").inner_text() == "aprobat"
+        # pe ecran nu apar ID-uri interne, „±0,00 s” sau trimiteri la blocuri
+        body = page.locator("main").inner_text()
+        for bad in ("clip-000", "±", "B4"):
+            assert bad not in body, bad
 
         page.wait_for_timeout(300)
         result = page.evaluate(OVERLAP_JS)
@@ -181,8 +234,6 @@ OFFSET_JS = r"""
 def test_live_rules_b2(app_url):
     pw = pytest.importorskip("playwright.sync_api")
     exe = chrome_path()
-    if not exe:
-        pytest.skip("lipsește Chrome headless din cache-ul Playwright")
     with pw.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=exe)
         page = browser.new_page(viewport={"width": 1920, "height": 1080})

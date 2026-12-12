@@ -4,8 +4,10 @@ import { Check, Film, Smartphone, X } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
-import { CLIP_STATUS_LABEL, clipMoment, momentTitle, programClip, RIGHTS_SHORT, STATUS_CLS } from "@/lib/derive";
-import { num } from "@/lib/format";
+import { StatusBadge } from "@/components/StatusBadge";
+import { CLIP_STATUS_LABEL, clipMoment, momentTitle, programClip, RIGHTS_SHORT, STATUS_TONE } from "@/lib/derive";
+import { num, wallClock } from "@/lib/format";
+import { RIGHTS_LABEL } from "@/lib/contract";
 import type { Clip, ClipStatus, ScoreParts } from "@/lib/contract";
 import { cn } from "@/lib/utils";
 
@@ -32,21 +34,25 @@ function SafeZones() {
 function ClipMonitor({ clip, title, guides }: { clip: Clip | null; title: string; guides: boolean }) {
   const [broken, setBroken] = useState(false);
   const src = mediaUrl(clip?.files.final);
+  // material organizator: doar previzualizare, fără descărcare din controalele native
+  const preview = clip?.rights === "organizer_preview";
   useEffect(() => setBroken(false), [src]);
 
   return (
-    <div className="relative aspect-[9/16] h-full max-w-full overflow-hidden rounded-sm bg-black ring-1 ring-rule">
+    <div data-testid="program-monitor" className="relative aspect-[9/16] h-[min(calc(100cqh-24px),calc((100cqw-340px)*16/9))] overflow-hidden rounded-sm bg-black ring-1 ring-white/25 shadow-[0_0_0_1px_#000,0_8px_24px_rgb(0_0_0/0.6)]">
       {src && !broken ? (
         <video key={src} data-testid="program-video" src={src} poster={mediaUrl(clip?.files.poster) ?? undefined}
-          controls playsInline onError={() => setBroken(true)} className="absolute inset-0 size-full object-contain" />
+          controls playsInline onError={() => setBroken(true)}
+          controlsList={preview ? "nodownload noplaybackrate" : undefined} disablePictureInPicture={preview}
+          onContextMenu={preview ? (e) => e.preventDefault() : undefined} className="absolute inset-0 size-full object-contain" />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center text-ink-muted">
           <Film className="size-6" />
           <span className="text-sm">{clip ? (clip.status === "rendering" ? "Se randează…" : "Fișierul clipului nu e pe server") : "Niciun clip încă"}</span>
         </div>
       )}
-      {clip && (
-        <p data-overlay className="pointer-events-none absolute inset-x-[8%] top-[12%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
+      {clip && src && !broken && (
+        <p data-overlay className="pointer-events-none absolute left-[8%] right-[16%] top-[12%] text-center text-lg font-extrabold leading-tight text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.8)]">
           {title}
         </p>
       )}
@@ -67,11 +73,14 @@ export function ProgramPanel() {
   const [note, setNote] = useState<string | null>(null);
   const example = state?.clock.mode === "example";
   const canDecide = !!clip && clip.status !== "rendering" && clip.status !== "sent" && !busy;
+  const approved = clip?.status === "approved";
+  const rejected = clip?.status === "rejected";
 
   const decide = useCallback(async (kind: "approve" | "reject") => {
     if (!clip || !canDecide) return;
     setNote(null);
     const status: ClipStatus = kind === "approve" ? "approved" : "rejected";
+    if (clip.status === status) return;
     if (example) {
       // modul exemplu nu are comenzi (contract §5): schimbarea rămâne doar în interfață
       apply({ type: "clip.updated", seq: -1, t: state?.clock.now_t ?? 0, data: { ...clip, status } });
@@ -81,7 +90,10 @@ export function ProgramPanel() {
     setBusy(true);
     try {
       const updated = await (kind === "approve" ? approveClip(clip.id) : rejectClip(clip.id));
-      apply({ type: "clip.updated", seq: -1, t: state?.clock.now_t ?? 0, data: updated });
+      // WebSocket-ul e autoritar: dacă un clip.updated a venit cât a durat cererea,
+      // răspunsul HTTP (mai vechi) nu îl mai suprascrie
+      const now = useGrefier.getState().state?.clips.find((c) => c.id === clip.id);
+      if (now === clip) apply({ type: "clip.updated", seq: -1, t: state?.clock.now_t ?? 0, data: updated });
     } catch (e) {
       setNote((e as Error).message);
     } finally {
@@ -91,9 +103,10 @@ export function ProgramPanel() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // tasta ținută apăsată nu decide pe rând mai multe clipuri
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "a" || e.key === "A") void decide("approve");
       if (e.key === "r" || e.key === "R") void decide("reject");
     };
@@ -102,27 +115,27 @@ export function ProgramPanel() {
   }, [decide]);
 
   return (
-    <PanelFrame testId="panel-program" title={<>Program{clip && <span className="ml-2 font-semibold text-ink-muted">{clip.id}</span>}</>}
+    <PanelFrame testId="panel-program" dataClipId={clip?.id} title={<>Program{clip && <span className="tabular ml-2 font-semibold text-ink-muted">{wallClock(clip.created_at)} · {num(clip.duration_s, 1)} s</span>}</>}
       aside={
         <label className="flex cursor-pointer items-center gap-1.5 text-ink-soft">
           <input type="checkbox" checked={guides} onChange={(e) => setGuides(e.target.checked)} className="accent-[var(--color-accent)]" />
           Zone rezervate
         </label>
       }>
+      {/* containerul dă monitorului înălțimea: 9:16 cât încape, cu cel puțin 300 px pentru coloana de scor */}
+      <div className="h-full [container-type:size]">
       <div className="flex h-full min-h-0 gap-4 p-3">
         <div className="flex h-full min-h-0 shrink-0 items-start justify-center">
           <ClipMonitor clip={clip} title={title} guides={guides} />
         </div>
 
-        <div className="flex min-w-[270px] flex-1 flex-col gap-4 overflow-y-auto">
+        <div className="flex min-w-[300px] flex-1 flex-col gap-4 overflow-y-auto">
           <div className="flex flex-col gap-1.5">
             <h3 data-testid="moment-title" className="text-xl font-extrabold leading-tight text-balance text-ink">{title}</h3>
             {clip && (
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span data-testid="clip-status" className={cn("rounded-sm px-1.5 py-0.5 font-bold", STATUS_CLS[clip.status])}>
-                  {CLIP_STATUS_LABEL[clip.status]}
-                </span>
-                <span className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
+                <StatusBadge testId="clip-status" tone={STATUS_TONE[clip.status]}>{CLIP_STATUS_LABEL[clip.status]}</StatusBadge>
+                <span title={RIGHTS_LABEL[clip.rights]} className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
                 <span className="tabular text-ink-muted">{num(clip.duration_s, 1)} s</span>
               </div>
             )}
@@ -143,14 +156,14 @@ export function ProgramPanel() {
                 </div>
               </div>
 
-              <ul data-testid="score-parts" className="flex flex-col gap-2">
+              <ul data-testid="score-parts" className="flex flex-col gap-2.5">
                 {PARTS.map((p) => {
                   const v = moment.score[p.key];
                   return (
                     <li key={p.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
-                      <span className="truncate text-sm text-ink-soft">{p.label}</span>
-                      <span className="tabular text-sm font-semibold text-ink">{num(v, 0)}<span className="text-ink-muted">/{p.max}</span></span>
-                      <div className="col-span-2 h-1.5 overflow-hidden rounded-full bg-panel-2">
+                      <span className="truncate text-[15px] text-ink-soft">{p.label}</span>
+                      <span className="tabular text-[15px] font-semibold text-ink">{num(v, 0)}<span className="text-ink-muted">/{p.max}</span></span>
+                      <div className="col-span-2 h-2 overflow-hidden rounded-full bg-panel-2">
                         <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }} />
                       </div>
                     </li>
@@ -158,22 +171,36 @@ export function ProgramPanel() {
                 })}
               </ul>
 
-              <p className="text-[15px] leading-snug text-ink-soft">{moment.reason}</p>
+              <p className="text-base leading-relaxed text-ink-soft">{moment.reason}</p>
             </>
           ) : (
             clip && <p className="text-ink-muted">Clip tăiat la cerere, fără fază: nu are scor.</p>
           )}
 
-          <div className="mt-auto flex flex-col gap-2 pt-2">
+          <div className="flex flex-col gap-2 border-t border-rule pt-4">
             <div className="flex gap-2">
-              <button data-testid="approve" disabled={!canDecide} onClick={() => void decide("approve")}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-accent px-3 py-2 font-bold text-accent-ink transition-colors hover:bg-[#ffe066] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40">
-                <Check className="size-4" /> Aprobă <kbd className="ml-1 rounded-sm bg-black/15 px-1 text-xs">A</kbd>
-              </button>
-              <button data-testid="reject" disabled={!canDecide} onClick={() => void decide("reject")}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded bg-panel-2 px-3 py-2 font-bold text-ink ring-1 ring-rule transition-colors hover:bg-[#303030] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40">
-                <X className="size-4" /> Respinge <kbd className="ml-1 rounded-sm bg-white/10 px-1 text-xs">R</kbd>
-              </button>
+              {approved ? (
+                <button data-testid="approve" disabled
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-ok/15 px-3 py-2 font-bold text-ok ring-1 ring-inset ring-ok/40">
+                  <Check className="size-4" /> Aprobat
+                </button>
+              ) : (
+                <button data-testid="approve" disabled={!canDecide} onClick={() => void decide("approve")}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-accent px-3 py-2 font-bold text-accent-ink transition-colors hover:bg-[#ffe066] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40">
+                  <Check className="size-4" /> Aprobă <kbd className="ml-1 rounded-sm bg-black/15 px-1 text-[13px]">A</kbd>
+                </button>
+              )}
+              {rejected ? (
+                <button data-testid="reject" disabled
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-bad/15 px-3 py-2 font-bold text-bad ring-1 ring-inset ring-bad/40">
+                  <X className="size-4" /> Respins
+                </button>
+              ) : (
+                <button data-testid="reject" disabled={!canDecide} onClick={() => void decide("reject")}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded bg-panel-2 px-3 py-2 font-bold text-ink ring-1 ring-rule transition-colors hover:bg-[#34343a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40">
+                  <X className="size-4" /> Respinge <kbd className="ml-1 rounded-sm bg-white/10 px-1 text-[13px]">R</kbd>
+                </button>
+              )}
             </div>
             <Link to={clip ? `/telefon?clip=${clip.id}` : "/telefon"}
               className="flex items-center justify-center gap-1.5 rounded px-3 py-2 font-semibold text-ink-soft ring-1 ring-rule transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-accent">
@@ -182,6 +209,7 @@ export function ProgramPanel() {
             {note && <p data-testid="program-note" className="text-sm text-ink-muted">{note}</p>}
           </div>
         </div>
+      </div>
       </div>
     </PanelFrame>
   );

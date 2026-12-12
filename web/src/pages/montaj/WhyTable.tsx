@@ -1,5 +1,6 @@
 import { useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
+import { StatusBadge } from "@/components/StatusBadge";
 import { ANGLE_LABEL, barAt, clipEdit, programClip } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 
@@ -10,7 +11,7 @@ export function WhyPanel() {
   const clip = programClip(state, selectedId);
   const edit = clipEdit(state, clip);
   const sources = state?.sources ?? [];
-  const beats = edit ? state?.beats.find((b) => b.source_id === edit.audio_source_id) ?? state?.beats[0] : undefined;
+  const beats = edit ? state?.beats.find((b) => b.source_id === edit.audio_source_id) : undefined;
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
 
   return (
@@ -40,21 +41,21 @@ export function WhyPanel() {
             {edit.cuts.map((c, i) => {
               const bar = barAt(beats, c.start_t, edit.tempo_bpm);
               return (
-                <tr key={i} data-testid="why-row" className="border-b border-rule/60 align-top hover:bg-panel-2">
+                <tr key={i} data-testid="why-row" className="border-b border-rule/80 align-middle hover:bg-panel-2">
                   <td className="whitespace-nowrap px-3 py-1.5 text-ink-soft">{duration(c.start_t - edit.clip_start_t)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-ink">{bar ?? "–"}</td>
                   <td className="whitespace-nowrap px-2 py-1.5">
                     <span className="font-semibold text-ink">{ANGLE_LABEL[c.angle] ?? c.angle}</span>
-                    <span className="block text-xs text-ink-muted">{sourceName(c.source_id)}</span>
+                    <span className="ml-2 text-[13px] text-ink-muted">{sourceName(c.source_id)}</span>
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.beats, c.beats % 1 ? 1 : 0)}</td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink">{num(c.end_t - c.start_t, 2)}</td>
                   <td className="px-3 py-1.5 text-ink-soft">
                     {c.reason}
                     {c.borrowed && state && (
-                      <span data-testid="borrowed" className="ml-2 whitespace-nowrap rounded-sm bg-warn/15 px-1.5 text-xs font-bold text-warn">
+                      <StatusBadge testId="borrowed" tone="warn" className="ml-2">
                         împrumutat · {wallClock(state.clock.started_at, c.start_t)}
-                      </span>
+                      </StatusBadge>
                     )}
                   </td>
                 </tr>
