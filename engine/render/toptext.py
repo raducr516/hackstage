@@ -45,7 +45,8 @@ SYSTEM = (
     "om după cum arată: fără păr, haine, căciulă sau șapcă, barbă, corp, vârstă (nu „omul cu…”, "
     "nu „tipul cu…”). Când nu ai un nume pentru un om, vorbește despre muzică și despre moment, nu "
     "despre oameni. Nu pomeni niciodată clacheta, filmarea, camerele, dubla sau cum s-a făcut "
-    "înregistrarea. Exemple de ton: „Before You Accuse Me, live la cinestudy”, „Aici urcă totul”, "
+    "înregistrarea. Exemple de ton (doar pentru ton; nu copia și nu relua cuvintele lor, scrie "
+    "fraza ta din datele clipului): „[piesa], live la [locul]”, „Aici urcă totul”, "
     "„Refrenul care ridică sala”. "
     "Întorci doar obiectul JSON cerut."
 )

@@ -88,7 +88,7 @@ Then, for consecutive instants about a second apart, you receive one small frame
 
 Answer only what the pictures show; never guess.
 
-1. performers: every performer's letter and a short visual description in Romanian (hair, hat, shirt), for example "bărbatul cu părul lung și cămașa albă cu dungi".
+1. performers: every performer's letter, ref_face (the number of this performer's face in the reference picture, counted left to right from 1; 0 when the performer is not in the reference picture) and a short visual description in Romanian (hair, hat, shirt), for example "omul cu pălăria neagră și haina verde" (an invented example: describe the people you see, never copy it).
 2. states: for every instant and every performer, one of:
    - "singing": the mouth is open at a microphone, singing;
    - "mouth_closed": the face is seen and the mouth is closed (playing, listening);
@@ -107,7 +107,7 @@ def config() -> dict:
     from engine.edit.plan import load_config
     return {**{"enabled": True, "model": claude.MODEL, "effort": claude.EFFORT, "timeout_s": 30.0,
                "every_s": 1.0, "max_instants": 24, "faces_per_frame": 3, "max_tokens": 16000,
-               "chunk": 5, "parallel": 5},
+               "chunk": 5, "parallel": 5, "deadline_s": 25.0},
             **(load_config().get("vision") or {}),
             "model": claude.MODEL, "effort": claude.EFFORT}  # AW: one place for both
 
@@ -315,8 +315,10 @@ def answer_schema(cameras: list[str], idx: list[int]) -> dict:
         "required": ["performers", "states", "views"],
         "properties": {
             "performers": {"type": "array", "items": {
-                "type": "object", "additionalProperties": False, "required": ["id", "looks"],
+                "type": "object", "additionalProperties": False, "required": ["id", "ref_face", "looks"],
                 "properties": {"id": {"type": "string", "enum": PERFORMERS},
+                               "ref_face": {"type": "integer",
+                                            "enum": list(range(len(PERFORMERS) + 1))},
                                "looks": {"type": "string"}}}},
             "states": {"type": "array", "items": {
                 "type": "object", "additionalProperties": False, "required": ["i", "performer", "state"],
@@ -380,6 +382,9 @@ def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
     for p in perf:
         if not (isinstance(p, dict) and p.get("id") in PERFORMERS and isinstance(p.get("looks"), str)):
             raise VisionError("un interpret din răspuns nu are literă sau descriere")
+        r = p.get("ref_face")
+        if r is not None and (isinstance(r, bool) or r not in range(len(PERFORMERS) + 1)):
+            raise VisionError("un interpret din răspuns are o poziție greșită în imaginea de referință")
     for x in states:
         if not (isinstance(x, dict) and x.get("i") in idx and x.get("performer") in PERFORMERS
                 and x.get("state") in STATES):
@@ -399,6 +404,41 @@ def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
     if not good:
         raise VisionError("răspunsul nu descrie nicio cameră")
     return {"performers": perf, "states": states, "views": good}
+
+
+def reconcile(part: dict) -> dict:
+    """AF (review AQ no. 4): a chunk's letters put onto the letters fixed by the
+    reference picture. A performer whose `ref_face` is k > 0 is letter k (A, B, ...)
+    in every chunk, so chunks that swapped A and B agree again. A chunk whose mapping
+    is ambiguous (two letters on one reference face, or a performer outside the
+    reference taking a reference face's letter) raises VisionError and its instants
+    go to the local measure. An answer without `ref_face` (stored before AF) is kept
+    as it is."""
+    perf = part["performers"]
+    if not any("ref_face" in p for p in perf):
+        return part
+    if not all(isinstance(p.get("ref_face"), int) for p in perf):
+        raise VisionError("nu toți interpreții au poziția din imaginea de referință")
+    if len({p["id"] for p in perf}) != len(perf):
+        raise VisionError("o literă e dată la doi interpreți")
+    to: dict[str, str] = {}
+    for p in perf:
+        if p["ref_face"] > 0:
+            to[p["id"]] = PERFORMERS[p["ref_face"] - 1]
+    # performers outside the reference, and letters used but not described, keep theirs
+    used = {x["performer"] for x in part["states"]} | {q for v in part["views"] for q in v["who"]} \
+        | {q for v in part["views"] for q in v["crops"] if q != "none"} | {p["id"] for p in perf}
+    for q in used:
+        to.setdefault(q, q)
+    if len(set(to.values())) != len(to):
+        raise VisionError("literele interpreților nu se potrivesc cu imaginea de referință")
+    if all(k == v for k, v in to.items()):
+        return part
+    m = lambda q: to.get(q, q)  # noqa: E731
+    return {"performers": [{**p, "id": m(p["id"])} for p in perf],
+            "states": [{**x, "performer": m(x["performer"])} for x in part["states"]],
+            "views": [{**v, "who": [m(q) for q in v["who"]], "crops": [m(q) for q in v["crops"]]}
+                      for v in part["views"]]}
 
 
 def singers(states: list[dict], n: int) -> list[dict]:
@@ -563,13 +603,22 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
             except claude.ClaudeError as exc:
                 return None, None, str(exc)
             try:
-                return reply, check(reply.answer, ids, idx), None
+                return reply, reconcile(check(reply.answer, ids, idx)), None
             except VisionError as exc:
                 claude.reject(reply, str(exc))  # its cost stays counted
                 return reply, None, str(exc)
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel", 4)))) as pool:
-            got = list(pool.map(ask, chunks))
+        from concurrent.futures import ThreadPoolExecutor, wait
+        # AF (review AQ no. 1): one shared deadline on the whole step; a chunk not back
+        # by then is left to finish in its thread (claude.request settles its ledger row
+        # itself) or is never started, and its instants go to the local measure
+        pool = ThreadPoolExecutor(max_workers=max(1, int(cfg.get("parallel", 4))))
+        futs = [pool.submit(ask, idx) for idx in chunks]
+        done, late = wait(futs, timeout=float(cfg.get("deadline_s", 25.0)))
+        pool.shutdown(wait=False, cancel_futures=True)
+        got = [f.result() if f in done else (None, None, "a depășit timpul pasului") for f in futs]
+        if late and note:
+            note(f"Claude nu a răspuns la timp pentru {len(late)} din {len(futs)} bucăți ale fazei "
+                 f"{moment_id}; clipele lor rămân pe măsura locală.")
         replies = [r for r, _, _ in got if r is not None]
         parts = [t for _, t, _ in got if t is not None]
         errors = [e for _, _, e in got if e]
