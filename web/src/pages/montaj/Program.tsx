@@ -5,16 +5,22 @@ import { setProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { SafeZones } from "@/components/SafeZones";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
-import { StatusBadge } from "@/components/StatusBadge";
+import { StatusBadge, type Tone } from "@/components/StatusBadge";
 import {
   ANGLE_LABEL, CLIP_STATUS_LABEL, momentTitle, programTarget,
   programWorkState, RIGHTS_SHORT, STATUS_TONE, type ProgramWorkState,
 } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
-import { RIGHTS_LABEL } from "@/lib/contract";
-import type { Clip, ClipStatus, ScoreParts } from "@/lib/contract";
+import { JUDGE_VERDICT_LABEL, RIGHTS_LABEL } from "@/lib/contract";
+import type { Clip, ClipStatus, JudgeVerdict, ScoreParts } from "@/lib/contract";
 import { buildPhoneUrl, getConfiguredPhoneCode, subscribePhoneCode } from "@/lib/phoneLink";
 import { cn } from "@/lib/utils";
+
+const JUDGE_TONE: Record<JudgeVerdict, Tone> = {
+  good: "ok",
+  redo: "warn",
+  unchecked: "neutral",
+};
 
 const PARTS: { key: keyof ScoreParts; label: string; max: number }[] = [
   { key: "hook", label: "Primele 2 secunde", max: 25 },
@@ -311,10 +317,20 @@ export function ProgramPanel() {
                   <span title={RIGHTS_LABEL[clip.rights]} className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
                   <span className="tabular text-ink-muted">{num(clip.duration_s, 1)} s</span>
                 </div>
-                <div className="flex">
+                <div className="flex flex-wrap items-center gap-2">
                   <span data-testid="ai-disclosure" className="rounded px-2 py-0.5 text-sm text-ink-soft ring-1 ring-inset ring-rule/70">
                     Montat automat cu AI
                   </span>
+                  {clip.judge && (
+                    <StatusBadge
+                      testId="clip-judge-badge"
+                      tone={JUDGE_TONE[clip.judge.verdict]}
+                      title={clip.judge.reason}
+                    >
+                      Judecător: {JUDGE_VERDICT_LABEL[clip.judge.verdict]}
+                      {clip.judge.attempt === 2 ? " (refăcut)" : ""}
+                    </StatusBadge>
+                  )}
                 </div>
               </>
             )}

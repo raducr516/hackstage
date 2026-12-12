@@ -2,8 +2,8 @@
 import { create } from "zustand";
 import { isLocalHostname } from "@/lib/phoneLink";
 import type {
-  Beats, ChatReply, ChatRequest, Clip, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
-  Segment, Shot, ShowClock, Signals, Source, State, Upload, UploadProgress,
+  Beats, ChatReply, ChatRequest, Clip, ClipJudged, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
+  Segment, Shot, ShowClock, Signals, Source, State, Upload, UploadProgress, UploadStatus,
 } from "@/lib/contract";
 
 export type Link = "connecting" | "open" | "closed";
@@ -156,6 +156,26 @@ function applySource(state: State, src: Source): State {
   return { ...state, sources, segments, signals: { series }, journal, beats };
 }
 
+const UPLOAD_STATUS_RANK: Record<UploadStatus, number> = {
+  uploading: 0,
+  checking: 1,
+  aligning: 2,
+  aligned: 3,
+  same_picture: 4,
+  refused: 4,
+  added: 4,
+};
+
+function mergeUpload(existing: Upload | undefined, incoming: Upload, localOptimistic: boolean): Upload {
+  if (!existing || !localOptimistic) return incoming;
+  const oldRank = UPLOAD_STATUS_RANK[existing.status] ?? 0;
+  const newRank = UPLOAD_STATUS_RANK[incoming.status] ?? 0;
+  // Răspunsul PUT local (seq < 0, de obicei „checking”) nu trebuie să regreseze o stare mai nouă primită prin WS.
+  if (oldRank > newRank) return existing;
+  if (oldRank === newRank && existing.bytes_received > incoming.bytes_received) return existing;
+  return incoming;
+}
+
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
   if (ev.type === "hello") {
     const incoming = ev.data as State;
@@ -179,6 +199,15 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "edit.created": return { ...state, edits: upsert(state.edits, d as Edit, (x) => x.id) };
     case "clip.created":
     case "clip.updated": return { ...state, clips: upsert(state.clips, d as Clip, (x) => x.id) };
+    case "clip.judged": {
+      const j = d as ClipJudged;
+      if (!j.clip_id) return state;
+      if (!state.clips.some((c) => c.id === j.clip_id)) return state;
+      return {
+        ...state,
+        clips: state.clips.map((c) => (c.id === j.clip_id ? { ...c, judge: j.judge } : c)),
+      };
+    }
     case "beats.updated": return { ...state, beats: upsert(state.beats, d as Beats, (x) => x.source_id) };
     case "signals.appended": return { ...state, signals: mergeSignals(state.signals, d as Signals) };
     case "chat.reply": {
@@ -195,7 +224,11 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "upload.same_picture":
     case "upload.refused": {
       const u = d as Upload;
-      return { ...state, uploads: upsert(state.uploads ?? [], u, (x) => x.id) };
+      const list = state.uploads ?? [];
+      const existing = list.find((x) => x.id === u.id);
+      const merged = mergeUpload(existing, u, ev.seq < 0);
+      if (merged === existing) return state;
+      return { ...state, uploads: upsert(list, merged, (x) => x.id) };
     }
     case "upload.progress": {
       const p = d as UploadProgress;
