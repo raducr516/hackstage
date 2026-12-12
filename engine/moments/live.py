@@ -198,10 +198,10 @@ class Brain:
         self.noted: set[tuple[str, bool]] = set()  # review A8U, no. 1: score notes already logged
         from engine.edit import data as edit_data
         if edit_data.people_enabled():  # A9: the people models ready before the first edit
-            import threading
-
+            # in this thread: a second thread on the Mac's GPU next to the brain's own
+            # detection left a three-camera evening without a single moment (seen once)
             from engine.signals import people
-            threading.Thread(target=people.warm, name="people-warm", daemon=True).start()
+            people.warm()
 
     # -------------------------------------------------------- journal and rows
     def _system(self, text: str) -> None:
@@ -516,12 +516,15 @@ class Brain:
                                "source_id=? AND track='proxy'", (src.id,)).fetchone()
             if row is None or row[1] is None:
                 continue
-            done = self.people_done.get(src.id, float(row[0]) - 1.0)
-            upto = min(float(row[1]) - 0.5, done + 4.0)  # a few seconds per pass
-            if upto <= done + 0.5:
+            # whole seconds of the source's own time (the 1-per-second grid), a few per pass
+            done = self.people_done.get(src.id, float(np.ceil(row[0])) - 1.0)
+            first, last = done + 1.0, float(np.floor(float(row[1]) - 0.5))
+            if last < first:
                 continue
+            upto = min(last, first + 3.0)
             try:
-                got = people.people(conn, self.ev.root, src, done + 0.5, upto, offset_s=0.0, step=1.0)
+                got = people.people(conn, self.ev.root, src, first - 0.01, upto + 0.01, offset_s=0.0,
+                                    step=1.0)
             except Exception as exc:  # noqa: BLE001  the edit detects what is missing
                 self.people_done[src.id] = upto
                 self._system(f"Oamenii din imagine („{src.name}”) nu s-au putut detecta: {exc}.")

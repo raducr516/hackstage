@@ -852,6 +852,7 @@ class Planner:
             fr = rf.frame_piece(self.people_of(cd.src.id), s0, e0, angle, cd.zoom, cd.src.width,
                                 cd.src.height, self.cfg.get("reframe"), hint["subject_cx"],
                                 hint["shift"], hint["vocal"])
+            hint["seen1"] = fr.visibility  # the 1-per-second visibility (None: not measured)
             self.hints.append(hint)
             if cd.virtual:
                 reason = self._virtual_reason(cands, i, kf, kt, view, roles, chosen, angle)

@@ -216,6 +216,13 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
     for x, hint in zip(edit.cuts, hints):
         s = info[x.source_id]
         shift = hint.get("shift", 0.0)
+        if still(inp.people.get(x.source_id) or {}, x.start_t + shift, x.end_t + shift, cfg):
+            # everyone in the picture sat still at 1 frame per second (one person to the
+            # next within the dead zone, nobody missing): 5 per second would draw the
+            # same still crop; the plan's framing and visibility stay (saves the time)
+            hint["measured"] = x.visibility is not None and hint.get("seen1") is not None
+            cuts.append(x)
+            continue
         ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
                                 x.end_t + shift + 0.2, offset_s=s.offset_s)
         vocal = [t for t in ppl if any(a <= t <= b for a, b in (inp.vocal or []))]
@@ -225,6 +232,20 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
         hint["measured"] = fr.visibility is not None
         cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
     return edit.model_copy(update={"cuts": cuts})
+
+
+def still(ppl: dict, a: float, b: float, cfg: dict | None) -> bool:
+    """The people of [a, b] (1 per second) did not move more than the dead zone,
+    and the same number was there in every frame."""
+    times = [t for t in sorted(ppl) if a - 0.5 <= t <= b + 0.5]
+    if len(times) < 2:
+        return False
+    counts = {sum(1 for x in ppl[t] if x[3] - x[1] >= 0.12) for t in times}
+    if len(counts) != 1 or counts == {0}:
+        return False
+    dz = (cfg or {}).get("dead_zone", 0.04)
+    rows = [sorted((x[0] + x[2]) / 2 for x in ppl[t] if x[3] - x[1] >= 0.12) for t in times]
+    return all(max(r[i] for r in rows) - min(r[i] for r in rows) < dz for i in range(len(rows[0])))
 
 
 def _note(ev: Evening, text: str) -> None:
