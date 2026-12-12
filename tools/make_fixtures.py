@@ -62,6 +62,7 @@ def sources() -> list[c.Source]:
             uri="~/hackstage-date/proba-3min/wide.mp4", angle="wide", rights="own",
             start_position_s=0, offset_s=0.0, sync_confidence=1.0, sync_state="locked",
             capture_state="running", width=1920, height=1080, fps=30,
+            proxy_url="/media/sources/src-wide/proxy.m3u8",
         ),
         c.Source(
             id="src-close", name="Cameră scenă", input_kind="file",
@@ -69,6 +70,7 @@ def sources() -> list[c.Source]:
             rights="written_consent", start_position_s=0, offset_s=1.37,
             sync_confidence=0.92, sync_state="locked", capture_state="running",
             width=1920, height=1080, fps=30,
+            proxy_url="/media/sources/src-close/proxy.m3u8",
         ),
         c.Source(
             id="src-tv", name="Transmisie organizator", input_kind="stream_url",
@@ -76,6 +78,7 @@ def sources() -> list[c.Source]:
             rights="organizer_preview", start_position_s=12.0, offset_s=-0.48,
             sync_confidence=0.41, sync_state="searching", capture_state="running",
             width=1920, height=1080, fps=25,
+            proxy_url="/media/sources/src-tv/proxy.m3u8",
             avoid_regions=[
                 c.Region(kind="promo_band", x=0, y=0.86, w=1, h=0.14, label="banda promoțională"),
                 c.Region(kind="logo", x=0.86, y=0.04, w=0.11, h=0.08, label="logo"),
@@ -87,7 +90,7 @@ def sources() -> list[c.Source]:
 def segments() -> list[c.Segment]:
     return [
         c.Segment(source_id="src-wide", index=i, start_t=2.0 * i, end_t=2.0 * i + 2.0,
-                  file=f"data/archive/src-wide/seg_{i:05d}.ts")
+                  file=f"/media/sources/src-wide/archive/{i:06d}.ts", track="archive")
         for i in range(5)
     ]
 

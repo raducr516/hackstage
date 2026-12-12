@@ -1,0 +1,62 @@
+"""The evening's state in SQLite (WAL). Processes write rows; the server only reads.
+
+One database per evening, at <data_dir>/grefier.db. Every table can be rebuilt
+from what is on disk plus the preset, so a restart never loses anything.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS evening (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sources (
+    id TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    data TEXT NOT NULL,          -- Source as JSON (contract)
+    media TEXT NOT NULL,         -- 'av' or 'audio'
+    pid INTEGER,                 -- the source's ffmpeg
+    updated_seq INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS segments (
+    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    track TEXT NOT NULL,         -- archive | proxy | audio
+    idx INTEGER NOT NULL,
+    source_start REAL NOT NULL,  -- seconds in the source file
+    source_end REAL NOT NULL,
+    start_t REAL NOT NULL,       -- show clock = source time + offset_s
+    end_t REAL NOT NULL,
+    file TEXT NOT NULL,          -- path relative to the data dir
+    UNIQUE (source_id, track, idx)
+);
+CREATE TABLE IF NOT EXISTS journal (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    data TEXT NOT NULL           -- JournalLine as JSON, without seq
+);
+"""
+
+
+def connect(db_path: Path | str) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db_path), timeout=10, isolation_level=None,
+                           check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def get_meta(conn: sqlite3.Connection, key: str, default=None):
+    row = conn.execute("SELECT value FROM evening WHERE key=?", (key,)).fetchone()
+    return json.loads(row["value"]) if row else default
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value) -> None:
+    conn.execute("INSERT INTO evening(key, value) VALUES(?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                 (key, json.dumps(value)))

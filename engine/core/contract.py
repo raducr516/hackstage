@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.1.0"
+CONTRACT_VERSION = "0.2.0"
 
 
 class Model(BaseModel):
@@ -172,6 +172,13 @@ class Source(Model):
     fps: float | None = None
     has_audio: bool = True
     message: str = ""  # Romanian, shown when refused or failed
+    proxy_url: str | None = None  # HLS playlist of the small copy, relative to the server
+
+
+class SegmentTrack(str, Enum):
+    archive = "archive"  # stream copy, ~2 s (2-5 s, cut on keyframes); clips cut from here
+    proxy = "proxy"  # 640 px, 25 fps, 1 s; analysis and display
+    audio = "audio"  # 16 kHz mono WAV, 2 s; analysis only
 
 
 class Segment(Model):
@@ -180,6 +187,7 @@ class Segment(Model):
     start_t: float
     end_t: float
     file: str
+    track: SegmentTrack = SegmentTrack.archive
 
 
 class Shot(Interval):

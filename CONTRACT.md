@@ -1,6 +1,6 @@
 # Contractul Grefier
 
-Versiunea `0.1.0` (blocul A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.2.0` (blocul A1; `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -9,6 +9,7 @@ Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele p
 - **Ceasul serii** (`*_t`): secunde, număr zecimal, de la începutul serii. Toate obiectele folosesc acest ceas.
 - **Convenția de semn:** `timpul serii = timpul sursei + offset_s`. O sursă căreia îi lipsesc primele 1,37 secunde are `offset_s = +1.37`.
 - **Ceasul de perete** (`*_at`): text ISO-8601 cu fus orar, de exemplu `2026-12-12T21:31:44+02:00`.
+- **Poziția de pornire și decalajul implicit:** o sursă redată ca live începe la `start_position_s` în fișier. Dacă presetul nu dă `offset_s`, captura pune `offset_s = -start_position_s`, adică acel punct din fișier cade la secunda 0 a serii. Blocul de sincronizare (A3) îl corectează.
 - `clock.speed` e 1 sau 4. Duratele din plan se măsoară pe ceasul serii; doar limitele de rețea sunt în timp real.
 - Interfața afișează orele ca `21:39:52` și zecimalele cu virgulă. JSON-ul folosește punct.
 
@@ -38,9 +39,13 @@ Câmpurile marcate „?” pot fi `null` sau lipsi.
 
 **Region** (dreptunghi în coordonate normalizate 0..1, origine sus-stânga): `kind, x, y, w, h, label`.
 
-**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (0..1), `sync_state, avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message`.
+**Source**: `id, name, input_kind, uri, angle, rights, start_position_s` (de unde pornește redarea în sursă), `offset_s, sync_confidence` (0..1), `sync_state, avoid_regions[Region], capture_state, width?, height?, fps?, has_audio, message, proxy_url?` (adresa listei HLS a copiei mici, de forma `/media/sources/<id>/proxy.m3u8`; o pui direct în `<video src>`; nou în 0.2.0).
 
-**Segment** (bucată din arhivă, ~2 s, decodabilă singură): `source_id, index, start_t, end_t, file`.
+**Segment** (bucată decodabilă singură): `source_id, index, start_t, end_t, file, track` (nou în 0.2.0, implicit `archive`). `file` e URL relativ la server (`/media/sources/<id>/<track>/<nnnnnn>.ts`). Trei piste pe sursă:
+- `archive`: copie fără recodare, MPEG-TS, ~2 s, tăiată doar pe cadre-cheie, deci 2-5 s; din ea se taie clipurile (și sunetul lor); o sursă de 60 de cadre rămâne de 60;
+- `proxy`: copia mică, 640 px lățime, 25 de cadre, H.264 + AAC, 1 s; pentru analiză și afișare;
+- `audio`: sunetul de analiză, WAV 16 kHz mono, 2 s; doar pentru analiză.
+Timpii vin din pachetele scrise efectiv. Timestamp-urile din fișiere sunt timpul sursei (fără decalajul de multiplexare), deci `timpul serii = pts + offset_s`.
 
 **Shot** (secvența: interval de acoperire din care alege montajul): `id, source_id, start_t, end_t, angle, confidence, thumbnail?`.
 
@@ -84,6 +89,12 @@ Serverul copiei A ascultă pe `http://127.0.0.1:8701` (portul e în `STATE-A.md`
 | `GET /api/health` | `{ok, mode, contract_version, now_t}` |
 | `GET /api/state` | `State` întreg |
 | `GET /api/<nume>` | o singură parte din `State`: `sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures, clock` |
+| `GET /api/segments?track=proxy&source_id=cam1` | segmentele, filtrate opțional după pistă și sursă (mod live) |
+| `GET /api/state?track=archive` | ca mai sus, cu segmentele unei singure piste (mod live; fără filtru vin toate trei) |
+| `GET /media/sources/<id>/proxy.m3u8` | lista HLS (tip EVENT) a copiei mici, făcută din index; primește `#EXT-X-ENDLIST` când sursa s-a terminat. Chrome o redă direct în `<video>` (verificat în A1); hls.js merge și el |
+| `GET /media/sources/<id>/<track>/<fișier>` | un segment (`video/mp2t` sau `audio/wav`) |
+
+**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; celelalte părți sunt liste goale până la blocurile lor. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`).
 
 Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaugă în blocurile care le implementează și intră atunci în acest tabel.
 
@@ -110,6 +121,8 @@ Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Apoi vin schimbările
 | `process.updated` | ProcessStatus (înlocuiește după `name`) |
 | `figures.updated` | Figures |
 | `error` | ErrorBody |
+
+În modul live, după `hello` vin `segment.added`, `source.updated`, `journal.appended`, pe măsură ce apar în bază, și `clock` la fiecare 0,5 s.
 
 În modul exemplu serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. La reconectare, interfața primește din nou `hello` și își reface starea din el.
 

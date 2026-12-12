@@ -1,4 +1,8 @@
-"""HTTP API and WebSocket. In example mode everything comes from fixtures/."""
+"""HTTP API and WebSocket.
+
+Example mode serves fixtures/. Live mode (GREFIER_MODE=live) reads the evening's
+database under GREFIER_DATA and serves the media files; see engine/server/live.py.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -29,16 +33,14 @@ def error_response(status: int, code: str, message: str, **details) -> JSONRespo
 
 
 def create_app(mode: str = "example", replay_interval_s: float | None = None) -> FastAPI:
-    if mode != "example":
-        raise NotImplementedError("only example mode exists in block A0")
+    if mode not in ("example", "live"):
+        raise ValueError(f"unknown mode {mode}")
     if replay_interval_s is None:
         replay_interval_s = float(os.environ.get("GREFIER_REPLAY_INTERVAL_S", "0.5"))
 
     app = FastAPI(title="Grefier", version=c.CONTRACT_VERSION)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                        allow_headers=["*"])
-    state = load_state()
-    events = load_events()
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, exc: StarletteHTTPException):
@@ -49,6 +51,14 @@ def create_app(mode: str = "example", replay_interval_s: float | None = None) ->
     async def _validation_error(_: Request, exc: RequestValidationError):
         return error_response(422, "invalid_request", "Cererea nu are forma cerută.",
                               errors=exc.errors())
+
+    if mode == "live":
+        from engine.server.live import add_live_routes
+        add_live_routes(app, COLLECTIONS, error_response)
+        return app
+
+    state = load_state()
+    events = load_events()
 
     @app.get("/api/health")
     def health():
@@ -81,4 +91,4 @@ def create_app(mode: str = "example", replay_interval_s: float | None = None) ->
     return app
 
 
-app = create_app()
+app = create_app(os.environ.get("GREFIER_MODE", "example"))

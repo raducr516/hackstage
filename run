@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Pornește motorul Grefier. Deocamdată: serverul în „mod exemplu”.
+# Pornește serverul Grefier: GREFIER_MODE=example (implicit) sau live (citește
+# seara din GREFIER_DATA, implicit data/evening; captura o pornește
+# `.venv/bin/python -m engine.capture start presets/<preset>.json`).
 # Portul: GREFIER_PORT (implicit 8701 pentru copia A).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,5 +10,6 @@ HOST="${GREFIER_HOST:-127.0.0.1}"
 if [ ! -x .venv/bin/python ]; then
   "${UV:-$HOME/.local/bin/uv}" sync --extra ml
 fi
-echo "Grefier: mod exemplu pe http://$HOST:$PORT (sănătate: /api/health)"
+MODE="${GREFIER_MODE:-example}"
+echo "Grefier: mod $MODE pe http://$HOST:$PORT (sănătate: /api/health)"
 exec .venv/bin/python -m uvicorn engine.server.app:app --host "$HOST" --port "$PORT"

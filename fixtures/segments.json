@@ -4,34 +4,39 @@
     "index": 0,
     "start_t": 0.0,
     "end_t": 2.0,
-    "file": "data/archive/src-wide/seg_00000.ts"
+    "file": "/media/sources/src-wide/archive/000000.ts",
+    "track": "archive"
   },
   {
     "source_id": "src-wide",
     "index": 1,
     "start_t": 2.0,
     "end_t": 4.0,
-    "file": "data/archive/src-wide/seg_00001.ts"
+    "file": "/media/sources/src-wide/archive/000001.ts",
+    "track": "archive"
   },
   {
     "source_id": "src-wide",
     "index": 2,
     "start_t": 4.0,
     "end_t": 6.0,
-    "file": "data/archive/src-wide/seg_00002.ts"
+    "file": "/media/sources/src-wide/archive/000002.ts",
+    "track": "archive"
   },
   {
     "source_id": "src-wide",
     "index": 3,
     "start_t": 6.0,
     "end_t": 8.0,
-    "file": "data/archive/src-wide/seg_00003.ts"
+    "file": "/media/sources/src-wide/archive/000003.ts",
+    "track": "archive"
   },
   {
     "source_id": "src-wide",
     "index": 4,
     "start_t": 8.0,
     "end_t": 10.0,
-    "file": "data/archive/src-wide/seg_00004.ts"
+    "file": "/media/sources/src-wide/archive/000004.ts",
+    "track": "archive"
   }
 ]

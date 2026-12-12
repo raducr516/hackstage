@@ -91,7 +91,8 @@
       "height": 1080,
       "fps": 30.0,
       "has_audio": true,
-      "message": ""
+      "message": "",
+      "proxy_url": "/media/sources/src-wide/proxy.m3u8"
     }
   },
   {
@@ -115,7 +116,8 @@
       "height": 1080,
       "fps": 30.0,
       "has_audio": true,
-      "message": ""
+      "message": "",
+      "proxy_url": "/media/sources/src-close/proxy.m3u8"
     }
   },
   {
@@ -156,7 +158,8 @@
       "height": 1080,
       "fps": 25.0,
       "has_audio": true,
-      "message": ""
+      "message": "",
+      "proxy_url": "/media/sources/src-tv/proxy.m3u8"
     }
   },
   {
