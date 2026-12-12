@@ -181,8 +181,8 @@ def head(box: list[float], aspect: float) -> tuple[float, float, float, float]:
         # A9T, the people's rule: the face is whole (both eyes, eyebrows to chin); hair
         # cut at the top is a normal close shot. YuNet's box runs from the forehead to
         # the chin, a little wider than the eyes
-        fw = box[7] - box[5]
-        return box[5] + 0.05 * fw, box[6], box[7] - 0.05 * fw, box[8]
+        fw, fh = box[7] - box[5], box[8] - box[6]
+        return box[5] + 0.05 * fw, box[6] + 0.2 * fh, box[7] - 0.05 * fw, box[8]  # eyebrows down
     bw, bh = box[2] - box[0], box[3] - box[1]
     hh = min(0.35 * bw * aspect, 0.5 * bh)     # in heights
     hw = min(0.8 * hh / aspect, bw)            # in widths (a head is narrower than tall)
@@ -314,7 +314,8 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
             continue
         det += 1
         x, y = at(keys, t)
-        if all(_whole(m, x, y, w, h, aspect) for m in members(trs, ids, t)):
+        if all(_whole(m, x, y, w, h, aspect, angle not in ("wide", "aerial", "crowd"))
+               for m in members(trs, ids, t)):
             whole += 1
         if abs(head_x(t, box) - x) <= cfg["centre_band"] / 2 * w:
             centred += 1
@@ -348,7 +349,8 @@ def _nearest(grid: list[float], t: float, tol: float = 0.6) -> float | None:
 BIG = 0.6  # a person box at least this high (of the frame) is a close shot: it needs a face
 
 
-def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: float) -> bool:
+def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: float,
+           need_face: bool = True) -> bool:
     """The subject is whole in the crop, its head with its hair and some room
     above. With a face: the head (face, hair, a tenth more on each side) inside
     the crop. Without one: a small person (a wide shot) whose body fits across
@@ -360,8 +362,9 @@ def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: f
     if has_face(box):
         hx0, hy0, hx1, _ = head(box, aspect)
         return hx0 >= x0 - tol and hx1 <= x1 + tol and hy0 >= y0 - 0.01 * h
-    if box[3] - box[1] >= BIG:
-        return False
+    if box[3] - box[1] >= BIG and need_face:
+        return False  # a close shot without a face: hair, a shirt, a back
+    # a wide shot (A9T): a whole small person, even with the head bowed over the guitar
     return box[0] >= x0 - tol and box[2] <= x1 + tol and box[1] >= y0 - 0.02 * h
 
 
@@ -372,7 +375,7 @@ def holdable(box: list[float], w: float, h: float, aspect: float) -> bool:
         hx0, hy0, hx1, hy1 = head(box, aspect)
         # the head fits across the window, and the source itself shows its top (a
         # forehead or hair cut by the frame cannot be mended by a crop)
-        return hx1 - hx0 <= w * 0.96 and hy1 - hy0 <= h and box[6] >= -0.02 and box[8] <= 1.02
+        return hx1 - hx0 <= w * 0.96 and hy1 - hy0 <= h and hy0 >= -0.01 and box[8] <= 1.02
     return box[3] - box[1] < BIG and box[2] - box[0] <= w * 1.03
 
 

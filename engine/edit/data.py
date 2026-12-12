@@ -76,6 +76,21 @@ def read_vocal(conn: sqlite3.Connection, source_id: str, least: float) -> list[t
     return merge_spans(spans)
 
 
+def read_level(conn: sqlite3.Connection, source_id: str, a: float, b: float) -> list[tuple[float, float]]:
+    """A9T: the reference's level (dBFS every 0.1 s) on the show clock over [a, b]."""
+    off = journal_store.offsets(conn).get(source_id, 0.0)
+    out = []
+    for r in conn.execute("SELECT source_t0, dt, data FROM signal_chunks WHERE source_id=? AND dt < 0.5 "
+                          "AND source_t0 BETWEEN ? AND ? ORDER BY source_t0",
+                          (source_id, a - off - 5, b - off + 5)):
+        vals = json.loads(r["data"]).get("level")
+        for i, v in enumerate(vals or []):
+            t = r["source_t0"] + i * r["dt"] + off
+            if v is not None and a <= t <= b:
+                out.append((round(t, 2), float(v)))
+    return out
+
+
 def beats_until(conn: sqlite3.Connection, source_id: str) -> float | None:
     """Show time up to which the beats are committed (they come ~7,5 s late)."""
     off = journal_store.offsets(conn).get(source_id, 0.0)
@@ -115,7 +130,8 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
                      sources=sources, shots=shots,
                      rhythm=read_rhythm(conn, ref.id, moment["start_t"], moment["end_t"]),
                      audio_source_id=ref.id, started_at=db.get_meta(conn, "started_at"),
-                     edit_id=edit_id, vocal=read_vocal(conn, ref.id, least))
+                     edit_id=edit_id, vocal=read_vocal(conn, ref.id, least),
+                     level=read_level(conn, ref.id, moment["start_t"] - 30, moment["end_t"] + 45))
 
 
 def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
@@ -207,6 +223,10 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edi
         if not back:
             break
         inp.sent_back = inp.sent_back + back
+    # review A9, no. 1 and A9T point 4: no cut below the threshold is saved. One the
+    # plan could not replace (an edited broadcast, a single camera, three rounds
+    # spent) is shown in a wider window of the same frame over a blurred copy of it
+    edit = widen(edit, planner.hints, inp, least)
     took = round(time.monotonic() - t0, 2)
     LAST_TIMINGS["reframe"] = took
     if timings is not None:
@@ -264,10 +284,61 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
             told = vt.face_whole(x.source_id, x.start_t, x.end_t)
             if vt.shows(x.source_id, x.start_t, x.end_t) == "hands_on_instrument":
                 vis = max(vis or 0.0, 0.9)  # A9T: hands on an instrument, a good short shot
-            elif told is not None and hint["angle"] in ("closeup", "medium"):
-                vis = round(max(vis or 0.0, told), 3)  # A9T: Claude saw the face whole (or not)
+            elif told is not None and hint["angle"] in ("closeup", "medium") and fr.visibility is None:
+                vis = round(told, 3)  # A9T: no frames measured here: Claude's eyes
         hint["measured"] = fr.visibility is not None
         cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
+    return edit.model_copy(update={"cuts": cuts})
+
+
+def widen(edit: c.Edit, hints: list[dict], inp, least: float) -> c.Edit:
+    """A9T, the wider framing: a cut whose face cannot be held whole in the 9:16
+    window (measured visibility under `least`, or Claude saw the face cut or nothing
+    usable in a close shot of an edited broadcast) gets a wider window of the same
+    frame, as narrow as holds the subject's faces with a margin, up to the full
+    width; the render puts it over a blurred and darkened copy of the frame."""
+    from engine.edit.plan import load_config
+    wc = load_config().get("widen") or {}
+    if not wc.get("enabled", True):
+        return edit
+    info = {s.id: s for s in inp.sources}
+    vt = inp.vision
+    cuts = []
+    for x, h in zip(edit.cuts, hints):
+        s = info.get(x.source_id)
+        bad = bool(h.get("measured")) and x.visibility < least and not x.move
+        why = "chipul nu încape întreg în fereastra verticală"
+        if vt is not None and s is not None and s.edited and x.source_id in vt.cameras \
+                and x.angle in ("closeup", "medium"):
+            shows = vt.shows(x.source_id, x.start_t, x.end_t)
+            told = vt.face_whole(x.source_id, x.start_t, x.end_t)
+            if shows == "nothing_usable" or (told is not None and told < 0.5):
+                bad, why = True, ("Claude a văzut chipul tăiat sau nimic folosibil în fereastra "
+                                  "verticală")
+        if not bad or s is None or not s.width or not s.height or x.borrowed:
+            cuts.append(x)
+            continue
+        std = min(1.0, s.height * 9 / 16 / s.width)
+        ppl = (inp.people or {}).get(x.source_id) or {}
+        faces = [b for t, bs in ppl.items() if x.start_t - 0.5 <= t <= x.end_t + 0.5 for b in bs
+                 if len(b) >= 11 and b[3] - b[1] >= 0.12]
+        if faces:
+            lo = min(b[5] for b in faces)
+            hi = max(b[7] for b in faces)
+            need = (hi - lo) * float(wc.get("face_margin", 1.6))
+            cx = (lo + hi) / 2
+        else:
+            need, cx = 1.0, 0.5
+        w = min(1.0, max(std * float(wc.get("min_gain", 1.4)), need))
+        cx = min(max(cx, w / 2), 1 - w / 2)
+        keys = [c.CropKey(t=x.start_t, cx=round(cx, 4), cy=0.5, w=round(w, 4)),
+                c.CropKey(t=x.end_t, cx=round(cx, 4), cy=0.5, w=round(w, 4))]
+        cuts.append(x.model_copy(update={
+            "crop": keys, "widened": True, "visibility": max(x.visibility, least),
+            "widened_reason": f"{why}; nimic nu poate înlocui cadrul aici, deci se arată mai larg "
+                              f"(×{w / std:.2f} din lățimea ferestrei, peste aceeași imagine "
+                              "estompată)".replace(".", ","),
+            "reason": x.reason + "; arătat mai larg, peste aceeași imagine estompată"}))
     return edit.model_copy(update={"cuts": cuts})
 
 

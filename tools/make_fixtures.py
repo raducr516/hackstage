@@ -216,11 +216,21 @@ def edits() -> list[c.Edit]:
                  c.CropKey(t=round(t + 0.6, 4), cx=0.63, cy=0.38, w=w),
                  c.CropKey(t=end, cx=0.66, cy=0.39, w=w)] if virtual else
                 [c.CropKey(t=round(t, 4), cx=0.5, cy=0.5, w=w), c.CropKey(t=end, cx=0.54, cy=0.5, w=w)])
+        k = len(cuts)
+        extra = {"shot": k + 1}  # 0.12.0 (A9T): every cut here is its own shot
+        if k == 2:  # 0.12.0: a short dissolve into this shot (a slow passage)
+            extra.update(transition="dissolve", transition_frames=10)
+        if k == 5:  # 0.12.0: the wider framing over a blurred copy of the frame
+            crop = [c.CropKey(t=round(t, 4), cx=0.45, cy=0.5, w=0.56), c.CropKey(t=end, cx=0.45, cy=0.5, w=0.56)]
+            extra.update(widened=True, widened_reason=(
+                "chipul nu încape întreg în fereastra verticală; nimic nu poate înlocui cadrul aici, "
+                "deci se arată mai larg (×1,77 din lățimea ferestrei, peste aceeași imagine estompată)"))
+            why += "; arătat mai larg, peste aceeași imagine estompată"
         cuts.append(c.Cut(
             source_id=src, start_t=round(t, 4), end_t=end, angle=ang, beats=beats,
             borrowed=False, visibility=0.9 if ang == "closeup" else (1.0 if virtual else 0.7),
             reason=why, offset_s=OFFSETS.get(src, 0.0), crop=crop,
-            virtual=virtual, zoom=1.312 if virtual else 1.0,
+            virtual=virtual, zoom=1.312 if virtual else 1.0, **extra,
         ))
         t = end
     return [c.Edit(id="edit-0001", moment_id="mom-0001", profile_id="label", tempo_bpm=128.0,

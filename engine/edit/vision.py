@@ -513,17 +513,28 @@ class Table:
     def singer_x(self, sid: str, a: float, b: float) -> float | None:
         """Where the singer's face is across this camera's frame over [a, b]: the
         centre of the face crop Claude named (median), else the third's centre."""
-        xs = []
-        for i in self.near(a, b):
+        def at(i):
             v = self.view.get((sid, i))
             if v is None:
-                continue
+                return None
             boxes = (self.faces.get(sid) or {}).get(str(i)) or (self.faces.get(sid) or {}).get(i) or []
             k = v.get("singer_face", 0)
+            if self.said.get(i) not in PERFORMERS:
+                return None  # Claude could not tell who sings here: its side means nothing
             if 1 <= k <= len(boxes):
-                xs.append((boxes[k - 1][0] + boxes[k - 1][2]) / 2)
-            elif v["singer_third"] in ("left", "centre", "right"):
-                xs.append({"left": 1 / 6, "centre": 0.5, "right": 5 / 6}[v["singer_third"]])
+                return (boxes[k - 1][0] + boxes[k - 1][2]) / 2
+            if v["singer_third"] in ("left", "centre", "right"):
+                return {"left": 1 / 6, "centre": 0.5, "right": 5 / 6}[v["singer_third"]]
+            return None
+        xs = [x for x in (at(i) for i in self.near(a, b)) if x is not None]
+        if not xs:
+            # the singer held over the phrase, between two lines: where the same singer
+            # was seen in this camera at the nearest instants (a seated player stays put)
+            who = self.who_sings(a, b)
+            mid = (a + b) / 2
+            same = sorted((abs(self.times[i] - mid), i) for i in range(len(self.times))
+                          if self.said.get(i) == who and at(i) is not None)
+            xs = [at(i) for _, i in same[:3]]
         return sorted(xs)[len(xs) // 2] if xs else None
 
     def face_whole(self, sid: str, a: float, b: float) -> float | None:

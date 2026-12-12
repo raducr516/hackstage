@@ -138,6 +138,9 @@ class EditInput:
     # A9, card step 6: cuts sent back by the trajectory (their subject was not whole
     # in the window): (candidate key, start, end); the plan pays `hidden` there
     sent_back: list[tuple[str, float, float]] | None = None
+    # A9T: the reference's level (show time, dBFS every 0.1 s): a clip does not start
+    # before the music
+    level: list[tuple[float, float]] | None = None
     # A9T: what every camera shows, as Claude saw it (engine/edit/vision.py Table);
     # None: the local measure decides
     vision: object | None = None
@@ -256,6 +259,12 @@ class Planner:
         return len(beats) >= 8 and len(downs) >= 2 and quiet < 0.5 * (b - a)
 
     def bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
+        a, b = self._bounds(lo, hi, rhythmic)
+        if self.calm and self.inp.level:
+            a, b = self.music_start(a, b, lo, hi, rhythmic, (a, b))
+        return a, b
+
+    def _bounds(self, lo: float, hi: float, rhythmic: bool) -> tuple[float, float]:
         m, rules = self.m, self.inp.rules
         max_len = float(rules["max_len_s"])
         peak = m["peak_t"]
@@ -512,8 +521,10 @@ class Planner:
         if not s.covers(a, b):
             return None
         vt = self.inp.vision
-        if vt is not None and s.id in vt.cameras and vt.unusable(s.id, a, b):
-            return None  # A9T: Claude saw nothing usable here (blur, a card, a shirt, nobody)
+        if vt is not None and s.id in vt.cameras and not s.edited and vt.unusable(s.id, a, b):
+            # A9T: Claude saw nothing usable here (blur, a card, a shirt, nobody); on an
+            # edited broadcast nothing can replace the director's shot: it is widened
+            return None
         if s.continuous and vt is not None and s.id in vt.cameras and \
                 vt.shows(s.id, a, b) == "hands_on_instrument":
             return "closeup", 1.0, s.id  # A9T: a detail of hands on an instrument
@@ -584,7 +595,7 @@ class Planner:
             return max(xs, key=lambda x: (x[2] - x[0]) * (x[3] - x[1])) if xs else None
         got = [t for t in near if main(t) is not None and rf.holdable(main(t), w, h, aspect)]
         local = len(got) / len(near)
-        return local if told is None else told  # A9T: Claude's eyes over the local measure
+        return local if told is None else min(local, told)  # A9T: Claude's eyes and the frames
 
     def performer(self, cand: Cand, angle: str, a: float, b: float) -> float:
         """A9, the people's rule: while a voice is heard the picture need not be on
@@ -637,7 +648,11 @@ class Planner:
             return 0.0 if shows == "both" or angle == "wide" else pc.get("unknown_tight", 0.8)
         if shows in ("singer", "both") or vt.sings_in(sid, a, b):
             # the singer known: a close shot of him is best, a wide shot holds him small
-            return pc.get("wide_when_known", 0.4) if angle in ("wide", "aerial") else 0.0
+            # (unless the held shot can move in on him: the virtual camera, A9T)
+            if angle in ("wide", "aerial"):
+                can_move = self.calm and self.move_target(cand.src, a, b) is not None
+                return 0.0 if can_move else pc.get("wide_when_known", 0.4)
+            return 0.0
         if shows == "other_performer":
             return pc["idle"] if angle in ("closeup", "medium") else pc["not_singer"]
         return pc["not_singer"]
@@ -692,6 +707,58 @@ class Planner:
         """A9: the clip's ends before the plan (the stretch the people are detected on)."""
         lo, hi = self.coverage()
         return self.bounds(lo, hi, self.rhythmic(lo, hi))
+
+    def second_level(self, t: float) -> float | None:
+        """The level of [t, t + 1] (power mean of the 0.1 s values), dBFS."""
+        import math
+        vals = [v for x, v in (self.inp.level or []) if t - 1e-6 <= x < t + 1.0 - 1e-6]
+        if not vals:
+            return None
+        return 10 * math.log10(sum(10 ** (v / 10) for v in vals) / len(vals))
+
+    def music_start(self, a: float, b: float, lo: float, hi: float, rhythmic: bool,
+                    ends: tuple[float, float]) -> tuple[float, float]:
+        """A9T: a clip does not start before the music. If its first second lies far
+        below the clip's own median level (more than `quiet_db`), the start moves to
+        the music's entry: the last bar start at most one bar before it whose first
+        second is loud enough (without beats, the entry itself, on the 0.1 s grid);
+        the length is kept by moving the end (within the recording and the profile)."""
+        calm = self.calm or {}
+        quiet = float(calm.get("quiet_db", 12.0))
+        secs = [(t, self.second_level(t)) for t in [a + k for k in range(int(b - a))]]
+        secs = [(t, v) for t, v in secs if v is not None]
+        if len(secs) < 4:
+            return ends
+        med = sorted(v for _, v in secs)[len(secs) // 2]
+        first = self.second_level(a)
+        if first is None or first >= med - quiet:
+            return ends
+        # the entry: the first 0.1 s from which the next second is near the music's own
+        # level (the upper quartile of the clip's seconds, less `entry_db`)
+        top = sorted(v for _, v in secs)[(3 * len(secs)) // 4]
+        loud = max(med - quiet, top - float(calm.get("entry_db", 8.0)))
+        grid = [round(a + k * 0.1, 2) for k in range(int((b - a - 1) / 0.1))]
+        entry = next((t for t in grid if (self.second_level(t) or -999) >= loud), None)
+        if entry is None:
+            return ends
+        r = self.inp.rhythm
+        bar = 4 * 60.0 / r.tempo if (rhythmic and r.tempo) else 1.5
+        start = None
+        if rhythmic:
+            downs = [d for d in r.downbeats if entry - bar - 1e-6 <= d <= entry + 0.5 and d >= lo]
+            ok = [d for d in downs if (self.second_level(d) or -999) >= loud]
+            start = ok[-1] if ok else None
+        if start is None:
+            start = max(lo, entry)
+        length = ends[1] - ends[0]
+        max_len = float(self.inp.rules["max_len_s"])
+        end = min(hi, start + max(length, float(self.inp.rules["min_len_s"])), start + max_len)
+        if rhythmic:
+            later = [d for d in r.downbeats if start + float(self.inp.rules["min_len_s"]) - TOL <= d <= end + TOL]
+            end = later[-1] if later and later[-1] >= start + 0.6 * length else end
+        if end - start < 1.0 or not start - 1e-6 <= self.m["peak_t"] + 8.0:
+            return ends
+        return round(start, 3), round(end, 3)
 
     # ------------------------------------------------------------ step 4
     def plan(self) -> c.Edit:
@@ -788,6 +855,12 @@ class Planner:
                 if cost[i][0] < INF and row[0][0] not in ("wide", "aerial"):
                     cost[i][0] += calm["open_not_wide"]
         mins, cap = int(calm["min_slots"]), int(calm["max_slots"])
+        # hands on an instrument: a good shot, a short one (at most `hands_max_slots`)
+        vt = self.inp.vision
+        hands = [[bool(vt is not None and cd.src.id in vt.cameras and not cd.borrowed
+                       and vt.shows(cd.src.id, pts[k], pts[k + 1]) == "hands_on_instrument")
+                  for k in range(n)] for cd in cands]
+        hands_max = int(calm.get("hands_max_slots", 2))
         max_shots = int((calm.get("max_shots") or {}).get(self.inp.profile_id, 4))
         bidx = {i: j for j, i in enumerate(i for i, cd in enumerate(cands) if cd.borrowed)}
 
@@ -818,7 +891,9 @@ class Planner:
             for (i, run, mask, shots), (val, _) in cur.items():
                 cd = cands[i]
                 if cost[i][k] < INF and not (cd.borrowed and pts[k + 1] - pts[k - run] > cd.usable):
-                    offer((i, min(run + 1, cap + 1), mask, shots), val + cost[i][k], (i, run, mask, shots))
+                    extra = calm["hands_per_slot"] if hands[i][k] and run + 1 > hands_max else 0.0
+                    offer((i, min(run + 1, cap + 1), mask, shots), val + cost[i][k] + extra,
+                          (i, run, mask, shots))
                 if shots >= max_shots or run < mins:
                     continue
                 for j, cj in enumerate(cands):
@@ -837,7 +912,10 @@ class Planner:
             cur = nxt
             layers.append(cur)
         usable = sum(1 for i, cd in enumerate(cands) if not cd.borrowed
-                     and sum(1 for k in range(n) if cost[i][k] < INF) >= max(1, n // 2))
+                     and sum(1 for k in range(n) if cost[i][k] < INF) >= max(1, n // 2)
+                     and (vt is None or cd.src.id not in vt.cameras
+                          or any(vt.shows(cd.src.id, pts[k], pts[k + 1]) in ("singer", "both")
+                                 for k in range(n))))  # A9T: a second camera worth a cut
         best, best_key = INF, None
         for key, (val, _) in cur.items():
             i, run, _, shots = key
@@ -1096,11 +1174,19 @@ class Planner:
         peak = self.m["peak_t"]
         reals = {cd.src.id for cd in cands if not cd.borrowed}
         shot_no, prev = 0, None
+        dis = calm.get("dissolve") or {}
+        r = self.inp.rhythm
+        slow = bool(dis.get("enabled", True)) and (
+            not self.rhythmic_ or (r.tempo is not None and r.tempo <= float(dis.get("max_bpm", 88))))
         for x, hint, p in zip(cuts, self.hints, kept):
             new_shot = (prev is None or prev.source_id != x.source_id or x.borrowed or prev.borrowed
                         or p[6])
+            ours = prev is not None and new_shot and not p[6]  # a cut of ours, not the director's
             shot_no += 1 if new_shot else 0
             prev = x
+            if ours and slow:  # a slow passage: a short dissolve instead of a straight cut
+                x = x.model_copy(update={"transition": "dissolve",
+                                         "transition_frames": int(dis.get("frames", 10))})
             cd = cands[p[0]]
             bar = 4 * period if self.rhythmic_ else float(calm["free_slot_s"])
             length = x.end_t - x.start_t

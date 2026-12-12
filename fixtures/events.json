@@ -1321,7 +1321,13 @@
           "picture_start_t": null,
           "offset_s": 0.0,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 1,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": false,
+          "widened_reason": ""
         },
         {
           "start_t": 81.75,
@@ -1349,7 +1355,13 @@
           "picture_start_t": null,
           "offset_s": 1.37,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 2,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": false,
+          "widened_reason": ""
         },
         {
           "start_t": 85.5,
@@ -1377,7 +1389,13 @@
           "picture_start_t": null,
           "offset_s": 0.0,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 3,
+          "move": null,
+          "transition": "dissolve",
+          "transition_frames": 10,
+          "widened": false,
+          "widened_reason": ""
         },
         {
           "start_t": 87.375,
@@ -1405,7 +1423,13 @@
           "picture_start_t": null,
           "offset_s": 1.37,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 4,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": false,
+          "widened_reason": ""
         },
         {
           "start_t": 89.25,
@@ -1433,7 +1457,13 @@
           "picture_start_t": null,
           "offset_s": 0.0,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 5,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": false,
+          "widened_reason": ""
         },
         {
           "start_t": 93.0,
@@ -1445,23 +1475,29 @@
           "crop": [
             {
               "t": 93.0,
-              "cx": 0.5,
+              "cx": 0.45,
               "cy": 0.5,
-              "w": 0.316
+              "w": 0.56
             },
             {
               "t": 96.75,
-              "cx": 0.54,
+              "cx": 0.45,
               "cy": 0.5,
-              "w": 0.316
+              "w": 0.56
             }
           ],
           "visibility": 0.9,
-          "reason": "solistul pe marginea scenei",
+          "reason": "solistul pe marginea scenei; arătat mai larg, peste aceeași imagine estompată",
           "picture_start_t": null,
           "offset_s": 1.37,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 6,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": true,
+          "widened_reason": "chipul nu încape întreg în fereastra verticală; nimic nu poate înlocui cadrul aici, deci se arată mai larg (×1,77 din lățimea ferestrei, peste aceeași imagine estompată)"
         },
         {
           "start_t": 96.75,
@@ -1495,7 +1531,13 @@
           "picture_start_t": null,
           "offset_s": 0.0,
           "virtual": true,
-          "zoom": 1.312
+          "zoom": 1.312,
+          "shot": 7,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": false,
+          "widened_reason": ""
         },
         {
           "start_t": 100.5,
@@ -1523,7 +1565,13 @@
           "picture_start_t": null,
           "offset_s": 1.37,
           "virtual": false,
-          "zoom": 1.0
+          "zoom": 1.0,
+          "shot": 8,
+          "move": null,
+          "transition": "cut",
+          "transition_frames": 0,
+          "widened": false,
+          "widened_reason": ""
         }
       ]
     }
