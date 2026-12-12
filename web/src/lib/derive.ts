@@ -28,7 +28,7 @@ export const ANGLE_LABEL: Record<string, string> = {
 };
 
 export const KIND_LABEL: Record<string, string> = {
-  drop: "drop", singalong: "cor", crowd_roar: "urale", speech: "vorbă", marker: "marcaj",
+  drop: "drop", singalong: "cor", crowd_roar: "urale", surge: "urcare", speech: "vorbă", marker: "marcaj",
 };
 
 export const MOMENT_STATUS_LABEL: Record<MomentStatus, string> = {
@@ -60,15 +60,19 @@ export const SCORE_PARTS: { key: keyof ScoreParts; label: string; shortLabel: st
   { key: "quality", label: "Imagine și sunet", shortLabel: "Calitate", max: 15 },
 ];
 
-/** Faza activă pentru Cartonașul fazei: cea selectată, altfel cea mai recentă fază activă. */
-export function activeMoment(state: State | null, selectedMomentId: string | null): Moment | null {
-  if (!state || state.moments.length === 0) return null;
+/** Faza activă pentru Cartonașul fazei și cronologie: cea selectată, altfel cea mai recentă fază activă. */
+export function activeMoment(
+  state: Pick<State, "moments"> | null | undefined,
+  selectedMomentId: string | null,
+): Moment | null {
+  const moments = state?.moments;
+  if (!moments || moments.length === 0) return null;
   if (selectedMomentId) {
-    const chosen = state.moments.find((m) => m.id === selectedMomentId);
+    const chosen = moments.find((m) => m.id === selectedMomentId);
     if (chosen) return chosen;
   }
-  const active = state.moments.filter((m) => m.status !== "expired" && m.status !== "dropped");
-  return active[active.length - 1] ?? state.moments[state.moments.length - 1] ?? null;
+  const active = moments.filter((m) => m.status !== "expired" && m.status !== "dropped");
+  return active[active.length - 1] ?? moments[moments.length - 1] ?? null;
 }
 
 /** Clipul din Program: cel ales, altfel cel mai nou care se poate vedea. */

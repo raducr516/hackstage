@@ -33,21 +33,34 @@ export interface ClipRequested { clip_id: string; source_id: string; start_t: nu
 /** Clipul la comandă (contract 0.3.0): fără corp = ultimele 20 s din arhiva primei surse cu imagine. */
 export const cutClip = (body: { source_id?: string; length_s?: number } = {}) => post<ClipRequested>("/api/clips", body);
 
-/** Marcaj „Asta!” pe laptop (ruta serverului vine la A6; 404/405 semnalează fallback local). */
-export async function createMarker(body: { t: number; text: string }): Promise<{ ok: true } | { fallback: true }> {
+export interface MarkerAccepted { ok: true; marker_id: string; t: number }
+
+/** Marcaj „Asta!” pe laptop (contract 0.7.0: POST /api/markers {t?, note?} -> 202 {marker_id, t}). */
+export async function createMarker(
+  body: { t?: number; note?: string },
+  signal?: AbortSignal,
+): Promise<MarkerAccepted | { fallback: true }> {
   let res: Response;
   try {
     res = await fetch(serverUrl.replace(/\/$/, "") + "/api/markers", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new Error("Serverul nu răspunde.");
   }
   if (res.status === 404 || res.status === 405) return { fallback: true };
-  if (res.ok) return { ok: true };
   const data = await res.json().catch(() => null);
+  if (res.ok) {
+    return {
+      ok: true,
+      marker_id: typeof data?.marker_id === "string" ? data.marker_id : "",
+      t: typeof data?.t === "number" ? data.t : (body.t ?? 0),
+    };
+  }
   const msg = data?.error?.message as string | undefined;
   throw new Error(msg ?? `Eroare ${res.status}`);
 }

@@ -3,7 +3,7 @@ import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { createMarker, mediaUrl } from "@/lib/api";
-import { ANGLE_LABEL, momentTitle } from "@/lib/derive";
+import { activeMoment, ANGLE_LABEL, momentTitle } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -13,6 +13,7 @@ import {
 import { clipRulerBars, paint, type Hit } from "./draw";
 
 const THUMB_CACHE_LIMIT = 180;
+const ASTA_DEBOUNCE_MS = 400;
 
 /** Cronologia pe canvas (B4): modurile „seara” și „clipul”, zoom/derulare, clic pe fază și pe cadru. */
 export function TimelinePanel() {
@@ -32,37 +33,57 @@ export function TimelinePanel() {
 
   const selectedClipId = useGrefier((s) => s.selectedClipId);
   const selectedMomentId = useGrefier((s) => s.selectedMomentId);
+  const localMarkers = useGrefier((s) => s.localMarkers);
   const programSeek = useGrefier((s) => s.programSeek);
   const selectMoment = useGrefier((s) => s.selectMoment);
   const seekProgram = useGrefier((s) => s.seekProgram);
   const addLocalMarker = useGrefier((s) => s.addLocalMarker);
   const [astaNote, setAstaNote] = useState<string | null>(null);
   const [astaBusy, setAstaBusy] = useState(false);
+  const astaInFlightRef = useRef(false);
+  const astaLastTriggerRef = useRef(0);
+  const astaAbortRef = useRef<AbortController | null>(null);
 
   const markAsta = useCallback(async () => {
+    const nowMs = Date.now();
+    if (astaInFlightRef.current) return;
+    if (nowMs - astaLastTriggerRef.current < ASTA_DEBOUNCE_MS) return;
     const cur = useGrefier.getState().state;
-    if (!cur || astaBusy) return;
+    if (!cur) return;
+    astaLastTriggerRef.current = nowMs;
     const t = cur.clock.now_t;
     if (cur.clock.mode === "example") {
       addLocalMarker(t, "Asta!");
       setAstaNote("Mod exemplu: marcaj doar pe ecran");
       return;
     }
+    const reqStartedAt = cur.clock.started_at;
+    const controller = new AbortController();
+    astaAbortRef.current = controller;
+    astaInFlightRef.current = true;
     setAstaBusy(true);
     try {
-      const res = await createMarker({ t, text: "Asta!" });
+      const res = await createMarker({ t, note: "Asta!" }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (useGrefier.getState().state?.clock.started_at !== reqStartedAt) return;
       if ("fallback" in res) {
         addLocalMarker(t, "Asta!");
-        setAstaNote("Marcaj local (ruta serverului vine la A6)");
+        setAstaNote("Marcaj local (server fără /api/markers)");
       } else {
         setAstaNote("Marcaj trimis");
       }
     } catch (e) {
+      if (controller.signal.aborted) return;
+      if (useGrefier.getState().state?.clock.started_at !== reqStartedAt) return;
       setAstaNote((e as Error).message);
     } finally {
-      setAstaBusy(false);
+      if (astaAbortRef.current === controller) {
+        astaAbortRef.current = null;
+        astaInFlightRef.current = false;
+        setAstaBusy(false);
+      }
     }
-  }, [addLocalMarker, astaBusy]);
+  }, [addLocalMarker]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,7 +97,16 @@ export function TimelinePanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [markAsta]);
 
-  useEffect(() => { setAstaNote(null); }, [startedAt]);
+  useEffect(() => {
+    setAstaNote(null);
+    return () => {
+      astaAbortRef.current?.abort();
+      astaAbortRef.current = null;
+      astaInFlightRef.current = false;
+      astaLastTriggerRef.current = 0;
+      setAstaBusy(false);
+    };
+  }, [startedAt]);
 
   const clip = useMemo(() => {
     if (!clips) return null;
@@ -95,14 +125,17 @@ export function TimelinePanel() {
 
   const [mode, setMode] = useState<Mode>("evening");
   const effectiveMode: Mode = mode === "clip" && !clip ? "evening" : mode;
-  const activeMomentId = selectedMomentId ?? clip?.moment_id ?? null;
+  const activeMomentId = useMemo(
+    () => activeMoment(moments ? { moments } : null, selectedMomentId)?.id ?? null,
+    [moments, selectedMomentId],
+  );
   const selectedCutId = clip && edit && programSeek?.clipId === clip.id && programSeek.cutIndex != null
     ? `${edit.id}#${programSeek.cutIndex}` : null;
 
   const scene = useMemo<Scene | null>(() => {
     if (!hasState || !shots || !moments || !journal || !signals || !beats || !sources) return null;
-    return buildScene({ shots, moments, journal, signals, beats, sources, startedAt }, effectiveMode, clip, edit);
-  }, [hasState, shots, moments, journal, signals, beats, sources, startedAt, effectiveMode, clip, edit]);
+    return buildScene({ shots, moments, journal, localMarkers, signals, beats, sources, startedAt }, effectiveMode, clip, edit);
+  }, [hasState, shots, moments, journal, localMarkers, signals, beats, sources, startedAt, effectiveMode, clip, edit]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -483,6 +516,7 @@ export function TimelinePanel() {
           viewportHeight: size.h,
           rows,
           hits: hitsRef.current,
+          activeMomentId,
           rulerBars: scene ? clipRulerBars(scene, viewRef.current, size.w) : [],
           scene: scene ? { ...scene, end: effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end } : null,
           playhead,
@@ -492,7 +526,7 @@ export function TimelinePanel() {
       setMode: (m: Mode) => setMode(m),
       paintNow: () => drawNow(),
     };
-  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, programSeek, drawNow]);
+  }, [effectiveMode, size.w, size.h, canvasH, rows, scene, clip, programSeek, activeMomentId, drawNow]);
 
   return (
     <PanelFrame testId="panel-timeline"
@@ -510,11 +544,13 @@ export function TimelinePanel() {
         <div className="flex items-center gap-2">
           {hoverText && <span data-testid="timeline-hover" className="tabular max-w-[260px] truncate text-ink-soft">{hoverText}</span>}
           {astaNote && <span data-testid="asta-note" title={astaNote} className="max-w-[260px] truncate text-[13px] text-warn">{astaNote}</span>}
-          <button type="button" data-testid="mark-asta" disabled={!hasState || astaBusy} onClick={() => void markAsta()}
-            title="Marchează momentul curent pe cronologie (tasta M)"
-            className="flex shrink-0 items-center gap-1.5 rounded bg-[#f97316]/15 px-2.5 py-1 text-sm font-bold text-[#fb923c] ring-1 ring-inset ring-[#f97316]/60 transition-colors hover:bg-[#f97316]/25 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40">
-            <Flag className="size-3.5" /> Asta! <kbd className="rounded-sm bg-black/25 px-1 text-[13px]">M</kbd>
-          </button>
+          <div className="mr-1 border-r border-rule pr-3">
+            <button type="button" data-testid="mark-asta" disabled={!hasState || astaBusy} onClick={() => void markAsta()}
+              title="Marchează momentul curent pe cronologie (tasta M)"
+              className="flex shrink-0 items-center gap-1.5 rounded bg-[#f97316]/22 px-2.5 py-1 text-sm font-bold text-[#fdba74] ring-1 ring-inset ring-[#f97316]/80 transition-colors hover:bg-[#f97316]/32 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40">
+              <Flag className="size-3.5" /> Asta! <kbd className="rounded-sm bg-[#f97316]/25 px-1 text-[13px] text-ink">M</kbd>
+            </button>
+          </div>
           <div role="tablist" aria-label="Mod cronologie" className="flex overflow-hidden rounded bg-bg ring-1 ring-rule">
             <button type="button" role="tab" aria-selected={effectiveMode === "evening"} data-testid="timeline-mode-evening"
               onClick={() => setMode("evening")}

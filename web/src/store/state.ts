@@ -7,6 +7,10 @@ import type {
 
 export type Link = "connecting" | "open" | "closed";
 
+export interface LocalMarker { id: string; t: number; text: string }
+
+let nextLocalMarkerId = 1;
+
 interface Store {
   state: State | null;
   link: Link;
@@ -16,6 +20,8 @@ interface Store {
   selectedClipId: string | null;
   /** faza selectată în cronologie (poate fi și una fără clip încă) */
   selectedMomentId: string | null;
+  /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
+  localMarkers: LocalMarker[];
   /** salt cerut în Program (clic pe un cadru din cronologie) */
   programSeek: { clipId: string; offsetS: number; cutIndex: number | null; nonce: number } | null;
   selectClip: (id: string | null) => void;
@@ -134,6 +140,7 @@ export const useGrefier = create<Store>((set) => ({
   lastError: null,
   selectedClipId: null,
   selectedMomentId: null,
+  localMarkers: [],
   programSeek: null,
   selectClip: (id) => set((s) => {
     const clip = id ? s.state?.clips.find((c) => c.id === id) : null;
@@ -156,19 +163,8 @@ export const useGrefier = create<Store>((set) => ({
   }),
   addLocalMarker: (t, text = "Asta!") => set((s) => {
     if (!s.state) return s;
-    const maxSeq = s.state.journal.reduce((acc, j) => Math.max(acc, j.seq), 100000);
-    const line: JournalLine = {
-      seq: maxSeq + 1,
-      t,
-      kind: "marker",
-      source_id: null,
-      angle: null,
-      text,
-      values: {},
-      confidence: 1,
-      source_t: null,
-    };
-    return { state: { ...s.state, journal: [...s.state.journal, line] } };
+    const marker: LocalMarker = { id: `local-marker-${nextLocalMarkerId++}`, t, text };
+    return { localMarkers: [...s.localMarkers, marker] };
   }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
@@ -179,9 +175,20 @@ export const useGrefier = create<Store>((set) => ({
     }
     set((s) => {
       const next = reduce(s.state, ev);
-      // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic
-      const fresh = ev.type === "hello" && !!s.state && !!next && s.state.clock.started_at !== next.clock.started_at;
-      return fresh ? { state: next, selectedClipId: null, selectedMomentId: null, programSeek: null } : { state: next };
+      if (ev.type === "hello") {
+        // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic; marcajele locale se golesc la orice hello
+        const fresh = !!s.state && !!next && s.state.clock.started_at !== next.clock.started_at;
+        return fresh
+          ? { state: next, selectedClipId: null, selectedMomentId: null, programSeek: null, localMarkers: [] }
+          : { state: next, localMarkers: [] };
+      }
+      if (ev.type === "moment.created") {
+        const m = ev.data as Moment;
+        if (m.status !== "dropped" && m.status !== "expired") {
+          return { state: next, selectedMomentId: m.id };
+        }
+      }
+      return { state: next };
     });
   },
 }));

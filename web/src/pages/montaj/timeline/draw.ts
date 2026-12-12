@@ -188,8 +188,8 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
       ctx.fillRect(a, row.y + 1, b - a, row.h - 2);
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = sel ? C.accent : "rgba(240,239,236,0.34)";
-      ctx.lineWidth = sel ? 2 : 1;
+      ctx.strokeStyle = sel ? C.accent : "rgba(240,239,236,0.50)";
+      ctx.lineWidth = sel ? 2 : 1.5;
       ctx.strokeRect(a + 0.5, row.y + 1.5, Math.max(1, b - a - 1), row.h - 3);
       ctx.restore();
     } else if (isMuted) {
@@ -279,7 +279,7 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     ctx.fillRect(bx, by, w, 18);
     ctx.fillStyle = "#0b0b0c";
     ctx.fillText(label, bx + 5, by + 9.5);
-    hits.push({ kind: "marker", id: `marker-${j.seq}`, t0: j.t, t1: j.t, x0: x - 3, x1: bx + w, y0: by, y1: by + 18 });
+    hits.push({ kind: "marker", id: j.id, t0: j.t, t1: j.t, x0: x - 3, x1: bx + w, y0: by, y1: by + 18 });
   }
 
   // titlurile fazelor, deasupra curbei și a marcajelor, pe un fond ca să rămână lizibile
@@ -289,8 +289,8 @@ function phases(ctx: CanvasRenderingContext2D, s: Scene, p: Paint, row: Row, hit
     const isMuted = m.status === "expired" || m.status === "dropped";
     const baseText = `${momentTitle(m)} · ${Math.round(m.score_total)}`;
     const fullText = isPending ? `${baseText} · în așteptare` : baseText;
-    const text = (isPending && ctx.measureText(fullText).width <= b - a - 12)
-      ? fullText
+    const text = isPending
+      ? (ctx.measureText(fullText).width <= b - a - 12 ? fullText : fit(ctx, `◌ ${baseText}`, b - a - 12))
       : fit(ctx, baseText, b - a - 12);
     if (!text) continue;
     const w = ctx.measureText(text).width;

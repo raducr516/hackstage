@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.6.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.7.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.6.0";
+export const CONTRACT_VERSION = "0.7.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";

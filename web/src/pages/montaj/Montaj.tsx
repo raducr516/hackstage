@@ -27,11 +27,11 @@ export function Montaj() {
             <Handle dir="x" />
             <Panel id="right" defaultSize="39%" minSize={420}>
               <Group orientation="vertical" id="montaj-right" className="h-full">
-                <Panel id="moments" defaultSize="42%" minSize={180}><MomentsPanel /></Panel>
+                <Panel id="moments" defaultSize="34%" minSize={170}><MomentsPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="why" defaultSize="33%" minSize={120}><WhyPanel /></Panel>
+                <Panel id="why" defaultSize="38%" minSize={120}><WhyPanel /></Panel>
                 <Handle dir="y" />
-                <Panel id="clips" defaultSize="25%" minSize={120}><ClipListPanel /></Panel>
+                <Panel id="clips" defaultSize="28%" minSize={120}><ClipListPanel /></Panel>
               </Group>
             </Panel>
           </Group>
