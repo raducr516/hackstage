@@ -79,3 +79,15 @@ def test_profiles_label_and_ugc():
         w = p.rules.weights
         assert w.hook + w.strength + w.clarity + w.reaction + w.quality == 100
         assert p.style is None  # style is added by block A10
+
+
+def test_event_types_match_payload_map():
+    from typing import get_args
+    assert set(get_args(c.EventType)) == set(c.EVENT_PAYLOADS)
+
+
+def test_moment_rejects_wrong_total():
+    m = json.loads((FIX / "moments.json").read_text())[0]
+    m["score_total"] = m["score_total"] + 5
+    with pytest.raises(ValueError):
+        c.Moment.model_validate(m)
