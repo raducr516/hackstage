@@ -11,7 +11,7 @@ import {
   activeMoment, KIND_LABEL, MOMENT_STATUS_LABEL, MOMENT_STATUS_TONE, momentTitle, SCORE_PARTS,
 } from "@/lib/derive";
 import {
-  buildRows, explainPeak, fold, formatValue, isVisiblePeak, JOURNAL_KIND_LABEL, localMax, peakIn, searchJournal,
+  buildRows, explainPeak, fold, formatValue, isVisiblePeak, JOURNAL_KIND_LABEL, localMax, momentAt, peakIn, searchJournal,
   valueAt, viewWindow, type Pt, type RowKey, type SignalRow,
 } from "@/lib/detect";
 import { duration, num } from "@/lib/format";
@@ -120,7 +120,7 @@ function SignalPlot({
       {area && <path d={area} fill={LINE} fillOpacity={0.12} />}
       {d && <path d={d} fill="none" stroke={LINE} strokeWidth={2} strokeLinejoin="round" />}
       {row.dots && row.points.map((p) => (
-        <circle key={p.t} cx={x(p.t)} cy={y(p.v)} r={4.5} fill={LINE} stroke="#1a1a1c" strokeWidth={2} />
+        <circle key={p.t} data-testid="dot" data-v={p.v} cx={x(p.t)} cy={y(p.v)} r={4.5} fill={LINE} stroke="#1a1a1c" strokeWidth={2} />
       ))}
       {moments.map((m) => {
         const pk = peakIn(row.points, m.start_t, m.end_t, row.minSpread);
@@ -258,10 +258,14 @@ function JournalRef({ line, sources, testId, strong }: { line: JournalLine; sour
 }
 
 function PeakCard({
-  moment, pick, rows, journal, sources,
-}: { moment: Moment | null; pick: Pick | null; rows: SignalRow[]; journal: JournalLine[]; sources: Source[] }) {
+  moment, pick, rows, journal, sources, moments, onSelectMoment,
+}: {
+  moment: Moment | null; pick: Pick | null; rows: SignalRow[]; journal: JournalLine[]; sources: Source[];
+  moments: Moment[]; onSelectMoment: (m: Moment) => void;
+}) {
   const t = pick ? pick.t : moment?.peak_t ?? null;
-  const exp = useMemo(() => (t == null ? null : explainPeak(journal, t)), [journal, t]);
+  const chosenSeq = pick?.seq ?? null;
+  const exp = useMemo(() => (t == null ? null : explainPeak(journal, t, chosenSeq)), [journal, t, chosenSeq]);
   if (t == null || !exp) {
     return (
       <div data-testid="peak-empty" className="p-4 text-[15px] leading-relaxed text-ink-soft">
@@ -271,18 +275,28 @@ function PeakCard({
   }
   const pickRow = pick?.rowKey ? rows.find((r) => r.key === pick.rowKey) ?? null : null;
   const pickVal = pickRow ? valueAt(pickRow.points, pick!.t, 0.6) : null;
+  const pickMoment = pick ? momentAt(moments, pick.t) : null;
+  const chosenLine = chosenSeq != null && exp.main?.seq === chosenSeq;
   const peaks = !pick && moment
     ? rows.map((r) => ({ r, pk: peakIn(r.points, moment.start_t, moment.end_t, r.minSpread) })).filter((x) => isVisiblePeak(x.pk))
     : [];
   return (
-    <div data-testid="peak-card" data-moment-id={pick ? "" : moment?.id ?? ""} className="flex flex-col gap-3 p-3">
+    <div data-testid="peak-card" data-moment-id={pick ? "" : moment?.id ?? ""} data-in-moment={pickMoment?.id ?? ""}
+      className="flex flex-col gap-3 p-3">
       {pick ? (
         <div className="flex flex-col gap-1">
           <div className="flex items-start justify-between gap-2">
             <h3 className="min-w-0 truncate text-[18px] font-extrabold text-ink">
-              {pickRow ? `Vârf: ${pickRow.label.toLowerCase()}` : "Clipa aleasă din jurnal"}
+              {pickRow ? `Vârf: ${pickRow.label.toLowerCase()}` : "Linia aleasă din jurnal"}
             </h3>
-            <StatusBadge tone="neutral">nu e fază</StatusBadge>
+            {pickMoment ? (
+              <button type="button" data-testid="pick-moment" onClick={() => onSelectMoment(pickMoment)}
+                className="tabular shrink-0 whitespace-nowrap rounded-sm px-2 py-1 text-[13px] font-bold leading-none text-ink-soft ring-1 ring-inset ring-rule hover:text-accent">
+                în faza {duration(pickMoment.peak_t)} {KIND_LABEL[pickMoment.kind] ?? pickMoment.kind}
+              </button>
+            ) : (
+              <StatusBadge testId="pick-no-moment" tone="neutral">în afara fazelor</StatusBadge>
+            )}
           </div>
           <div className="tabular text-[15px] text-ink-soft">
             la {duration(pick.t)}{pickRow && pickVal ? ` · ${formatValue(pickRow, pickVal.v)}` : ""}
@@ -307,14 +321,30 @@ function PeakCard({
               {num(moment.confidence, 2)} încredere
             </span>
           </div>
-          {moment.reason && <p className="text-[14px] leading-snug text-ink-soft">{moment.reason}</p>}
+          {moment.reason && (
+            <p className="text-[14px] leading-snug text-ink-soft">
+              <span className="font-semibold text-ink-muted">Motivul motorului: </span>{moment.reason}
+            </p>
+          )}
         </div>
       )}
 
       <div className="flex flex-col gap-1.5">
-        <h4 className="text-[13px] font-bold uppercase tracking-wide text-ink-muted">Linia de jurnal care explică vârful</h4>
+        <h4 className="text-[13px] font-bold uppercase tracking-wide text-ink-muted">
+          {chosenLine ? "Linia aleasă" : "Linia de jurnal de lângă vârf"}
+        </h4>
         {exp.main ? (
-          <JournalRef line={exp.main} sources={sources} testId="peak-journal-line" strong />
+          <>
+            <JournalRef line={exp.main} sources={sources} testId="peak-journal-line" strong />
+            <p data-testid="peak-journal-relation" className="tabular text-[13px] text-ink-muted">
+              {chosenLine
+                ? pickMoment
+                  ? `În fereastra fazei, la ${signedS(exp.main.t - pickMoment.peak_t)} de vârful ei.`
+                  : "În afara ferestrelor de fază."
+                : `La ${signedS(exp.main.t - t)} de vârf: apropiere în timp, nu cauză dovedită.`}
+              {pickRow ? ` Jurnalul nu spune că linia a produs vârful de ${pickRow.label.toLowerCase()}.` : ""}
+            </p>
+          </>
         ) : (
           <p data-testid="peak-journal-missing" className="text-[14px] text-warn">
             Nicio linie despre sunet, muzică sau scenă între 8 s înainte și 4 s după vârf.
@@ -354,6 +384,12 @@ function PeakCard({
   );
 }
 
+/** „−1,2 s” / „+0,4 s” / „0 s”. */
+function signedS(d: number): string {
+  if (Math.abs(d) < 0.05) return "0 s";
+  return `${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} s`;
+}
+
 function ScoreHistory({ moment, points, nowT, clock }: { moment: Moment | null; points: ScorePoint[]; nowT: number; clock: ShowClock }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   if (!moment) {
@@ -375,12 +411,13 @@ function ScoreHistory({ moment, points, nowT, clock }: { moment: Moment | null; 
       </div>
     );
   }
-  const H = 96;
+  const H = 104;
   const t0 = points[0].t;
   const t1 = Math.max(points[points.length - 1].t, Math.min(nowT, points[points.length - 1].t + 60), t0 + 1);
   const W = Math.max(0, width - 64);
   const x = (t: number) => 34 + ((t - t0) / (t1 - t0)) * W;
-  const y = (v: number) => 6 + (1 - v / 100) * (H - 12);
+  // marginea de sus lasă loc etichetei „100” (textul SVG trece de linia lui în sus)
+  const y = (v: number) => 14 + (1 - v / 100) * (H - 22);
   let d = "";
   points.forEach((p, i) => {
     d += i === 0 ? `M${x(p.t)},${y(p.score)}` : `H${x(p.t)}V${y(p.score)}`;
@@ -577,7 +614,17 @@ export function Detectare() {
               );
             })}
             {moments.length > recentMoments.length && (
-              <span className="shrink-0 text-[13px] text-ink-muted">și încă {moments.length - recentMoments.length} mai vechi</span>
+              <select data-testid="moment-select" aria-label="Toate fazele serii"
+                value={!pick && moment && !recentMoments.includes(moment) ? moment.id : ""}
+                onChange={(e) => { const m = moments.find((x) => x.id === e.target.value); if (m) chooseMoment(m); }}
+                className="ml-auto h-7 min-w-0 shrink rounded bg-panel-2 px-2 text-[14px] text-ink ring-1 ring-rule focus-visible:outline-2 focus-visible:outline-accent">
+                <option value="">toate fazele ({moments.length})</option>
+                {moments.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {duration(m.peak_t)} {KIND_LABEL[m.kind] ?? m.kind} · {Math.round(m.score_total)}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
           {noSignals && (
@@ -593,7 +640,8 @@ export function Detectare() {
       </PanelFrame>
       <div className="grid min-h-0 grid-rows-[minmax(0,1.25fr)_auto_minmax(0,1fr)] gap-px">
         <PanelFrame testId="detect-peak" title="Vârful ales">
-          <PeakCard moment={moment} pick={pick} rows={rows} journal={state.journal} sources={state.sources} />
+          <PeakCard moment={moment} pick={pick} rows={rows} journal={state.journal} sources={state.sources}
+            moments={moments} onSelectMoment={chooseMoment} />
         </PanelFrame>
         <section data-testid="detect-score" className="bg-panel">
           <header className="flex h-9 items-center border-b border-rule px-3">

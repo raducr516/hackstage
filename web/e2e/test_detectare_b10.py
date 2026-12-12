@@ -33,11 +33,20 @@ def _open(p, width=1920, height=1080):
     return browser, page, errors
 
 
+READY_JS = ("() => { const s = window.__grefier?.getState().state; return !!s && s.moments.length === 2"
+            " && s.journal.length === 40 && !!s.figures && s.clock.now_t >= 170; }")
+DIAG_JS = r"""() => { const g = window.__grefier?.getState(); const s = g?.state;
+  return { link: g?.link ?? null, lastError: g?.lastError ?? null, hasState: !!s,
+    moments: s?.moments.length ?? null, journal: s?.journal.length ?? null, now_t: s?.clock.now_t ?? null,
+    figures: !!s?.figures, url: location.href }; }"""
+
+
 def _wait_replay(page, app_url):  # noqa: F811
     page.goto(app_url + "/detectare")
-    page.wait_for_function(
-        "() => { const s = window.__grefier?.getState().state; return s && s.moments.length === 2"
-        " && s.journal.length === 40 && s.figures && s.clock.now_t >= 170; }", timeout=20000)
+    try:
+        page.wait_for_function(READY_JS, timeout=20000)
+    except Exception as exc:  # nu ascunde: spune în ce stare a rămas pagina
+        raise AssertionError(f"reluarea exemplului nu s-a terminat în 20 s: {page.evaluate(DIAG_JS)}") from exc
     page.wait_for_selector("[data-testid=signal-row]")
     page.wait_for_timeout(200)
 
@@ -50,10 +59,14 @@ def _row_peaks(page, moment_id: str) -> list[str]:
 
 # ---------------------------------------------------------------- seara sintetică de 10 minute
 
-def synthetic_evening() -> dict:
-    """10 minute, 3 camere, sunetul serii pe cam1, 6 faze din muzică (fără public măsurabil)."""
+SIX_PEAKS = [(62, "surge"), (148, "entry"), (231, "drop"), (318, "surge"), (405, "entry"), (532, "drop")]
+EIGHT_PEAKS = [(40, "surge"), (110, "entry"), (180, "drop"), (250, "surge"), (320, "entry"), (390, "drop"),
+               (460, "surge"), (545, "entry")]
+
+
+def synthetic_evening(peaks=SIX_PEAKS) -> dict:
+    """10 minute, 3 camere, sunetul serii pe cam1, faze din muzică (implicit 6; fără public măsurabil)."""
     dur = 600.0
-    peaks = [(62, "surge"), (148, "entry"), (231, "drop"), (318, "surge"), (405, "entry"), (532, "drop")]
 
     def bump(t: float, width: float) -> float:
         return sum(math.exp(-((t - p) / width) ** 2) for p, _ in peaks)
@@ -129,6 +142,8 @@ def synthetic_evening() -> dict:
     return {"series": series, "journal": journal, "moments": moments, "sources": sources, "dur": dur,
             "expected": expected}
 
+
+SYNTH_KEYS = ("series", "journal", "moments", "sources", "dur")
 
 PUSH_SYNTH_JS = r"""
 (ev) => {
@@ -213,7 +228,10 @@ def test_fixtures_peaks_journal_search_and_pick(app_url):  # noqa: F811
         assert "light" not in found["mom-0002"] and "light" in found["mom-0001"], found
         # oamenii de pe scenă: punctele din jurnal (values.people), cu nota că vin din jurnal
         people = page.locator("[data-testid=signal-row][data-row=people]")
-        assert people.get_attribute("data-missing") == "0" and "din jurnal" in people.inner_text()
+        assert people.get_attribute("data-missing") == "0" and "cadre pe scenă" in people.inner_text()
+        # doar cadrele pe scenă (seq 12, 14, 19, 28); publicul (seq 11: 41, seq 33: 60) nu e „pe scenă”
+        dots = sorted(float(v) for v in people.locator("[data-testid=dot]").evaluate_all("els => els.map(e => e.dataset.v)"))
+        assert dots == [1.0, 1.0, 2.0, 5.0], dots
         # scorul fazei 1 în timp: detectată (104) → montată (110), același scor
         page.click("[data-testid=moment-chip][data-moment-id='mom-0001']")
         hist = page.get_by_test_id("score-history")
@@ -239,11 +257,25 @@ def test_fixtures_peaks_journal_search_and_pick(app_url):  # noqa: F811
         assert page.get_by_test_id("journal-none").is_visible()
         search.fill("")
         assert page.get_by_test_id("journal-count").inner_text().startswith("40 din 40")
-        # clic pe o linie din afara fazelor → clipa aleasă, cu linia ei ca explicație
-        page.locator("[data-testid=journal-line][data-seq='21']").click()
         card = page.get_by_test_id("peak-card")
-        assert "nu e fază" in card.inner_text()
-        assert "stroboscopice" in page.get_by_test_id("peak-journal-line").inner_text()
+        # clic pe o linie din fază: rămâne linia exactă (nu „Drop”, mai aproape de vârf) și faza ei
+        page.locator("[data-testid=journal-line][data-seq='27']").click()
+        assert page.get_by_test_id("peak-journal-line").get_attribute("data-seq") == "27"
+        assert card.get_attribute("data-in-moment") == "mom-0001"
+        assert "în faza 01:32" in page.get_by_test_id("pick-moment").inner_text()
+        assert "nu e fază" not in card.inner_text() and "în afara fazelor" not in card.inner_text()
+        assert "+0,4 s de vârful ei" in page.get_by_test_id("peak-journal-relation").inner_text()
+        page.locator("[data-testid=journal-line][data-seq='26']").click()  # „Drop”, la 01:32 în fază
+        assert page.get_by_test_id("peak-journal-line").get_attribute("data-seq") == "26"
+        assert card.get_attribute("data-in-moment") == "mom-0001"
+        page.get_by_test_id("pick-moment").click()  # din linie la fază
+        assert card.get_attribute("data-moment-id") == "mom-0001"
+        # faza: linia de lângă vârf e numită apropiere în timp, nu cauză
+        assert "nu cauză dovedită" in page.get_by_test_id("peak-journal-relation").inner_text()
+        # clic pe o linie din afara fazelor → linia aleasă, în afara fazelor
+        page.locator("[data-testid=journal-line][data-seq='21']").click()
+        assert page.get_by_test_id("pick-no-moment").is_visible()
+        assert page.get_by_test_id("peak-journal-line").get_attribute("data-seq") == "21"
         # clic pe grafic în afara fazelor → vârful local al rândului
         plot = page.locator("[data-testid=signal-plot][data-row=light]")
         box = plot.bounding_box()
@@ -252,6 +284,8 @@ def test_fixtures_peaks_journal_search_and_pick(app_url):  # noqa: F811
         page.mouse.click(box["x"] + box["width"] * 0.06, box["y"] + box["height"] / 2)
         assert page.get_by_test_id("pick-peak").count() == 1
         assert "Vârf: lumina" in card.inner_text()
+        rel = page.get_by_test_id("peak-journal-relation").inner_text()
+        assert "nu cauză dovedită" in rel and "nu spune că linia a produs vârful de lumina" in rel, rel
         browser.close()
     assert not errors, errors
 
@@ -268,6 +302,20 @@ def test_missing_states(app_url):  # noqa: F811
         """)
         page.wait_for_selector("[data-testid=detect-no-signals]")
         assert page.locator("[data-testid=row-missing]").count() == 6
+        # jurnal care numără doar publicul: oamenii de pe scenă rămân „lipsă”, nu se inventează din public
+        page.evaluate(r"""
+        () => { const g = window.__grefier.getState();
+          [[3, 'crowd', 'Cadru pe public', 41], [6, null, 'Mulțime', 30]].forEach(([t, angle, text, n], i) =>
+            g.apply({ type: 'journal.appended', seq: 500 + i, t, data: { seq: 500 + i, t, kind: 'scene', source_id: 'src-tv',
+              angle, text, values: { people: n }, confidence: 0.8, source_t: t } })); }
+        """)
+        people = page.locator("[data-testid=signal-row][data-row=people]")
+        assert people.get_attribute("data-missing") == "1"
+        assert "doar în cadre de public" in people.inner_text()
+        page.evaluate(r"""
+        () => { const g = window.__grefier.getState(); const s = g.state;
+          g.apply({ type: 'hello', seq: 0, t: 0, data: { ...s, journal: [] } }); }
+        """)
         assert page.get_by_test_id("peak-empty").is_visible()
         assert page.get_by_test_id("score-empty").is_visible()
         assert "Jurnalul e gol" in page.get_by_test_id("journal-list").inner_text()
@@ -330,3 +378,36 @@ def test_real_probe_if_available():
                     ok = True
                     break
         assert ok, f"{m['id']}: niciun semnal cu vârf vizibil"
+
+
+def test_eight_moments_all_reachable(app_url):  # noqa: F811
+    """Peste 6 faze: banda arată ultimele 6, iar lista „toate fazele” ajunge la oricare, cu centrare."""
+    pw = pytest.importorskip("playwright.sync_api")
+    ev = synthetic_evening(EIGHT_PEAKS)
+    with pw.sync_playwright() as p:
+        browser, page, errors = _open(p, 1440, 900)
+        _wait_replay(page, app_url)
+        page.evaluate(PUSH_SYNTH_JS, {k: ev[k] for k in SYNTH_KEYS})
+        page.wait_for_selector("[data-testid=moment-chip][data-moment-id='moment-0008']")
+        assert page.locator("[data-testid=moment-chip]").count() == 6
+        sel = page.get_by_test_id("moment-select")
+        ids = sel.locator("option").evaluate_all("els => els.map(e => e.value).filter(Boolean)")
+        assert ids == [f"moment-{i:04d}" for i in range(1, 9)], ids
+        title = page.get_by_test_id("detect-signals").locator("h2")
+        for mid, center in (("moment-0001", 40), ("moment-0002", 110)):
+            sel.select_option(mid)
+            card = page.get_by_test_id("peak-card")
+            assert card.get_attribute("data-moment-id") == mid
+            assert sel.input_value() == mid
+            # fereastra de 3 minute se centrează pe vârf (lipită de 0 la început)
+            a = max(0, center - 90)
+            assert title.inner_text().endswith(f"{a // 60:02d}:{a % 60:02d}–{(a + 180) // 60:02d}:{(a + 180) % 60:02d}"), title.inner_text()
+            assert _row_peaks(page, mid), f"{mid}: fără vârf vizibil"
+            assert ev["expected"][mid] in page.get_by_test_id("peak-journal-line").inner_text()
+        ov = page.evaluate(OVERLAP_JS)
+        hl = page.evaluate(SCREEN_HEALTH_JS)
+        page.screenshot(path=str(SHOTS / "detectare-8faze-1440x900.png"))
+        assert not ov["bad"], "\n".join(ov["bad"])
+        assert not hl["bad"], "\n".join(hl["bad"])
+        browser.close()
+    assert not errors, errors

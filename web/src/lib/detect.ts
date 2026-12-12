@@ -1,6 +1,6 @@
 // Detectare (B10): calcule pure peste stare, folosite de pagină și de teste.
 // Semnalele se aleg după numele din contract (0.5.0-0.10.0); ce lipsește se spune, nu se inventează.
-import type { JournalKind, JournalLine, Moment, SignalSeries, Signals, Source } from "@/lib/contract";
+import type { Angle, JournalKind, JournalLine, Moment, SignalSeries, Signals, Source } from "@/lib/contract";
 import { duration, num } from "@/lib/format";
 
 export interface Pt { t: number; v: number }
@@ -48,6 +48,14 @@ export const GROUPS: GroupDef[] = [
 
 const UNIT_RO: Record<string, string> = {
   "0..1": "0–1", "x mediana secvenței": "× obișnuit", abateri: "abateri", LUFS: "LUFS", dBFS: "dBFS", dB: "dB",
+};
+
+/** Unghiurile care arată scena (nu publicul, aerianul, transmisia montată sau necunoscutul). */
+const STAGE_ANGLES = new Set<Angle>(["wide", "medium", "closeup"]);
+export const isStageAngle = (a: Angle | null | undefined) => !!a && STAGE_ANGLES.has(a);
+const sourceAngle = (sources: Source[], id?: string | null): Angle | null => {
+  const s = sources.find((x) => x.id === id);
+  return s ? s.angle : null;
 };
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -108,15 +116,24 @@ export function buildRows(
       });
     }
     if (g.key === "people") {
-      // contractul nu are încă o serie; liniile de scenă din jurnal pot purta values.people
-      const fromJournal = journal.filter((j) => finite(j.values?.people));
-      if (fromJournal.length) {
-        const points = fromJournal.filter((j) => j.t >= a && j.t <= b).map((j) => ({ t: j.t, v: j.values.people }))
+      // contractul nu are încă o serie. Liniile de scenă din jurnal pot purta values.people, dar doar
+      // un cadru pe scenă (larg, mediu, prim-plan) numără oamenii de pe scenă; publicul, aerianul,
+      // transmisia montată sau un unghi necunoscut nu.
+      const counted = journal.filter((j) => finite(j.values?.people));
+      const onStage = counted.filter((j) => j.kind === "scene" && isStageAngle(j.angle ?? sourceAngle(sources, j.source_id)));
+      if (onStage.length) {
+        const points = onStage.filter((j) => j.t >= a && j.t <= b).map((j) => ({ t: j.t, v: j.values.people }))
           .sort((x, y) => x.t - y.t);
         return finish({
-          key: g.key, label: g.label, origin: "din jurnal (liniile de scenă)", unit: "oameni", points, dots: true,
-          missing: points.length ? null : "Nicio linie cu oameni în fereastra asta.",
-          note: "Puncte rare: doar liniile de scenă care numără oamenii.", digits: 0,
+          key: g.key, label: g.label, origin: "din jurnal (cadre pe scenă)", unit: "oameni", points, dots: true,
+          missing: points.length ? null : "Nicio linie cu oameni pe scenă în fereastra asta.",
+          note: "Puncte rare: doar liniile de scenă cu cadru pe scenă (fără public).", digits: 0,
+        });
+      }
+      if (counted.length) {
+        return finish({
+          key: g.key, label: g.label, origin: "", unit: "", points: [], dots: false, note: null, digits: 0,
+          missing: "Jurnalul numără oameni doar în cadre de public sau fără unghi de scenă.",
         });
       }
     }
@@ -168,11 +185,13 @@ const EXPLAIN_KINDS: Partial<Record<JournalKind, number>> = { sound: 0, music: 0
 
 export interface Explanation { main: JournalLine | null; around: JournalLine[] }
 
-/** Linia de jurnal care explică un vârf: cea mai apropiată linie despre ce s-a auzit sau văzut,
- *  între 8 s înainte și 4 s după (sunetul și muzica întâi); plus liniile din jur. */
-export function explainPeak(journal: JournalLine[], t: number): Explanation {
-  let main: JournalLine | null = null; let best = Infinity;
-  for (const j of journal) {
+/** Linia de jurnal de lângă un vârf: cea aleasă de om (seq), altfel cea mai apropiată în timp despre ce
+ *  s-a auzit sau văzut, între 8 s înainte și 4 s după (sunetul și muzica întâi); plus liniile din jur.
+ *  E o apropiere în timp, nu o cauză dovedită. */
+export function explainPeak(journal: JournalLine[], t: number, chosenSeq?: number | null): Explanation {
+  let main: JournalLine | null = chosenSeq != null ? journal.find((j) => j.seq === chosenSeq) ?? null : null;
+  let best = main ? -Infinity : Infinity;
+  for (const j of main ? [] : journal) {
     const pen = EXPLAIN_KINDS[j.kind];
     if (pen === undefined || j.t < t - 8 || j.t > t + 4) continue;
     const cost = Math.abs(j.t - t) + pen;
@@ -208,6 +227,12 @@ export function searchJournal(
 }
 
 /** Fereastra arătată: în live ultimele `span` secunde; altfel centrată pe vârful ales. */
+/** Faza (nelăsată) a cărei fereastră conține t; la suprapunere, cea cu vârful cel mai aproape. */
+export function momentAt(moments: Moment[], t: number): Moment | null {
+  const inside = moments.filter((m) => t >= m.start_t && t <= m.end_t);
+  return inside.sort((x, y) => Math.abs(x.peak_t - t) - Math.abs(y.peak_t - t))[0] ?? null;
+}
+
 export function viewWindow(nowT: number, span: number, center: number | null): [number, number] {
   if (center == null) {
     const end = Math.max(span, nowT);
