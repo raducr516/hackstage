@@ -20,6 +20,7 @@ from engine.capture.evening import Evening
 from engine.capture.media import ffmpeg_bin
 from engine.core import contract as c
 from engine.core import db
+from engine.journal import store as journal_store
 from engine.shots import analyze as an
 from engine.shots.frames import FPS, read_frames
 
@@ -169,11 +170,10 @@ class ShotsWatcher:
                     "INSERT INTO signal_chunks(source_id, source_t0, dt, data) VALUES (?,?,?,?)",
                     (src.id, float(up.t[0]), 1 / FPS,
                      json.dumps({k: [round(float(x), 4) for x in v] for k, v in data.items()})))
-            for j in up.journal:
-                line = {"t": round(j["t"] + off, 3), "kind": "scene", "source_id": src.id,
-                        "angle": j.get("angle"), "text": j["text"], "values": j["values"],
-                        "confidence": j["confidence"]}
-                conn.execute("INSERT INTO journal(data) VALUES (?)", (json.dumps(line),))
+            for j in up.journal:  # source time kept: read back with the offset of then
+                journal_store.append(conn, "scene", j["text"], t=j["t"] + off, source_id=src.id,
+                                     source_t=j["t"], angle=j.get("angle"), values=j["values"],
+                                     confidence=j["confidence"])
 
     # ------------------------------------------------------------ loop
     def run(self, interval_s: float = 0.5) -> None:

@@ -22,7 +22,8 @@
       "angle": null,
       "text": "Seara a pornit: 3 surse",
       "values": {},
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -37,7 +38,8 @@
       "angle": "wide",
       "text": "Captura pornită: Cameră largă",
       "values": {},
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -52,7 +54,8 @@
       "angle": "closeup",
       "text": "Captura pornită: Cameră scenă",
       "values": {},
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -67,7 +70,8 @@
       "angle": "broadcast",
       "text": "Captura pornită: Transmisie organizator",
       "values": {},
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -179,7 +183,8 @@
       "values": {
         "words": 6.0
       },
-      "confidence": 0.74
+      "confidence": 0.74,
+      "source_t": 3.2
     }
   },
   {
@@ -196,7 +201,8 @@
       "values": {
         "applause": 0.81
       },
-      "confidence": 0.8
+      "confidence": 0.8,
+      "source_t": 6.0
     }
   },
   {
@@ -213,7 +219,8 @@
       "values": {
         "words": 3.0
       },
-      "confidence": 0.69
+      "confidence": 0.69,
+      "source_t": 9.4
     }
   },
   {
@@ -230,7 +237,8 @@
       "values": {
         "cheer": 0.77
       },
-      "confidence": 0.76
+      "confidence": 0.76,
+      "source_t": 11.0
     }
   },
   {
@@ -245,7 +253,8 @@
       "angle": null,
       "text": "Fără ritm între 0 și 12 s",
       "values": {},
-      "confidence": 0.85
+      "confidence": 0.85,
+      "source_t": 12.0
     }
   },
   {
@@ -262,7 +271,8 @@
       "values": {
         "bpm": 128.0
       },
-      "confidence": 0.92
+      "confidence": 0.92,
+      "source_t": 12.4
     }
   },
   {
@@ -611,7 +621,8 @@
         "offset_s": 1.37,
         "peak_ratio": 6.8
       },
-      "confidence": 0.92
+      "confidence": 0.92,
+      "source_t": null
     }
   },
   {
@@ -654,7 +665,8 @@
       "values": {
         "people": 41.0
       },
-      "confidence": 0.82
+      "confidence": 0.82,
+      "source_t": 18.48
     }
   },
   {
@@ -686,7 +698,8 @@
       "values": {
         "people": 2.0
       },
-      "confidence": 0.71
+      "confidence": 0.71,
+      "source_t": 20.63
     }
   },
   {
@@ -703,7 +716,8 @@
       "values": {
         "singing": 0.58
       },
-      "confidence": 0.61
+      "confidence": 0.61,
+      "source_t": 25.5
     }
   },
   {
@@ -746,7 +760,8 @@
       "values": {
         "people": 5.0
       },
-      "confidence": 0.9
+      "confidence": 0.9,
+      "source_t": 30.0
     }
   },
   {
@@ -763,7 +778,8 @@
       "values": {
         "loudness": -9.2
       },
-      "confidence": 0.73
+      "confidence": 0.73,
+      "source_t": 34.8
     }
   },
   {
@@ -780,7 +796,8 @@
       "values": {
         "motion": 0.66
       },
-      "confidence": 0.7
+      "confidence": 0.7,
+      "source_t": 41.48
     }
   },
   {
@@ -821,7 +838,8 @@
       "angle": "broadcast",
       "text": "Transmisia schimbă cadrul",
       "values": {},
-      "confidence": 0.74
+      "confidence": 0.74,
+      "source_t": 47.48
     }
   },
   {
@@ -838,7 +856,8 @@
       "values": {
         "applause": 0.44
       },
-      "confidence": 0.55
+      "confidence": 0.55,
+      "source_t": 52.3
     }
   },
   {
@@ -870,7 +889,8 @@
       "values": {
         "people": 1.0
       },
-      "confidence": 0.88
+      "confidence": 0.88,
+      "source_t": 56.63
     }
   },
   {
@@ -898,7 +918,8 @@
       "values": {
         "loudness": -16.4
       },
-      "confidence": 0.68
+      "confidence": 0.68,
+      "source_t": 63.7
     }
   },
   {
@@ -915,7 +936,8 @@
       "values": {
         "flash": 0.93
       },
-      "confidence": 0.88
+      "confidence": 0.88,
+      "source_t": 70.2
     }
   },
   {
@@ -932,7 +954,8 @@
       "values": {
         "rise": 0.71
       },
-      "confidence": 0.77
+      "confidence": 0.77,
+      "source_t": 74.0
     }
   },
   {
@@ -975,7 +998,8 @@
       "values": {
         "motion": 0.84
       },
-      "confidence": 0.79
+      "confidence": 0.79,
+      "source_t": 78.0
     }
   },
   {
@@ -992,7 +1016,8 @@
       "values": {
         "cheer": 0.91
       },
-      "confidence": 0.89
+      "confidence": 0.89,
+      "source_t": 84.5
     }
   },
   {
@@ -1007,7 +1032,8 @@
       "angle": null,
       "text": "Asta! de pe telefon",
       "values": {},
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -1036,7 +1062,8 @@
         "loudness": -5.1,
         "onset": 0.97
       },
-      "confidence": 0.94
+      "confidence": 0.94,
+      "source_t": 92.0
     }
   },
   {
@@ -1053,7 +1080,8 @@
       "values": {
         "light": 0.88
       },
-      "confidence": 0.81
+      "confidence": 0.81,
+      "source_t": 91.03
     }
   },
   {
@@ -1085,7 +1113,8 @@
       "values": {
         "people": 1.0
       },
-      "confidence": 0.86
+      "confidence": 0.86,
+      "source_t": 93.63
     }
   },
   {
@@ -1117,7 +1146,8 @@
       "values": {
         "singing": 0.83
       },
-      "confidence": 0.8
+      "confidence": 0.8,
+      "source_t": 99.0
     }
   },
   {
@@ -1134,7 +1164,8 @@
       "values": {
         "score": 84.0
       },
-      "confidence": 0.78
+      "confidence": 0.78,
+      "source_t": null
     }
   },
   {
@@ -1191,7 +1222,8 @@
       "values": {
         "cuts": 8.0
       },
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -1483,7 +1515,8 @@
       "values": {
         "render_s": 21.4
       },
-      "confidence": 1.0
+      "confidence": 1.0,
+      "source_t": null
     }
   },
   {
@@ -1564,7 +1597,8 @@
       "values": {
         "people": 60.0
       },
-      "confidence": 0.79
+      "confidence": 0.79,
+      "source_t": 120.0
     }
   },
   {
@@ -1579,7 +1613,8 @@
       "angle": null,
       "text": "Pauză scurtă, fără ritm",
       "values": {},
-      "confidence": 0.81
+      "confidence": 0.81,
+      "source_t": 126.4
     }
   },
   {
@@ -1631,7 +1666,8 @@
       "values": {
         "singing": 0.72
       },
-      "confidence": 0.74
+      "confidence": 0.74,
+      "source_t": 132.0
     }
   },
   {
@@ -1674,7 +1710,8 @@
       "values": {
         "singing": 0.88
       },
-      "confidence": 0.82
+      "confidence": 0.82,
+      "source_t": 141.0
     }
   },
   {
@@ -1702,7 +1739,8 @@
       "values": {
         "score": 68.0
       },
-      "confidence": 0.55
+      "confidence": 0.55,
+      "source_t": null
     }
   },
   {
@@ -1763,7 +1801,8 @@
       "values": {
         "peak_ratio": 1.9
       },
-      "confidence": 0.41
+      "confidence": 0.41,
+      "source_t": null
     }
   },
   {
@@ -1823,7 +1862,8 @@
       "values": {
         "words": 1.0
       },
-      "confidence": 0.77
+      "confidence": 0.77,
+      "source_t": 176.0
     }
   },
   {

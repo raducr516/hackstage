@@ -12,6 +12,7 @@ import os
 import shlex
 import shutil
 import signal
+import sqlite3
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -30,12 +31,16 @@ FOOTAGE_ROOT = Path.home() / "hackstage-date"  # never deleted from, whatever GR
 MEDIA_ROOT = Path(os.environ.get("GREFIER_MEDIA", str(FOOTAGE_ROOT)))
 MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
 
-# A data directory the application recognises as its own: it carries this
-# marker (written when the application creates the directory), or it holds
-# nothing but the names below. A new evening touches only OWNED_BY_EVENING.
+# A data directory the application recognises as its own carries this marker.
+# The application writes it when it creates the directory (or finds it empty),
+# and adopts an unmarked directory only if, before opening it, it already held
+# a Grefier database and nothing but the names below (directories made before
+# the marker existed). Names alone prove nothing: an unmarked folder holding
+# only `sources/` or `shots/` is refused (reviews a3 no. 1, a4 no. 1). A new
+# evening touches only OWNED_BY_EVENING and moves `clips/`.
 MARKER = ".grefier-data"
 KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
-               "previous", "render.log", "sync.log", "shots", "shots.log"}
+               "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log"}
 OWNED_BY_EVENING = ("sources", "shots")  # capture media and shot thumbnails, made again
 
 
@@ -115,25 +120,47 @@ def _protected(path: Path) -> str | None:
     return None
 
 
+def _holds_grefier_db(path: Path) -> bool:
+    """A database the application made: the file opens read-only and has the
+    application's tables. Checked before anything opens it for writing."""
+    f = path / "grefier.db"
+    if not f.is_file():
+        return False
+    try:
+        conn = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
+        try:
+            names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return {"sources", "segments", "journal", "evening"} <= names
+
+
 def check_data_dir(path: Path) -> None:
-    """Refuse (RuntimeError, Romanian) a directory that is not the application's own."""
+    """Refuse (RuntimeError, Romanian) a directory that is not the application's own:
+    only a directory with the marker may be wiped."""
     why = _protected(path)
     if why:
         raise RuntimeError(f"{why}; GREFIER_DATA trebuie să fie un dosar de date Grefier")
     if not path.exists() or (path / MARKER).exists():
         return
     foreign = sorted(x.name for x in path.iterdir() if x.name not in KNOWN_NAMES)
-    if foreign:
-        raise RuntimeError(f"dosarul {path} nu e un dosar de date Grefier (conține "
-                           f"{', '.join(foreign[:3])}); alegeți alt GREFIER_DATA")
+    what = f"conține {', '.join(foreign[:3])}" if foreign else f"nu are semnul {MARKER}"
+    raise RuntimeError(f"dosarul {path} nu e un dosar de date Grefier ({what}); "
+                       "alegeți alt GREFIER_DATA")
 
 
 class Evening:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
         fresh = not self.root.exists() or not any(self.root.iterdir())
+        # an unmarked directory from before the marker: adopted only if it already
+        # held our database and nothing foreign, judged before connect() makes one
+        legacy = (not fresh and not (self.root / MARKER).exists() and _holds_grefier_db(self.root)
+                  and all(x.name in KNOWN_NAMES for x in self.root.iterdir()))
         self.root.mkdir(parents=True, exist_ok=True)
-        if fresh and _protected(self.root) is None:
+        if (fresh or legacy) and _protected(self.root) is None:
             (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
         self.conn = db.connect(self.root / "grefier.db")
 
@@ -265,6 +292,7 @@ class Evening:
             self.save_source(src, media, pid)
         self._spawn_sync()
         self._spawn_shots()
+        self._spawn_audio()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -282,6 +310,14 @@ class Evening:
         if os.environ.get("GREFIER_SHOTS", "1") != "0":
             import sys
             self._spawn_worker("shots", [sys.executable, "-m", "engine.shots", "watch"])
+
+    def _spawn_audio(self) -> None:
+        """Card A5: audio signals, beats, journal and the potential curve, from the
+        reference's analysis sound. GREFIER_AUDIO=0 leaves it out."""
+        from engine.signals.live import enabled
+        if enabled():
+            import sys
+            self._spawn_worker("audio", [sys.executable, "-m", "engine.signals", "watch"])
 
     def _spawn_worker(self, name: str, args: list[str]) -> None:
         if not self.running_pids():
@@ -349,6 +385,7 @@ class Evening:
         check_data_dir(self.root)
         self._stop_sync()  # it would write the old evening's results into the new one
         self._stop_worker("shots")
+        self._stop_worker("audio")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"
@@ -367,7 +404,7 @@ class Evening:
         next_clip = db.get_meta(self.conn, "next_clip")
         with db.write(self.conn):
             for table in ("sources", "segments", "clips", "journal", "evening", "shots",
-                          "signal_chunks"):
+                          "signal_chunks", "beats", "beat_windows"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)

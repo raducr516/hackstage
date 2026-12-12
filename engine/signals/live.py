@@ -1,0 +1,201 @@
+"""The sound process (card A5): reads the analysis sound of the reference source
+(the evening's clock, usually the desk mix) as it is indexed, and writes audio
+signals, beats, `sound`/`music`/`speech` journal lines and the potential curve.
+
+Everything is computed in the reference's source time and stored that way
+(signals as `signal_chunks`, beats in `beats`, journal lines with `source_t`);
+readers add the current offset. The potential curve is the evening's own
+series (`source_id` = "" in `signal_chunks`) on the show clock, because it
+mixes sound and the video signals of every source.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import numpy as np
+import soundfile as sf
+
+from engine.capture.evening import Evening
+from engine.core import contract as c
+from engine.core import db
+from engine.journal import store as journal_store
+from engine.signals import analyze as an
+from engine.signals import potential as pot
+
+BATCH_SEGMENTS = 8  # 2 s audio segments per pass
+EVENING = ""        # signal_chunks.source_id of the evening-wide series
+
+
+def reference(ev: Evening) -> c.Source | None:
+    return next((s for s in ev.sources() if s.sync_reference), None)
+
+
+class AudioWatcher:
+    def __init__(self, ev: Evening, classify: an.Classify | None = None,
+                 track_beats: an.TrackBeats | None = None, use_models: bool = True):
+        self.ev = ev
+        self.classify, self.track_beats, self.use_models = classify, track_beats, use_models
+        self.analyzer: an.AudioAnalyzer | None = None
+        self.ref_id: str | None = None
+        self.next_idx = 0
+        self.done = False
+        self.cfg = pot.load_config()
+        self.pot_next: float | None = None
+        self.parts: dict[int, dict] = {}   # show second -> {crowd_dev, level_dev}
+        self.drops: list[float] = []       # show times
+        self.audio_end_show: float | None = None
+
+    # ------------------------------------------------------------ setup
+    def _setup(self, ref: c.Source) -> None:
+        if self.use_models:
+            from engine.signals import models
+            self.classify = self.classify or models.ast()   # once per process
+            self.track_beats = self.track_beats or models.beats()
+        preset = db.get_meta(self.ev.conn, "preset") or {}
+        prog = (db.get_meta(self.ev.conn, "audio_progress") or {}).get(ref.id, {})
+        self.next_idx = prog.get("next_idx", 0)
+        self.analyzer = an.AudioAnalyzer(self.classify, self.track_beats,
+                                         saved=preset.get("usual_levels"), offset_s=ref.offset_s)
+        self.ref_id = ref.id
+
+    # ------------------------------------------------------------ one pass
+    def step(self) -> int:
+        ref = reference(self.ev)
+        if ref is None or self.done:
+            return 0
+        if self.analyzer is None or self.ref_id != ref.id:
+            self._setup(ref)
+        rows = self.ev.conn.execute(
+            "SELECT idx, source_start, source_end, file FROM segments WHERE source_id=? "
+            "AND track='audio' AND idx>=? ORDER BY idx LIMIT ?",
+            (ref.id, self.next_idx, BATCH_SEGMENTS)).fetchall()
+        n = 0
+        for r in rows:
+            if r["idx"] != self.next_idx and n:
+                break
+            try:
+                x, sr = sf.read(str(self.ev.root / r["file"]), dtype="float32", always_2d=False)
+            except (RuntimeError, OSError):
+                break  # not readable yet: next pass
+            if x.ndim > 1:
+                x = x.mean(axis=1)
+            self._write(ref, self.analyzer.feed(r["source_start"], x))
+            self.next_idx = r["idx"] + 1
+            n += 1
+        if n:
+            prog = db.get_meta(self.ev.conn, "audio_progress") or {}
+            prog[ref.id] = {"next_idx": self.next_idx}
+            db.set_meta(self.ev.conn, "audio_progress", prog)
+        elif ref.capture_state in ("ended", "failed"):
+            self._write(ref, self.analyzer.finish())
+            self._potential(final=True)
+            db.set_meta(self.ev.conn, "usual_levels", self.analyzer.usual_levels())
+            self.done = True
+        self._potential()
+        return n
+
+    # ------------------------------------------------------------ writing
+    def _write(self, ref: c.Source, up: an.Update) -> None:
+        if up.empty() and not up.drops:
+            return
+        off = ref.offset_s
+        conn = self.ev.conn
+        with db.write(conn):
+            for t0, data, dt in ((up.fast_t0, up.fast, 1 / an.RATE), (up.slow_t0, up.slow, 1.0)):
+                if t0 is None or not data:
+                    continue
+                # deviations are 0 until 20 s of past exist; AST names without AST are left out
+                clean = {k: [0.0 if v is None else v for v in vals] for k, vals in data.items()
+                         if k.endswith("_dev") or any(v is not None for v in vals)}
+                conn.execute("INSERT INTO signal_chunks(source_id, source_t0, dt, data) "
+                             "VALUES (?,?,?,?)", (ref.id, float(t0), dt, json.dumps(clean)))
+            conn.executemany("INSERT OR IGNORE INTO beats(source_id, source_t, downbeat) "
+                             "VALUES (?,?,?)", [(ref.id, t, int(d)) for t, d in up.beats])
+            for w in up.windows:
+                conn.execute("INSERT INTO beat_windows(source_id, source_start, source_end, tempo, "
+                             "rhythm) VALUES (?,?,?,?,?)",
+                             (ref.id, w["start"], w["end"], w["tempo"], int(w["rhythm"])))
+            for j in up.journal:
+                journal_store.append(conn, j["kind"], j["text"], t=j["t"] + off, source_id=ref.id,
+                                     source_t=j["t"], values=j["values"],
+                                     confidence=j["confidence"])
+        if up.slow_t0 is not None:
+            for i, (cd, ld) in enumerate(zip(up.slow.get("crowd_dev", []), up.slow.get("level_dev", []))):
+                self.parts[int(round(up.slow_t0 + i + off))] = {"crowd": cd or 0.0, "level": ld or 0.0}
+        self.drops += [t + off for t in up.drops]
+        self.audio_end_show = self.analyzer.t_end + off
+
+    # ------------------------------------------------------------ step 7
+    def _video(self, a: float, b: float) -> tuple[dict, list]:
+        """Video signals (motion, flash) of every source on the show clock in [a, b],
+        and the crowd shots there."""
+        offs = journal_store.offsets(self.ev.conn)
+        rows = self.ev.conn.execute(
+            "SELECT source_id, source_t0, dt, data FROM signal_chunks WHERE source_id != ? "
+            "AND source_id != ? AND source_t0 < ?", (EVENING, self.ref_id or "", b + 30)).fetchall()
+        series: dict[str, list] = {}
+        for r in rows:
+            d = json.loads(r["data"])
+            if "flash" not in d:
+                continue
+            t0 = r["source_t0"] + offs.get(r["source_id"], 0.0)
+            n = len(d["flash"])
+            if t0 + n * r["dt"] < a - 1 or t0 > b:
+                continue
+            series.setdefault(r["source_id"], []).append((t0, r["dt"], d))
+        crowd = self.ev.conn.execute(
+            "SELECT source_id, start_t, end_t FROM shots WHERE angle='crowd' AND end_t > ? "
+            "AND start_t < ?", (a - 1, b + 1)).fetchall()
+        return series, [tuple(x) for x in crowd]
+
+    def _potential(self, final: bool = False) -> None:
+        if self.audio_end_show is None:
+            return
+        end = self.audio_end_show - (0.0 if final else 1.0)
+        if self.pot_next is None:
+            self.pot_next = float(np.ceil(min(self.parts or [end]) * 2) / 2)
+        if end < self.pot_next:
+            return
+        ts = np.arange(self.pot_next, end + 1e-9, pot.DT)
+        if not len(ts):
+            return
+        series, crowd_shots = self._video(ts[0], ts[-1])
+        out = []
+        for t in ts:
+            p = dict(self.parts.get(int(np.floor(t)), {}))
+            p["drop"] = (self.cfg.get("drop_value", 3.0)
+                         if any(0 <= t - d < self.cfg.get("drop_hold_s", 4.0) for d in self.drops) else 0.0)
+            flash, motion = 0.0, 0.0
+            for sid, chunks in series.items():
+                in_crowd = any(s == sid and a <= t < b for s, a, b in crowd_shots)
+                for t0, dt, d in chunks:
+                    i = int((t - t0) / dt)
+                    j = int((t + pot.DT - t0) / dt)
+                    if j <= 0 or i >= len(d["flash"]):
+                        continue
+                    i = max(i, 0)
+                    flash = max(flash, max(d["flash"][i:j] or [0.0]))
+                    if in_crowd and "motion" in d:
+                        motion = max(motion, max(d["motion"][i:j] or [0.0]) - 1.0)
+            p["flash"], p["crowd_motion"] = flash, motion
+            out.append(pot.combine(p, self.cfg))
+        with db.write(self.ev.conn):
+            self.ev.conn.execute("INSERT INTO signal_chunks(source_id, source_t0, dt, data) "
+                                 "VALUES (?,?,?,?)", (EVENING, float(ts[0]), pot.DT,
+                                                      json.dumps({"potential": out})))
+        self.pot_next = float(ts[-1] + pot.DT)
+
+    # ------------------------------------------------------------ loop
+    def run(self, interval_s: float = 0.5) -> None:
+        while True:
+            n = self.step()
+            if db.get_meta(self.ev.conn, "started_epoch") is None or self.done:
+                return
+            if n == 0:
+                time.sleep(interval_s)
+
+
+def enabled() -> bool:
+    return os.environ.get("GREFIER_AUDIO", "1") != "0"

@@ -20,6 +20,7 @@ from engine.capture.evening import Evening, data_dir
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
+from engine.journal import store as journal_store
 from engine.queue import store
 from engine.render.clip import ClipError, archive_span, default_interval
 from engine.render.tools import RenderToolsError, check_render_tools
@@ -30,7 +31,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 SIGNAL_UNITS = {"motion": "x mediana secvenței", "light": "0..1", "flash": "0..1",
-                "warm": "0..1"}
+                "warm": "0..1", "level": "dBFS", "flux": "", "bass": "dB", "mid": "dB",
+                "high": "dB", "music": "0..1", "speech": "0..1", "cheer": "0..1",
+                "singing": "0..1", "crowd": "0..1", "crowd_dev": "abateri", "level_1s": "dBFS",
+                "level_dev": "abateri", "bass_dev": "abateri", "potential": "0..1"}
 
 
 def shot_model(r) -> c.Shot:
@@ -57,9 +61,9 @@ class LiveView:
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
                            started_at=db.get_meta(self.ev.conn, "started_at", "") or "")
 
-    def journal(self) -> list[c.JournalLine]:
-        rows = self.ev.conn.execute("SELECT seq, data FROM journal ORDER BY seq").fetchall()
-        return [c.JournalLine(seq=r["seq"], **json.loads(r["data"])) for r in rows]
+    def journal(self, after_seq: int = 0) -> list[c.JournalLine]:
+        """Show times of source lines resolved with the current offsets (A5)."""
+        return journal_store.lines(self.ev.conn, after_seq)
 
     def processes(self) -> list[c.ProcessStatus]:
         running = self.ev.running_pids()
@@ -74,12 +78,16 @@ class LiveView:
         others = sum(1 for s in sources if not s.sync_reference)
         sync_pid = self.ev.sync_pid()
         shots_pid = self.ev.shots_pid()
+        audio_pid = self.ev.worker_pid("audio")
+        tempo = self.ev.conn.execute("SELECT tempo FROM beat_windows WHERE rhythm=1 "
+                                     "ORDER BY rowid DESC LIMIT 1").fetchone()
         n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
         analysis = c.ProcessStatus(
-            name="analysis", state="running" if sync_pid or shots_pid else "idle",
-            pid=shots_pid or sync_pid,
+            name="analysis", state="running" if sync_pid or shots_pid or audio_pid else "idle",
+            pid=shots_pid or audio_pid or sync_pid,
             message=f"sincronizare pe sunet: {locked} din {others} surse prinse; "
-                    f"secvențe: {n_shots}")
+                    f"secvențe: {n_shots}; sunet: "
+                    + (f"{tempo[0]:.1f} BPM".replace(".", ",") if tempo else "fără tempo încă"))
         return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, render,
                 c.ProcessStatus(name="server", state="running", message="mod live")]
 
@@ -128,7 +136,7 @@ class LiveView:
             (after_rowid,)).fetchall()
         if after_rowid:
             return c.Signals(series=[
-                c.SignalSeries(name=k, unit=SIGNAL_UNITS.get(k, ""), source_id=r["source_id"],
+                c.SignalSeries(name=k, unit=SIGNAL_UNITS.get(k, ""), source_id=r["source_id"] or None,
                                t0=round(r["source_t0"] + offsets.get(r["source_id"], 0.0), 4),
                                dt=r["dt"], values=v)
                 for r in rows for k, v in json.loads(r["data"]).items()])
@@ -142,7 +150,7 @@ class LiveView:
                     cur["values"] += [0.0] * (start - len(cur["values"]))
                 cur["values"] = cur["values"][:max(start, 0)] + v
         return c.Signals(series=[
-            c.SignalSeries(name=k, unit=SIGNAL_UNITS.get(k, ""), source_id=sid,
+            c.SignalSeries(name=k, unit=SIGNAL_UNITS.get(k, ""), source_id=sid or None,
                            t0=round(d["t0"] + offsets.get(sid, 0.0), 4), dt=d["dt"],
                            values=d["values"])
             for (sid, k), d in joined.items()])
@@ -151,17 +159,60 @@ class LiveView:
         return self.ev.conn.execute(
             "SELECT COALESCE(MAX(rowid), 0) FROM signal_chunks").fetchone()[0]
 
+    def beats(self) -> list[c.Beats]:
+        """Beats per source on the show clock (A5): committed beats, the stretches
+        analysed so far, the latest tempo and the stretches without rhythm."""
+        offs = journal_store.offsets(self.ev.conn)
+        out = []
+        for (sid,) in self.ev.conn.execute("SELECT DISTINCT source_id FROM beat_windows"):
+            off = offs.get(sid, 0.0)
+            wins = self.ev.conn.execute(
+                "SELECT source_start, source_end, tempo, rhythm FROM beat_windows WHERE source_id=? "
+                "ORDER BY source_start", (sid,)).fetchall()
+            rows = self.ev.conn.execute("SELECT source_t, downbeat FROM beats WHERE source_id=? "
+                                        "ORDER BY source_t", (sid,)).fetchall()
+            tempo = next((w["tempo"] for w in reversed(wins) if w["rhythm"]), None)
+            no_rhythm: list[dict] = []
+            for w in wins:
+                if w["rhythm"]:
+                    continue
+                if no_rhythm and abs(no_rhythm[-1]["end_t"] - (w["source_start"] + off)) < 1e-3:
+                    no_rhythm[-1]["end_t"] = round(w["source_end"] + off, 3)
+                else:
+                    no_rhythm.append({"start_t": round(w["source_start"] + off, 3),
+                                      "end_t": round(w["source_end"] + off, 3)})
+            out.append(c.Beats(
+                source_id=sid, window={"start_t": round(wins[0]["source_start"] + off, 3),
+                                       "end_t": round(wins[-1]["source_end"] + off, 3)},
+                tempo_bpm=tempo, beats=[round(r["source_t"] + off, 3) for r in rows],
+                downbeats=[round(r["source_t"] + off, 3) for r in rows if r["downbeat"]],
+                no_rhythm=no_rhythm))
+        return out
+
+    def beats_rowid(self) -> int:
+        return self.ev.conn.execute(
+            "SELECT COALESCE(MAX(rowid), 0) FROM beat_windows").fetchone()[0]
+
     def clips(self) -> list[c.Clip]:
         return store.list_clips(self.ev.conn)
 
     def state(self, track: str | None = None) -> c.State:
+        """Everything from one SQLite snapshot (review A3, no. 5): an offset committed
+        while the state is read cannot give old source offsets with segments
+        already moved. Inside the WebSocket's snapshot it reuses that one."""
+        if self.ev.conn.in_transaction:
+            return self._state(track)
+        with db.snapshot(self.ev.conn):
+            return self._state(track)
+
+    def _state(self, track: str | None) -> c.State:
         sources = self.ev.sources()
         journal = self.journal()
         return c.State(
             contract_version=c.CONTRACT_VERSION, clock=self.clock(), sources=sources,
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
             shots=self.shots(), journal=journal, moments=[], edits=[], clips=self.clips(),
-            profiles=load_profiles(), beats=[], signals=self.signals(), chat=c.Chat(),
+            profiles=load_profiles(), beats=self.beats(), signals=self.signals(), chat=c.Chat(),
             cost=c.Cost(mode="local", spent_usd=0, spent_last_hour_usd=0, cap_total_usd=60,
                         cap_hour_usd=6, calls=0),
             processes=self.processes(),
@@ -380,6 +431,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "journal": max([j.seq for j in st.journal] or [0]),
                     "shots": view.shots_seq(),
                     "signals": view.signals_rowid(),
+                    "beats": view.beats_rowid(),
                     "clips": store.clip_versions(view.ev.conn),
                     "procs": {p.name: p.model_dump_json() for p in st.processes},
                 }
@@ -406,10 +458,13 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     sig = view.signals(after_rowid=cur["signals"])
                     cur["signals"] = view.signals_rowid()
                     out.append(("signals.appended", sig.model_dump(mode="json")))
-                for j in view.journal():
-                    if j.seq > cur["journal"]:
-                        cur["journal"] = j.seq
-                        out.append(("journal.appended", j.model_dump(mode="json")))
+                if view.beats_rowid() != cur.get("beats", 0):
+                    cur["beats"] = view.beats_rowid()
+                    for b in view.beats():
+                        out.append(("beats.updated", b.model_dump(mode="json")))
+                for j in view.journal(after_seq=cur["journal"]):
+                    cur["journal"] = j.seq
+                    out.append(("journal.appended", j.model_dump(mode="json")))
                 versions = store.clip_versions(view.ev.conn)
                 if versions != cur["clips"]:
                     for clip in view.clips():

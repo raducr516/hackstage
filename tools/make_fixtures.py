@@ -155,8 +155,12 @@ def journal() -> list[c.JournalLine]:
         (176.0, "speech", "src-wide", "wide", "„Mulțumim!”", {"words": 1}, 0.77),
     ]
     assert len(rows) == 40
+    # 0.6.0: lines about a source's sound or picture carry its source time
+    offsets = {"src-wide": 0.0, "src-close": 1.37, "src-tv": -0.48}
     return [
-        c.JournalLine(seq=i, t=t, kind=k, source_id=s, angle=a, text=txt, values=v, confidence=conf)
+        c.JournalLine(seq=i, t=t, kind=k, source_id=s, angle=a, text=txt, values=v, confidence=conf,
+                      source_t=(round(t - offsets[s], 3)
+                                if s and k in ("sound", "music", "speech", "scene") else None))
         for i, (t, k, s, a, txt, v, conf) in enumerate(rows)
     ]
 

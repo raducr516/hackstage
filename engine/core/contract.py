@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.5.0"
+CONTRACT_VERSION = "0.6.0"
 
 
 class Model(BaseModel):
@@ -216,6 +216,9 @@ class JournalLine(Model):
     text: str  # short, Romanian
     values: dict[str, float] = {}
     confidence: float = Field(ge=0, le=1)
+    # 0.6.0: a line about a source's sound or picture keeps the source time it
+    # happened at; `t` is then source_t + the source's offset now (resolved on read)
+    source_t: float | None = None
 
 
 class ScoreParts(Model):
