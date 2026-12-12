@@ -5,6 +5,7 @@ import { EmptySpace } from "@/pages/Empty";
 import { Phone } from "@/pages/Phone";
 import { Detectare } from "@/pages/detectare/Detectare";
 import { Subtitrari } from "@/pages/Subtitrari";
+import { Cifre } from "@/pages/Cifre";
 import { Montaj } from "@/pages/montaj/Montaj";
 import { connect } from "@/lib/live";
 
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="/montaj" element={<Montaj />} />
         <Route path="/detectare" element={<Detectare />} />
         <Route path="/subtitrari" element={<Subtitrari />} />
+        <Route path="/cifre" element={<Cifre />} />
         <Route
           path="/livrare"
           element={

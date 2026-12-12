@@ -13,6 +13,7 @@ const TABS = [
   { to: "/detectare", label: "Detectare" },
   { to: "/subtitrari", label: "Subtitrări" },
   { to: "/livrare", label: "Livrare" },
+  { to: "/cifre", label: "Cifre" },
 ];
 
 const PROC_COLOR: Record<ProcessState, string> = {
