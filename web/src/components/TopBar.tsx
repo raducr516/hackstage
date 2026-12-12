@@ -13,6 +13,9 @@ const TABS = [
   { to: "/detectare", label: "Detectare" },
   { to: "/subtitrari", label: "Subtitrări" },
   { to: "/livrare", label: "Livrare" },
+  { to: "/perete", label: "Perete" },
+  { to: "/setari", label: "Setări" },
+  { to: "/cifre", label: "Cifre" },
 ];
 
 const PROC_COLOR: Record<ProcessState, string> = {
@@ -33,7 +36,8 @@ export function TopBar() {
   const capturing = clock?.mode === "live"
     ? state?.processes.some((p) => p.name === "capture" && p.state === "running")
     : link === "open";
-  const eveningName = clock ? (clock.mode === "example" ? "Seara de exemplu" : "Seara live") : "Grefier";
+  const eveningName = clock?.name?.trim()
+    || (clock ? (clock.mode === "example" ? "Seara de exemplu" : "Seara live") : "Grefier");
 
   const procs = state?.processes ?? [];
   const runningProcs = procs.filter((p) => p.state === "running").length;
@@ -50,10 +54,16 @@ export function TopBar() {
 
   return (
     <header data-testid="topbar" className="flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-panel px-3 text-[15px] 2xl:gap-6 2xl:px-4">
-      <div className="flex shrink-0 items-center gap-2.5 2xl:gap-3">
+      <div className="flex min-w-0 shrink items-center gap-2.5 2xl:gap-3">
         <span className="whitespace-nowrap text-lg font-extrabold tracking-tight text-accent">Grefier</span>
         <span aria-hidden className="h-4 w-px shrink-0 bg-rule" />
-        <span data-testid="evening-name" className="whitespace-nowrap font-semibold text-ink">{eveningName}</span>
+        <span
+          data-testid="evening-name"
+          title={eveningName}
+          className="max-w-[180px] truncate whitespace-nowrap font-semibold text-ink 2xl:max-w-[300px]"
+        >
+          {eveningName}
+        </span>
       </div>
 
       <nav className="flex shrink-0 items-center gap-1">

@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import type {
   Beats, ChatReply, ChatRequest, Clip, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
-  Segment, Shot, ShowClock, Signals, Source, State,
+  Segment, Shot, ShowClock, Signals, Source, State, Upload, UploadProgress,
 } from "@/lib/contract";
 
 export type Link = "connecting" | "open" | "closed";
@@ -10,6 +10,34 @@ export type Link = "connecting" | "open" | "closed";
 export type SelectionSource = "auto" | "manual";
 
 export interface LocalMarker { id: string; t: number; text: string }
+
+/** Un punct din istoria scorului unei faze, așa cum a venit pe /ws (t = ceasul serii al evenimentului). */
+export interface ScorePoint { t: number; score: number; confidence: number; status: Moment["status"] }
+
+/** Adaugă scorul fazelor din eveniment doar când se schimbă ceva (scor, încredere, stare). */
+export function nextMomentScores(
+  cur: Record<string, ScorePoint[]>,
+  ev: GrefierEvent,
+  state: State | null,
+): Record<string, ScorePoint[]> {
+  let moments: Moment[] = [];
+  let t = ev.t;
+  if (ev.type === "hello" && state) { moments = state.moments; t = state.clock.now_t; }
+  else if (ev.type === "moment.created" || ev.type === "moment.updated") moments = [ev.data as Moment];
+  if (!moments.length) return cur;
+  let out = cur;
+  for (const m of moments) {
+    const list = out[m.id] ?? [];
+    const last = list[list.length - 1];
+    const score = m.score_total ?? 0;
+    const confidence = m.confidence ?? 0;
+    if (last && last.score === score && last.confidence === confidence && last.status === m.status) continue;
+    const at = Number.isFinite(t) ? Math.max(t, last?.t ?? t) : (last?.t ?? 0);
+    if (out === cur) out = { ...cur };
+    out[m.id] = [...list, { t: at, score, confidence, status: m.status }];
+  }
+  return out;
+}
 
 let nextLocalMarkerId = 1;
 
@@ -24,8 +52,13 @@ interface Store {
   selectedMomentId: string | null;
   /** distinge selecția automată de cea manuală (pentru reconectare `hello` și reluări `clip.created`) */
   selectionSource: SelectionSource;
+  /** cât timp e adevărat (editări nesalvate în Subtitrări), un clip nou nu mută selecția */
+  selectionLocked: boolean;
+  lockSelection: (locked: boolean) => void;
   /** ID-urile clipurilor deja văzute în seara curentă */
   seenClipIds: string[];
+  /** B10: istoria scorului fiecărei faze din seara curentă, strânsă din evenimente */
+  momentScores: Record<string, ScorePoint[]>;
   /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
   localMarkers: LocalMarker[];
   /** cereri de chat locale / fallback; separate de state.chat și resetate doar la schimbare de seară */
@@ -123,7 +156,10 @@ function applySource(state: State, src: Source): State {
 }
 
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
-  if (ev.type === "hello") return ev.data as State;
+  if (ev.type === "hello") {
+    const incoming = ev.data as State;
+    return { ...incoming, uploads: incoming.uploads ?? [] };
+  }
   if (!state) return state;
   const d = ev.data;
   switch (ev.type) {
@@ -152,11 +188,34 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "cost.updated": return { ...state, cost: d as Cost };
     case "process.updated": return { ...state, processes: upsert(state.processes, d as ProcessStatus, (x) => x.name) };
     case "figures.updated": return { ...state, figures: d as Figures };
+    case "upload.created":
+    case "upload.updated":
+    case "upload.aligned":
+    case "upload.same_picture":
+    case "upload.refused": {
+      const u = d as Upload;
+      return { ...state, uploads: upsert(state.uploads ?? [], u, (x) => x.id) };
+    }
+    case "upload.progress": {
+      const p = d as UploadProgress;
+      const list = state.uploads ?? [];
+      if (!list.some((x) => x.id === p.upload_id)) return state;
+      return {
+        ...state,
+        uploads: list.map((x) => (x.id === p.upload_id
+          ? { ...x, bytes_received: p.bytes_received, bytes_total: p.bytes_total ?? x.bytes_total }
+          : x)),
+      };
+    }
     default: return state;
   }
 }
 
-export const serverUrl = (import.meta.env.VITE_GREFIER_URL as string | undefined) ?? "http://127.0.0.1:8701";
+import { isLocalHostname } from "@/lib/phoneLink";
+
+export const serverUrl = import.meta.env.DEV && typeof window !== "undefined" && !isLocalHostname(window.location.hostname)
+  ? window.location.origin
+  : (import.meta.env.VITE_GREFIER_URL as string | undefined) ?? "http://127.0.0.1:8701";
 
 export const useGrefier = create<Store>((set) => ({
   state: null,
@@ -166,7 +225,10 @@ export const useGrefier = create<Store>((set) => ({
   selectedClipId: null,
   selectedMomentId: null,
   selectionSource: "auto",
+  selectionLocked: false,
+  lockSelection: (locked) => set((s) => (s.selectionLocked === locked ? s : { selectionLocked: locked })),
   seenClipIds: [],
+  momentScores: {},
   localMarkers: [],
   localChatRequests: [],
   programSeek: null,
@@ -226,6 +288,12 @@ export const useGrefier = create<Store>((set) => ({
       return;
     }
     set((s) => {
+      const out = step(s);
+      const fresh = ev.type === "hello" && (!s.state || !out.state || s.state.clock.started_at !== out.state.clock.started_at);
+      const nextState = out.state === undefined ? s.state : out.state;
+      return { ...out, momentScores: nextMomentScores(fresh ? {} : s.momentScores, ev, nextState) };
+    });
+    function step(s: Store): Partial<Store> {
       const next = reduce(s.state, ev);
       if (ev.type === "hello") {
         // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic; marcajele locale se golesc la orice hello
@@ -249,7 +317,7 @@ export const useGrefier = create<Store>((set) => ({
         // reconectare în aceeași seară: păstrăm selecția manuală, dar la „auto” sărim la un clip gata/review mai nou
         const nextSeen = Array.from(new Set([...s.seenClipIds, ...helloClips.map((c) => c.id)]));
         const latestReady = [...helloClips].reverse().find((c) => c.status === "ready" || c.status === "review") ?? null;
-        if (s.selectionSource === "auto") {
+        if (s.selectionSource === "auto" && !s.selectionLocked) {
           if (latestReady && latestReady.id !== s.selectedClipId) {
             return {
               state: next,
@@ -294,7 +362,7 @@ export const useGrefier = create<Store>((set) => ({
         const alreadySeen = s.seenClipIds.includes(c.id);
         const nextSeen = alreadySeen ? s.seenClipIds : [...s.seenClipIds, c.id];
         const isNewReady = (c.status === "ready" || c.status === "review") && (!alreadySeen || prev?.status === "rendering");
-        if (isNewReady) {
+        if (isNewReady && !s.selectionLocked) {
           return {
             state: next,
             seenClipIds: nextSeen,
@@ -310,7 +378,7 @@ export const useGrefier = create<Store>((set) => ({
         const c = ev.data as Clip;
         const prev = s.state?.clips.find((x) => x.id === c.id);
         const nextSeen = s.seenClipIds.includes(c.id) ? s.seenClipIds : [...s.seenClipIds, c.id];
-        if (prev?.status === "rendering" && (c.status === "ready" || c.status === "review")) {
+        if (!s.selectionLocked && prev?.status === "rendering" && (c.status === "ready" || c.status === "review")) {
           return {
             state: next,
             seenClipIds: nextSeen,
@@ -323,7 +391,7 @@ export const useGrefier = create<Store>((set) => ({
         return { state: next, seenClipIds: nextSeen };
       }
       return { state: next };
-    });
+    }
   },
 }));
 

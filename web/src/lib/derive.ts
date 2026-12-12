@@ -29,6 +29,7 @@ export const ANGLE_LABEL: Record<string, string> = {
 
 export const KIND_LABEL: Record<string, string> = {
   drop: "drop", singalong: "cor", crowd_roar: "urale", surge: "urcare", speech: "vorbă", marker: "marcaj",
+  entry: "intrare",
 };
 
 export const MOMENT_STATUS_LABEL: Record<MomentStatus, string> = {

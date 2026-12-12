@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Scissors, VideoOff } from "lucide-react";
+import { Plus, Scissors, VideoOff } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { HlsVideo } from "@/components/HlsVideo";
 import { StatusBadge, type Tone } from "@/components/StatusBadge";
+import { AddAngleDialog } from "@/components/AddAngleDialog";
 import { cutClip, mediaUrl } from "@/lib/api";
 import { ANGLE_LABEL, RIGHTS_SHORT } from "@/lib/derive";
 import { num, wallClock } from "@/lib/format";
@@ -177,6 +178,7 @@ function CutButton() {
 }
 
 export function SourcesPanel() {
+  const [addAngleOpen, setAddAngleOpen] = useState(false);
   const sources = useGrefier((s) => s.state?.sources) ?? NO_SOURCES;
   const segments = useGrefier((s) => s.state?.segments) ?? NO_SEGMENTS;
   const startedAt = useGrefier((s) => s.state?.clock.started_at) ?? null;
@@ -193,15 +195,29 @@ export function SourcesPanel() {
           <CutButton />
         </>
       }>
-      {sources.length === 0 ? (
-        <p className="p-4 text-ink-muted">Nicio sursă. Pornește o seară dintr-un preset.</p>
-      ) : (
-        <div className="h-full [container-type:size]">
-          <div className={cn("grid h-full gap-x-3 gap-y-4 overflow-x-hidden overflow-y-auto p-3 2xl:gap-y-5", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>
-            {sources.map((s) => <Monitor key={`${startedAt}:${s.id}`} src={s} span={spans.get(s.id) ?? null} startedAt={startedAt} example={example} single={single} />)}
+      <div className="flex h-full min-h-0 flex-col">
+        {sources.length === 0 ? (
+          <p className="p-4 text-ink-muted">Nicio sursă. Pornește o seară dintr-un preset.</p>
+        ) : (
+          <div className="min-h-0 flex-1 [container-type:size]">
+            <div className={cn("grid h-full gap-x-3 gap-y-4 overflow-x-hidden overflow-y-auto p-3 2xl:gap-y-5", single ? "grid-cols-1 content-start" : "[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]")}>
+              {sources.map((s) => <Monitor key={`${startedAt}:${s.id}`} src={s} span={spans.get(s.id) ?? null} startedAt={startedAt} example={example} single={single} />)}
+            </div>
           </div>
+        )}
+        <div className="shrink-0 border-t border-rule px-3 py-2">
+          <button
+            type="button"
+            data-testid="montaj-add-angle-btn"
+            onClick={() => setAddAngleOpen(true)}
+            className="flex w-full items-center justify-center gap-1.5 rounded border border-rule bg-panel-2 px-3 py-1.5 text-sm font-semibold text-ink hover:border-accent/60 hover:text-accent"
+          >
+            <Plus className="size-4 shrink-0" />
+            <span>Adaugă un unghi</span>
+          </button>
         </div>
-      )}
+      </div>
+      <AddAngleDialog open={addAngleOpen} onClose={() => setAddAngleOpen(false)} />
     </PanelFrame>
   );
 }
