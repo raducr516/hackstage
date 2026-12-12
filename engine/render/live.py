@@ -78,6 +78,22 @@ class Redo(Exception):
         self.edit, self.first = edit, first
 
 
+class KeepFirst(Redo):
+    """AJ, do no harm: the redone render is not better than the first; it is dropped
+    and the first edit enters the queue, with the first judgement."""
+
+    def __init__(self, edit: c.Edit, first: c.ClipJudge, status):
+        super().__init__(edit, first)
+        self.status = status
+
+
+def first_status(v: dict, cfg: dict):
+    """AJ: the first render entering after a redo goes to a person only for a hard
+    defect left in it (a cut face, nobody or only clothing, a slate, broken sound)."""
+    from engine.judge.judge import needs_person
+    return c.ClipStatus.review if needs_person(v, cfg) else None
+
+
 def judge_bounded(clip_dir: Path, edit: c.Edit, voice, cfg: dict, evening: str | None,
                   clip_ref: str) -> dict:
     """The judge on the rendered clip, never longer than its budget (+1 s for the
@@ -185,6 +201,7 @@ class Renderer:
         def check(tmp: Path):
             t0 = time.monotonic()
             v = self._judge(tmp, ed, clip_id)
+            self.first_v = {**getattr(self, "first_v", {}), ed.moment_id: v}  # AJ: kept for the comparison
             j = to_judge(v, 1)
             took = round(time.monotonic() - t0, 2)
             if j.verdict != "redo":
@@ -206,22 +223,27 @@ class Renderer:
                          for i in j.replace_cuts if 0 <= i < len(ed.cuts)]
             if not forbidden:  # only the sound: no cut to replace
                 self._event(ed, clip_id, j)
+                status = first_status(v, self.judge_cfg())
                 self._say(line + ": " + " ".join(j.reasons) + " Nu e un cadru de înlocuit; "
-                          "clipul intră „de văzut”.")
-                return j, c.ClipStatus.review, {"judge": took}
+                          + ("clipul intră „de văzut”." if status else "clipul intră așa cum e."))
+                return j, status, {"judge": took}
             t1 = time.monotonic()
             try:
                 new = self.replan(ed, forbidden)
             except Exception as exc:  # noqa: BLE001  no new plan: the first clip, to be looked at
                 self._event(ed, clip_id, j)
+                status = first_status(v, self.judge_cfg())
                 self._say(line + ": " + " ".join(j.reasons) + f" Planul nou nu s-a putut face "
-                          f"({type(exc).__name__}: {exc}); clipul intră „de văzut”.")
-                return j, c.ClipStatus.review, {"judge": took}
+                          f"({type(exc).__name__}: {exc}); "
+                          + ("clipul intră „de văzut”." if status else "clipul intră așa cum e."))
+                return j, status, {"judge": took}
             if unchanged(new, forbidden):  # one edited picture, already at its widest
                 self._event(ed, clip_id, j)
+                status = first_status(v, self.judge_cfg())
                 self._say(line + ": " + " ".join(j.reasons) + " Nimic nu poate înlocui aceste cadre "
-                          "(o singură imagine acolo, deja cât se poate de largă); clipul intră „de văzut”.")
-                return j, c.ClipStatus.review, {"judge": took}
+                          "(o singură imagine acolo, deja cât se poate de largă); "
+                          + ("clipul intră „de văzut”." if status else "clipul intră așa cum e."))
+                return j, status, {"judge": took}
             from engine.edit import data as edit_data
             edit_data.save_edit(self.ev, new, reframe_s=getattr(self, "replan_s", None))
             self._say(line + ": " + " ".join(j.reasons) + f" Se cere un plan nou ({new.id}), fără "
@@ -252,6 +274,24 @@ class Renderer:
                         for i in first.replace_cuts if 0 <= i < len(first_ed.cuts)]
             v = self._judge(tmp, ed, clip_id)
             took = round(time.monotonic() - t0, 2)
+            # AJ, do no harm: the redone render enters only if it is better than the first
+            from engine.judge.compare import better
+            cfg = self.judge_cfg()
+            v1 = (getattr(self, "first_v", {}) or {}).get(ed.moment_id)
+            ok, why = better(v1, v, cfg) if v1 else (True, "")
+            if not ok:
+                status = first_status(v1, cfg)
+                kept = first.model_copy(update={
+                    "reason": f"{first.reason} Refacerea nu a fost mai bună ({why}); "
+                              "a intrat primul clip, neschimbat.",
+                    "elapsed_s": round(first.elapsed_s + took, 2),
+                    "cost_usd": round(first.cost_usd + float(v.get("cost_usd") or 0.0), 6)})
+                self._event(first_ed, clip_id, kept)
+                self._say(f"Ultimul cuvânt pentru planul nou al fazei {ed.moment_id}: "
+                          f"{WORDS[VERDICTS.get(v.get('verdict'), 'unchecked')]}, {took:g} s".replace(".", ",")
+                          + f"; nu e mai bun decât primul ({why}). Intră primul clip, neschimbat"
+                          + (", „de văzut”." if status else "."))
+                raise KeepFirst(first_ed, kept, status)
             j = to_judge(v, 2, replaced=replaced, first_verdict="redo", first_reasons=first.reasons)
             j = j.model_copy(update={"elapsed_s": round(first.elapsed_s + took, 2),
                                      "cost_usd": round(first.cost_usd + j.cost_usd, 6)})
@@ -269,6 +309,25 @@ class Renderer:
                 self._say(line + ".")
             return j, status, {"judge": round(first.elapsed_s + took, 2), "redo": round(redo_s, 2)}
         return safe(check)
+
+    def keep_first(self, ed: c.Edit, kept: tuple):
+        """AJ: the check of the first edit rendered again after a redo that was not
+        better: no new judgement; the first verdict is written next to the clip."""
+        v1 = (getattr(self, "first_v", {}) or {}).get(ed.moment_id)
+
+        def check(tmp: Path):
+            try:
+                from engine.judge.judge import clip_file, file_sha256, store_path
+                p = clip_file(tmp)
+                sha = file_sha256(p)
+                if v1 is not None:
+                    store_path(tmp, sha).write_text(json.dumps(
+                        dict(v1, file=p.name, sha256=sha, kept_first=True), ensure_ascii=False,
+                        indent=1), encoding="utf-8")
+            except Exception:  # noqa: BLE001  the record is a courtesy; the clip goes on
+                pass
+            return kept
+        return check
 
     def queue(self) -> list[tuple[c.Edit, dict]]:
         """What waits to be rendered, in render order: "gata" first, then "de văzut"."""
@@ -304,9 +363,17 @@ class Renderer:
             except Redo as redo:  # AW: one new plan, rendered and judged again
                 first_ed, ed = ed, redo.edit
                 redo_s = getattr(redo, "replan_s", 0.0)
-                clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
-                                   now_t=self.ev.now_t, clip_id=clip_id,
-                                   check=self.check_second(first_ed, ed, redo.first, clip_id, redo_s))
+                try:
+                    clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
+                                       now_t=self.ev.now_t, clip_id=clip_id,
+                                       check=self.check_second(first_ed, ed, redo.first, clip_id, redo_s))
+                except KeepFirst as keep:  # AJ: the redo was not better: the first edit enters
+                    ed = keep.edit
+                    kept = (keep.first, keep.status, {"judge": keep.first.elapsed_s,
+                                                      "redo": round(redo_s, 2)})
+                    clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
+                                       now_t=self.ev.now_t, clip_id=clip_id,
+                                       check=self.keep_first(ed, kept))
         except _Interrupted:
             raise
         except Exception as exc:  # noqa: BLE001

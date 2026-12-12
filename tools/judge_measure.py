@@ -38,7 +38,7 @@ def score(rows: list[dict]) -> dict:
         r["defects"] = d
         if lab == "slate":
             groups["slate"].append("slate" in d)
-        elif lab in ("head_cut", "body_only"):
+        elif lab in ("head_cut", "body_only"):  # head_cut: the class "face cut by the frame" (AJ)
             groups["bad_person"].append(bool(d))
         elif lab == "good":
             groups["good"].append(bool(d))
@@ -61,6 +61,7 @@ def main() -> None:
     ap.add_argument("--size", help="LxÎ, implicit din config/judge.json")
     ap.add_argument("--group", type=int, default=17, help="cadre pe cerere")
     ap.add_argument("--rescore")
+    ap.add_argument("--tag", default="", help="sufixul fișierului de răspunsuri (AJ: -v3)")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
 
@@ -71,6 +72,10 @@ def main() -> None:
             for r in rows:
                 print(r["id"], r["label"], r.get("defects"), r.get("answers"))
         print_score(s)
+        new = [r for r in rows if r["id"].startswith("aj-")]
+        if new:
+            print("cadrele noi (AJ):")
+            print_score(score(new))
         return
 
     cfg = load_config()
@@ -107,7 +112,7 @@ def main() -> None:
             for f, ansr in zip(group, answers):
                 rows.append({"id": f["id"], "label": f["label"], "answers": ansr})
     s = score(rows)
-    out = ROOT / "data" / "judge" / f"measure-{w}x{h}.json"
+    out = ROOT / "data" / "judge" / f"measure-{w}x{h}{a.tag}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"size": [w, h], "requests": len(groups), "seconds": times,
                                "cost_usd": round(cost, 4), "usage": usage_sum, "score": s,
@@ -118,6 +123,10 @@ def main() -> None:
     print(f"mărimea {w}×{h}: {len(rows)} cadre în {len(groups)} cereri, "
           f"{', '.join(f'{x:.1f}' for x in times)} s pe cerere, {cost:.4f} $, {usage_sum}")
     print_score(s)
+    new = [r for r in rows if r["id"].startswith("aj-")]
+    if new:
+        print("cadrele noi (AJ):")
+        print_score(score(new))
     print(out)
 
 

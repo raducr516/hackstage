@@ -24,14 +24,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .backend import Backend, BackendError, Frame, shared_backend
+from .backend import Answer, Backend, BackendError, Frame, shared_backend
 from .config import load_config
 from .frames import extract, frame_times
 from .rules import REASONS, frame_defects
 from .sound import check_sound, read_audio
 
 GOOD, REDO, UNCHECKED = "bun", "de refăcut", "necontrolat"
-QUESTIONS_VERSION = 2  # the closed questions asked; stored answers of another version are not reused
+QUESTIONS_VERSION = 3  # the closed questions asked; stored answers of another version are not reused
+# 3 (AJ): face_complete / face_cut (face whole, not head whole), blur; head_cut, face_split, headless_torso gone
 
 
 def _fmt(t: float) -> str:
@@ -136,6 +137,7 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
             stored = None
 
     cuts = edit_cuts(edit)
+    out["clip_start_t"] = float(edit["clip_start_t"])
     out["cuts"] = [dict(c, frames=[], defects=[], reasons=[], checked=False) for c in cuts]
 
     if stored is None:
@@ -183,12 +185,30 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
             except subprocess.TimeoutExpired:
                 raise _Late() from None
             frames = [Frame(ci, p) for (ci, _), p in zip(plan, paths)]
-            try:
-                ans = backend.ask(frames, left())
-            except BackendError as e:
-                out["elapsed_s"] = round(time.monotonic() - t0, 2)
-                return _unchecked(str(e), out)
+            # AJ: the same picture gets the same answer: answers are kept by the
+            # content of the small JPEG sent, and only pictures never seen are asked
+            book = answer_book(cfg) if getattr(backend, "name", "") == "claude" else None
+            shas = [hashlib.sha256(Path(f.path).read_bytes()).hexdigest() for f in frames]
+            known = book.get(shas) if book is not None else {}
+            todo = [i for i, h in enumerate(shas) if h not in known]
+            if todo:
+                try:
+                    asked = backend.ask([frames[i] for i in todo], left())
+                except BackendError as e:
+                    out["elapsed_s"] = round(time.monotonic() - t0, 2)
+                    return _unchecked(str(e), out)
+                if len(asked.answers) != len(todo):
+                    out["elapsed_s"] = round(time.monotonic() - t0, 2)
+                    return _unchecked("răspunsul nu are câte un rând pentru fiecare cadru", out)
+            else:
+                asked = Answer([], {}, 0.0, 0.0)
+            fresh = dict(zip((shas[i] for i in todo), asked.answers))
+            ans = Answer([known.get(h) or fresh[h] for h in shas], asked.usage, asked.cost_usd,
+                         asked.latency_s)
+            out["frames_known"] = len(frames) - len(todo)
         left()  # an answer that came after the deadline is dropped
+        if book is not None and fresh:
+            book.put(fresh)
     except _Late:
         out["elapsed_s"] = round(time.monotonic() - t0, 2)
         return _unchecked(f"timpul de {budget:g} s s-a terminat".replace(".", ","), out)
@@ -208,12 +228,23 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
     for (ci, t), a in zip(plan, answers):
         cut = out["cuts"][ci]
         v = voice[ci] if voice and ci < len(voice) else None
-        d = frame_defects(a, v)
+        d = frame_defects(a, v, cut_s=cut["end"] - cut["start"],
+                          hands_max_s=float(cfg.get("hands_max_s", 4.5)))
         cut["frames"].append({"t": round(t, 2), "answers": a, "defects": d})
         cut["checked"] = True
         for code in d:
             if code not in cut["defects"]:
                 cut["defects"].append(code)
+    # AJ: a face at the edge of the picture in one frame of a cut, whole in as many
+    # other frames of the same cut, is a moving close-up on the border, not a cut
+    # face: the cut is judged by its frames together (the answer that a careful
+    # person would give twice)
+    for cut in out["cuts"]:
+        n_cut = sum(1 for f in cut["frames"] if "face_cut" in f["defects"])
+        n_whole = sum(1 for f in cut["frames"] if f["answers"].get("face_complete"))
+        if n_cut and n_whole >= n_cut and "face_cut" in cut["defects"]:
+            cut["defects"].remove("face_cut")
+            cut["face_cut_overruled"] = n_cut
     hard = False
     for cut in out["cuts"]:
         cut["reasons"] = [REASONS[c] for c in cut["defects"]]
@@ -244,6 +275,7 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
     else:
         out["verdict"] = GOOD
         out["reason"] = "Bun." + (" Observații: " + " ".join(reasons) if reasons else "")
+    out["needs_person"] = needs_person(out, cfg)
     out["elapsed_s"] = round(time.monotonic() - t0, 2)
     out["questions_version"] = QUESTIONS_VERSION
     if store and out["verdict"] != UNCHECKED:
@@ -253,6 +285,76 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
         except OSError:
             out["store_error"] = True
     return out
+
+
+def needs_person(v: dict[str, Any], cfg: dict[str, Any]) -> bool:
+    """AJ: a clip goes to a person ("de văzut") only for a hard defect left in it
+    (`review_defects`: a cut face, nobody or only clothing, a slate, broken sound),
+    never for advisory remarks alone."""
+    hard = set(cfg.get("review_defects") or ())
+    return any(d in hard for cut in v.get("cuts") or [] for d in cut.get("defects") or []) or \
+        any(d in hard for d in ((v.get("sound") or {}).get("defects") or []))
+
+
+class AnswerBook:
+    """AJ: the answers given to each small JPEG, by the SHA-256 of its bytes and the
+    version of the questions, in one SQLite file next to the spend ledger: the same
+    picture is never asked twice, so it never gets two verdicts."""
+
+    def __init__(self, path: Path):
+        import sqlite3
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(path), timeout=5.0, check_same_thread=False)
+        self.conn.execute("CREATE TABLE IF NOT EXISTS answers (sha TEXT, version INTEGER, "
+                          "size TEXT, data TEXT, PRIMARY KEY (sha, version, size))")
+        self.conn.commit()
+        self.size = ""
+
+    def get(self, shas: list[str]) -> dict[str, dict]:
+        out = {}
+        for h in set(shas):
+            r = self.conn.execute("SELECT data FROM answers WHERE sha=? AND version=? AND size=?",
+                                  (h, QUESTIONS_VERSION, self.size)).fetchone()
+            if r is not None:
+                out[h] = json.loads(r[0])
+        return out
+
+    def put(self, got: dict[str, dict]) -> None:
+        try:
+            with self.conn:
+                for h, a in got.items():
+                    self.conn.execute("INSERT OR IGNORE INTO answers VALUES (?,?,?,?)",
+                                      (h, QUESTIONS_VERSION, self.size, json.dumps(a)))
+        except Exception:  # noqa: BLE001  a lost answer is asked again next time
+            pass
+
+
+_BOOKS: dict[str, AnswerBook] = {}
+
+
+def answer_book(cfg: dict[str, Any]) -> AnswerBook | None:
+    """The answer book of this work copy (`GREFIER_JUDGE_ANSWERS`, or next to the
+    ledger), None when switched off (`answer_book: false`, or the variable "0")."""
+    import os
+    env = os.environ.get("GREFIER_JUDGE_ANSWERS")
+    if env == "0" or not cfg.get("answer_book", True):
+        return None
+    try:
+        if env:
+            path = Path(env)
+        else:
+            from engine.core import claude
+            lp = claude.ledger_path()
+            path = lp.with_name(lp.stem + "-judge-answers.db")
+        key = str(path)
+        if key not in _BOOKS:
+            _BOOKS[key] = AnswerBook(path)
+        book = _BOOKS[key]
+        book.size = f"{cfg['frame_width']}x{cfg['frame_height']}"
+        return book
+    except Exception:  # noqa: BLE001  no book: every picture is asked
+        return None
 
 
 def voice_from_signals(conn, edit: dict[str, Any], min_singing: float = 0.1) -> list[bool | None]:

@@ -197,6 +197,10 @@ def keep_out(edit: c.Edit, inp, forbidden: list[tuple[str, float, float]] | None
     if not forbidden:
         return edit
     force = {i for i, x in enumerate(edit.cuts) if any(same_as(x, *f) for f in forbidden)}
+    # AJ: the wider framing over a blurred copy never opens a clip: an objected
+    # opening cut that nothing could replace stays as it was (the first render then
+    # enters, "do no harm", unless the rest of the new plan is better)
+    force.discard(0)
     if not force:
         return edit
     from engine.edit.plan import load_config
