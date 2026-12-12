@@ -1,0 +1,52 @@
+{
+  "format": "grefier-truth/1",
+  "video": "proba-3min.mp4",
+  "duration_s": 180.0,
+  "tempo_bpm": 128.0,
+  "tempo_note": "numărat pe refren, 30 de secunde",
+  "shots": [
+    {
+      "start_s": 0.0,
+      "angle": "wide"
+    },
+    {
+      "start_s": 6.0,
+      "angle": "closeup",
+      "source": "cam3",
+      "note": "solistul"
+    },
+    {
+      "start_s": 9.5,
+      "angle": "crowd"
+    },
+    {
+      "start_s": 176.5,
+      "angle": "other",
+      "note": "cartonașul de final"
+    }
+  ],
+  "phases": [
+    {
+      "start_s": 78.0,
+      "peak_s": 92.0,
+      "end_s": 108.0,
+      "kind": "drop",
+      "strength": 3,
+      "note": "publicul sare"
+    },
+    {
+      "start_s": 140.0,
+      "peak_s": 150.0,
+      "end_s": 160.0,
+      "kind": "refren",
+      "strength": 2,
+      "note": "cântă toată sala"
+    }
+  ],
+  "crowd_peaks": [
+    {
+      "t_s": 92.0,
+      "note": "urale"
+    }
+  ]
+}

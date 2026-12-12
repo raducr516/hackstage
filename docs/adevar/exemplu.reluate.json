@@ -1,0 +1,40 @@
+{
+  "format": "grefier-replayed/1",
+  "video": "proba-montata-provizorie.mp4",
+  "duration_s": 180.0,
+  "url": "https://www.youtube.com/watch?v=EXEMPLU",
+  "accessed": "2026-12-12",
+  "note": "Exemplu inventat, ca forma să existe. Intensitatea 1 = vârful hărții; restul relativ la el. Intervalele pot fi oricât de fine (de exemplu câte unul pe fiecare bară a hărții).",
+  "intervals": [
+    {
+      "start_s": 0.0,
+      "end_s": 30.0,
+      "intensity": 0.35
+    },
+    {
+      "start_s": 30.0,
+      "end_s": 78.0,
+      "intensity": 0.2
+    },
+    {
+      "start_s": 78.0,
+      "end_s": 108.0,
+      "intensity": 1.0
+    },
+    {
+      "start_s": 108.0,
+      "end_s": 140.0,
+      "intensity": 0.3
+    },
+    {
+      "start_s": 140.0,
+      "end_s": 160.0,
+      "intensity": 0.7
+    },
+    {
+      "start_s": 160.0,
+      "end_s": 180.0,
+      "intensity": 0.15
+    }
+  ]
+}
