@@ -1,6 +1,6 @@
 // Comenzile către server (contract §5). Erorile au corpul {error: {code, message}}.
 import { serverUrl } from "@/store/state";
-import type { Clip } from "@/lib/contract";
+import type { ChatRequest, Clip } from "@/lib/contract";
 
 export function mediaUrl(path: string | null | undefined): string | null {
   if (!path) return null;
@@ -60,6 +60,46 @@ export async function createMarker(
       marker_id: typeof data?.marker_id === "string" ? data.marker_id : "",
       t: typeof data?.t === "number" ? data.t : (body.t ?? 0),
     };
+  }
+  const msg = data?.error?.message as string | undefined;
+  throw new Error(msg ?? `Eroare ${res.status}`);
+}
+
+export interface ChatAccepted { ok: true; request: ChatRequest }
+
+/** Trimite o cerere de chat din telefon (ruta serverului vine la A11; 404/405 -> fallback local). */
+export async function sendChat(
+  body: { text: string; clip_id?: string | null; moment_id?: string | null },
+  signal?: AbortSignal,
+): Promise<ChatAccepted | { fallback: true }> {
+  let res: Response;
+  try {
+    res = await fetch(serverUrl.replace(/\/$/, "") + "/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new Error("Serverul nu răspunde.");
+  }
+  if (res.status === 404 || res.status === 405) return { fallback: true };
+  const data = await res.json().catch(() => null);
+  if (res.ok) {
+    const raw = (data?.request ?? data) as Partial<ChatRequest> | null;
+    const req: ChatRequest = {
+      id: typeof raw?.id === "string" && raw.id
+        ? raw.id
+        : typeof data?.request_id === "string" && data.request_id
+          ? data.request_id
+          : `chat-srv-${Date.now()}`,
+      text: typeof raw?.text === "string" ? raw.text : body.text,
+      clip_id: raw?.clip_id ?? body.clip_id ?? null,
+      moment_id: raw?.moment_id ?? body.moment_id ?? null,
+      created_at: typeof raw?.created_at === "string" ? raw.created_at : new Date().toISOString(),
+    };
+    return { ok: true, request: req };
   }
   const msg = data?.error?.message as string | undefined;
   throw new Error(msg ?? `Eroare ${res.status}`);

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { Circle, Clapperboard, QrCode, Radio, Wallet } from "lucide-react";
 import { useGrefier } from "@/store/state";
@@ -5,6 +6,7 @@ import { PROCESS_LABEL, type ProcessState } from "@/lib/contract";
 import { duration, usd, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PhoneQrDialog } from "@/components/PhoneQrDialog";
 
 const TABS = [
   { to: "/montaj", label: "Montaj" },
@@ -21,6 +23,7 @@ const PROC_STATE: Record<ProcessState, string> = {
 };
 
 export function TopBar() {
+  const [qrOpen, setQrOpen] = useState(false);
   const state = useGrefier((s) => s.state);
   const link = useGrefier((s) => s.link);
   const clock = state?.clock;
@@ -110,10 +113,18 @@ export function TopBar() {
           ))}
         </span>
 
-        <NavLink to="/telefon" title="Telefonul producătorului" className="shrink-0 text-ink-soft hover:text-accent">
+        <button
+          type="button"
+          data-testid="topbar-qr-btn"
+          onClick={() => setQrOpen(true)}
+          title="Telefonul producătorului (cod QR)"
+          aria-label="Telefonul producătorului (cod QR)"
+          className="shrink-0 rounded p-1 text-ink-soft hover:bg-panel-2 hover:text-accent"
+        >
           <QrCode className="size-6" />
-        </NavLink>
+        </button>
       </div>
+      <PhoneQrDialog open={qrOpen} onClose={() => setQrOpen(false)} />
     </header>
   );
 }

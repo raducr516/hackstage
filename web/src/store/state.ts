@@ -1,7 +1,7 @@
 // Un singur depozit de stare: starea întreagă din `hello`, apoi evenimentele de pe /ws.
 import { create } from "zustand";
 import type {
-  Beats, ChatReply, Clip, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
+  Beats, ChatReply, ChatRequest, Clip, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
   Segment, Shot, ShowClock, Signals, Source, State,
 } from "@/lib/contract";
 
@@ -46,6 +46,7 @@ interface Store {
     opts?: { editId?: string | null; focusTimeline?: boolean },
   ) => void;
   addLocalMarker: (t: number, text?: string) => void;
+  addChatRequest: (req: ChatRequest) => void;
   setLink: (link: Link, error?: string | null) => void;
   apply: (ev: GrefierEvent) => void;
 }
@@ -141,7 +142,11 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "clip.updated": return { ...state, clips: upsert(state.clips, d as Clip, (x) => x.id) };
     case "beats.updated": return { ...state, beats: upsert(state.beats, d as Beats, (x) => x.source_id) };
     case "signals.appended": return { ...state, signals: mergeSignals(state.signals, d as Signals) };
-    case "chat.reply": return { ...state, chat: { ...state.chat, replies: [...state.chat.replies, d as ChatReply] } };
+    case "chat.reply": {
+      const reply = d as ChatReply;
+      const key = (r: ChatReply) => `${r.request_id}::${r.created_at}::${r.status}`;
+      return { ...state, chat: { ...state.chat, replies: upsert(state.chat.replies, reply, key) } };
+    }
     case "cost.updated": return { ...state, cost: d as Cost };
     case "process.updated": return { ...state, processes: upsert(state.processes, d as ProcessStatus, (x) => x.name) };
     case "figures.updated": return { ...state, figures: d as Figures };
@@ -205,6 +210,11 @@ export const useGrefier = create<Store>((set) => ({
     if (!s.state) return s;
     const marker: LocalMarker = { id: `local-marker-${nextLocalMarkerId++}`, t, text };
     return { localMarkers: [...s.localMarkers, marker] };
+  }),
+  addChatRequest: (req) => set((s) => {
+    if (!s.state) return s;
+    const requests = upsert(s.state.chat.requests, req, (x) => x.id);
+    return { state: { ...s.state, chat: { ...s.state.chat, requests } } };
   }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
