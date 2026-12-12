@@ -9,6 +9,13 @@ export function wsUrl(base = serverUrl, key: string | null = getActivePhoneKey()
   return `${wsBase}?k=${encodeURIComponent(key)}`;
 }
 
+let activeReconnect: (() => void) | null = null;
+
+/** Forțează o reconectare imediată la server (folosit de butonul „Reîncearcă acum” din bara de stare). */
+export function reconnectNow(): void {
+  activeReconnect?.();
+}
+
 export function connect(key?: string | null): () => void {
   let ws: WebSocket | null = null;
   let stopped = false;
@@ -16,6 +23,8 @@ export function connect(key?: string | null): () => void {
   const { setLink, apply } = useGrefier.getState();
 
   const open = () => {
+    clearTimeout(retry);
+    retry = undefined;
     setLink("connecting");
     const effectiveKey = key === undefined ? getActivePhoneKey() : key;
     ws = new WebSocket(wsUrl(serverUrl, effectiveKey));
@@ -29,6 +38,22 @@ export function connect(key?: string | null): () => void {
       retry = setTimeout(open, 1500);
     };
   };
+  const forceReconnect = () => {
+    if (stopped) return;
+    clearTimeout(retry);
+    retry = undefined;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      ws.onclose = null;
+      ws.close();
+    }
+    open();
+  };
+  activeReconnect = forceReconnect;
   open();
-  return () => { stopped = true; clearTimeout(retry); ws?.close(); };
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    if (activeReconnect === forceReconnect) activeReconnect = null;
+    ws?.close();
+  };
 }

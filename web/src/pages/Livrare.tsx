@@ -13,6 +13,7 @@ import {
 } from "@/lib/delivery";
 import { duration, num, wallClock } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { EmptyState } from "@/components/EmptyState";
 import { PhoneQrDialog } from "@/components/PhoneQrDialog";
 import { generateQr, qrSvgPath } from "@/lib/qr";
 import {
@@ -313,13 +314,19 @@ export function Livrare() {
             </div>
 
             {!state ? (
-              <div className="rounded-lg border border-rule bg-panel p-6 text-ink-muted">
-                Nu există date primite de la server încă.
-              </div>
+              <EmptyState
+                testId="delivery-no-state"
+                icon={<Package className="size-7" />}
+                title="Se așteaptă datele serii"
+                description="Nu există date primite de la server încă. Coada apare imediat ce se conectează motorul."
+              />
             ) : orderedClips.length === 0 ? (
-              <div data-testid="delivery-empty-queue" className="rounded-lg border border-rule bg-panel p-6 text-ink-muted">
-                Niciun clip în această stare.
-              </div>
+              <EmptyState
+                testId="delivery-empty-queue"
+                icon={<Film className="size-7" />}
+                title="Niciun clip în această stare"
+                description="Schimbă filtrul de sus sau așteaptă să se termine următorul clip."
+              />
             ) : (
               <div className="flex flex-col gap-3">
                 {orderedClips.map((clip) => {

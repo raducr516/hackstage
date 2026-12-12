@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Film } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
+import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ANGLE_LABEL, barAt, cutIndexAt, playbackOffsetS, programTarget } from "@/lib/derive";
@@ -57,9 +59,15 @@ export function WhyPanel() {
         </span>
       )}>
       {!edit ? (
-        <p className="p-4 text-ink-muted">
-          {clip ? "Clipul din Program nu are montaj: e tăiat dintr-o singură sursă." : "Alege un clip ca să vezi de ce e montat așa."}
-        </p>
+        <EmptyState
+          compact
+          testId="why-empty"
+          icon={<Film className="size-6" />}
+          title={clip ? "Clip tăiat dintr-o singură sursă" : "Niciun montaj selectat"}
+          description={clip
+            ? "Clipul din Program nu are tăieturi între unghiuri."
+            : "Alege un clip din listă ca să vezi cadrele și motivul fiecărei tăieturi."}
+        />
       ) : (
         <table data-testid="why-table" className="tabular w-full border-collapse text-[14px]">
           <thead className="sticky top-0 bg-panel text-left text-ink-muted">
