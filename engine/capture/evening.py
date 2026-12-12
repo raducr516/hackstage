@@ -22,6 +22,7 @@ from engine.capture.command import TRACKS, build_command
 from engine.capture.media import ffmpeg_bin, probe
 from engine.core import contract as c
 from engine.core import db
+from engine.core.procs import process_stamp, same_process
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA = ROOT / "data" / "evening"
@@ -34,8 +35,8 @@ MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
 # nothing but the names below. A new evening touches only OWNED_BY_EVENING.
 MARKER = ".grefier-data"
 KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
-               "previous", "render.log", "sync.log"}
-OWNED_BY_EVENING = ("sources",)  # capture media, made again from the footage
+               "previous", "render.log", "sync.log", "shots", "shots.log"}
+OWNED_BY_EVENING = ("sources", "shots")  # capture media and shot thumbnails, made again
 
 
 def data_dir() -> Path:
@@ -209,6 +210,10 @@ class Evening:
                 self.conn.execute(
                     "UPDATE segments SET start_t = source_start + ?, end_t = source_end + ? "
                     "WHERE source_id=?", (offset_s, offset_s, source_id))
+                self.conn.execute(  # the shots of the source follow the same rule (A4)
+                    "UPDATE shots SET start_t = source_start + ?, end_t = source_end + ?, "
+                    "updated_seq = (SELECT COALESCE(MAX(updated_seq), 0) + 1 FROM shots) "
+                    "WHERE source_id=?", (offset_s, offset_s, source_id))
             self.conn.execute(
                 "UPDATE sources SET offset_s=COALESCE(?, offset_s), "
                 "sync_confidence=COALESCE(?, sync_confidence), sync_state=COALESCE(?, sync_state), "
@@ -259,6 +264,7 @@ class Evening:
             src.capture_state = "running"
             self.save_source(src, media, pid)
         self._spawn_sync()
+        self._spawn_shots()
         return self.sources()
 
     # ------------------------------------------------------------ the sync process
@@ -267,42 +273,71 @@ class Evening:
         """Card A3: the sync runs beside the capture, in its own process, and ends by
         itself after the capture. GREFIER_SYNC=0 leaves it out."""
         from engine.sync.live import enabled, spawn_args
-        if not enabled() or not self.running_pids():
+        if enabled():
+            self._spawn_worker("sync", spawn_args())
+
+    def _spawn_shots(self) -> None:
+        """Card A4: shots, angles and video signals, a process of their own that
+        reads only the small copy. GREFIER_SHOTS=0 leaves it out."""
+        if os.environ.get("GREFIER_SHOTS", "1") != "0":
+            import sys
+            self._spawn_worker("shots", [sys.executable, "-m", "engine.shots", "watch"])
+
+    def _spawn_worker(self, name: str, args: list[str]) -> None:
+        if not self.running_pids():
             return
-        log = open(self.root / "sync.log", "ab")
-        proc = subprocess.Popen(spawn_args(), cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
+        log = open(self.root / f"{name}.log", "ab")
+        proc = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=log, start_new_session=True,
                                 env={**os.environ, "GREFIER_DATA": str(self.root)})
         log.close()
-        db.set_meta(self.conn, "sync_pid", proc.pid)
+        db.set_meta(self.conn, f"{name}_pid", {"pid": proc.pid, "started": process_stamp(proc.pid)})
 
-    def sync_pid(self) -> int | None:
-        pid = db.get_meta(self.conn, "sync_pid")
-        if not pid:
+    def worker_pid(self, name: str) -> int | None:
+        """A worker's pid, only while that very process runs (same start time as
+        when it was spawned; review A3, no. 2). A bare pid from an older database
+        cannot be proven ours and counts as gone."""
+        job = db.get_meta(self.conn, f"{name}_pid")
+        if not isinstance(job, dict):
             return None
         try:
-            os.waitpid(pid, os.WNOHANG)
+            os.waitpid(job["pid"], os.WNOHANG)
         except ChildProcessError:
             pass
-        try:
-            os.kill(pid, 0)
-            return pid
-        except (ProcessLookupError, PermissionError):
-            return None
+        return job["pid"] if same_process(job["pid"], job.get("started")) else None
+
+    def sync_pid(self) -> int | None:
+        return self.worker_pid("sync")
+
+    def shots_pid(self) -> int | None:
+        return self.worker_pid("shots")
+
+    def clear_worker_pid(self, name: str, pid: int) -> None:
+        """Called by a worker when it exits."""
+        job = db.get_meta(self.conn, f"{name}_pid")
+        if isinstance(job, dict) and job.get("pid") == pid:
+            db.set_meta(self.conn, f"{name}_pid", None)
+
+    def clear_sync_pid(self, pid: int) -> None:
+        self.clear_worker_pid("sync", pid)
+
+    def _stop_worker(self, name: str, timeout_s: float = 3.0) -> None:
+        pid = self.worker_pid(name)
+        if pid is not None:
+            try:
+                os.killpg(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pid = None
+        if pid is not None:
+            deadline = time.time() + timeout_s
+            while self.worker_pid(name) and time.time() < deadline:
+                time.sleep(0.05)
+            if self.worker_pid(name):
+                os.killpg(pid, signal.SIGKILL)
+        db.set_meta(self.conn, f"{name}_pid", None)
 
     def _stop_sync(self, timeout_s: float = 3.0) -> None:
-        pid = self.sync_pid()
-        if pid is None:
-            return
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            return
-        deadline = time.time() + timeout_s
-        while self.sync_pid() and time.time() < deadline:
-            time.sleep(0.05)
-        if self.sync_pid():
-            os.killpg(pid, signal.SIGKILL)
+        self._stop_worker("sync", timeout_s)
 
     def reset(self) -> None:
         """Make room for a new evening (review A1, no. 1). Only inside a directory
@@ -313,6 +348,7 @@ class Evening:
         `previous/<start>/` instead of deleting them. Clip numbers keep counting."""
         check_data_dir(self.root)
         self._stop_sync()  # it would write the old evening's results into the new one
+        self._stop_worker("shots")
         old_start = db.get_meta(self.conn, "started_at")
         clips = self.conn.execute("SELECT data FROM clips ORDER BY created_seq").fetchall()
         clip_dir = self.root / "clips"
@@ -330,7 +366,8 @@ class Evening:
                 shutil.rmtree(path)
         next_clip = db.get_meta(self.conn, "next_clip")
         with db.write(self.conn):
-            for table in ("sources", "segments", "clips", "journal", "evening"):
+            for table in ("sources", "segments", "clips", "journal", "evening", "shots",
+                          "signal_chunks"):
                 self.conn.execute(f"DELETE FROM {table}")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)

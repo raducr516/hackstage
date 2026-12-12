@@ -1,0 +1,29 @@
+{
+  "name": "Proba montată provizorie: 3 minute din cele patru camere BYAM, tăiate ca de o regie",
+  "note": "Stă în locul probei de 3 minute până o aduc oamenii. Timpii sunt pe ceasul probei (0 = începutul fișierului). Camera vine de la `mix_start_s + t - offset_s` în fișierul ei, deci imaginea e sincronă cu mixul. Ultima secvență e cartonașul de final al camerei 1 („altceva”), pus acolo intenționat; ea nu e sincronă cu sunetul.",
+  "output": "proba-montata-provizorie.mp4",
+  "truth": "proba-montata-provizorie.adevar.json",
+  "mix": "cinestudy/Before You Accuse Me (Mix).wav",
+  "mix_start_s": 30.0,
+  "duration_s": 180.0,
+  "cameras": {
+    "cam1": {"uri": "cinestudy/BYAM cam 1_1.mp4", "offset_s": 3.7093},
+    "cam2": {"uri": "cinestudy/BYAM cam 2_1.mp4", "offset_s": 5.1692},
+    "cam3": {"uri": "cinestudy/BYAM cam 3_1.mp4", "offset_s": 6.7946},
+    "cam4": {"uri": "cinestudy/BYAM cam 4_1.mp4", "offset_s": 4.1686}
+  },
+  "shots": [
+    [0.0, "cam1", "wide"], [6.0, "cam3", "closeup"], [9.5, "cam4", "closeup"],
+    [11.2, "cam2", "closeup"], [19.0, "cam1", "wide"], [20.6, "cam4", "closeup"],
+    [25.0, "cam3", "closeup"], [37.0, "cam1", "wide"], [41.5, "cam2", "closeup"],
+    [44.0, "cam4", "closeup"], [50.0, "cam1", "wide"], [55.5, "cam4", "wide"],
+    [60.5, "cam3", "closeup"], [62.1, "cam2", "closeup"], [71.0, "cam4", "closeup"],
+    [74.0, "cam1", "wide"], [89.0, "cam3", "closeup"], [92.5, "cam2", "closeup"],
+    [94.1, "cam1", "wide"], [98.0, "cam2", "closeup"], [106.5, "cam4", "closeup"],
+    [112.0, "cam3", "closeup"], [113.6, "cam1", "wide"], [119.0, "cam4", "closeup"],
+    [126.0, "cam2", "closeup"], [132.0, "cam3", "closeup"], [140.0, "cam2", "closeup"],
+    [141.7, "cam1", "wide"], [146.0, "cam4", "wide"], [158.0, "cam3", "closeup"],
+    [162.5, "cam1", "wide"], [164.1, "cam2", "closeup"], [170.0, "cam4", "wide"],
+    [176.5, "cam1", "other", 234.0]
+  ]
+}

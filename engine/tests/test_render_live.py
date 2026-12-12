@@ -112,33 +112,73 @@ def test_clip_20s_exact_to_the_frame_and_fast(evening):
 
 
 def test_interrupted_render_leaves_nothing(evening):
+    """SIGTERM: the worker cleans up after itself. SIGKILL is the server's job
+    (test_server_cleans_up_after_killed_worker)."""
     env = {**os.environ, "GREFIER_DATA": str(evening.root)}
     before = store.clip_versions(evening.conn)
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        cid = store.next_clip_id(evening.conn)
-        p = subprocess.Popen([PY, "-m", "engine.render", "clip", "--source", "ramp",
-                              "--start", "5", "--end", "33", "--id", cid], cwd=ROOT, env=env,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tmp = evening.root / "clips" / f".tmp-{cid}"
-        out = tmp / "final.mp4"
-        t0 = time.monotonic()
-        while not (out.exists() and out.stat().st_size > 0):
-            assert time.monotonic() - t0 < 20 and p.poll() is None, "render never got going"
-            time.sleep(0.02)
-        time.sleep(0.3)  # half-way: a 28 s clip takes ~3 s
-        assert p.poll() is None, "render finished before it could be interrupted"
-        p.send_signal(sig)
-        p.wait(timeout=10)
-        if sig == signal.SIGKILL:
-            assert tmp.exists()  # nobody could clean up: the next sweep must
-            time.sleep(0.2)
-            store.sweep_temp(evening.root)
-        assert not tmp.exists(), f"{sig.name}: temporary folder left"
-        assert not (evening.root / "clips" / cid).exists()
-        assert store.clip_versions(evening.conn) == before, f"{sig.name}: queue changed"
+    cid = store.next_clip_id(evening.conn)
+    p = subprocess.Popen([PY, "-m", "engine.render", "clip", "--source", "ramp",
+                          "--start", "5", "--end", "33", "--id", cid], cwd=ROOT, env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tmp = evening.root / "clips" / f".tmp-{cid}"
+    out = tmp / "final.mp4"
+    t0 = time.monotonic()
+    while not (out.exists() and out.stat().st_size > 0):
+        assert time.monotonic() - t0 < 20 and p.poll() is None, "render never got going"
+        time.sleep(0.02)
+    time.sleep(0.3)  # half-way: a 28 s clip takes ~3 s
+    assert p.poll() is None, "render finished before it could be interrupted"
+    p.send_signal(signal.SIGTERM)
+    p.wait(timeout=10)
+    assert not tmp.exists(), "SIGTERM: temporary folder left"
+    assert not (evening.root / "clips" / cid).exists()
+    assert store.clip_versions(evening.conn) == before, "SIGTERM: queue changed"
     left = subprocess.run(["pgrep", "-f", str(evening.root / "sources")],
                           capture_output=True, text=True).stdout.split()
     assert not left, f"ffmpeg left running: {left}"
+
+
+def test_server_cleans_up_after_killed_worker(evening):
+    """Review A2, no. 1: the worker is SIGKILLed mid-render. Nobody calls the
+    sweep by hand: the server notices the dead worker, stops its ffmpeg and
+    removes the temporary folder; the queue does not change."""
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    env = {**os.environ, "GREFIER_DATA": str(evening.root), "GREFIER_MODE": "live"}
+    srv = subprocess.Popen([PY, "-m", "uvicorn", "engine.server.app:app", "--host",
+                            "127.0.0.1", "--port", str(port)], cwd=ROOT, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_http(f"{base}/api/health")
+        before = store.clip_versions(evening.conn)
+        req = urllib.request.Request(f"{base}/api/clips", method="POST",
+                                     data=json.dumps({"source_id": "ramp", "start_t": 5,
+                                                      "end_t": 33}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            job = json.loads(r.read())
+        tmp = evening.root / "clips" / f".tmp-{job['clip_id']}"
+        t0 = time.monotonic()
+        while not ((tmp / "final.mp4").exists() and (tmp / "final.mp4").stat().st_size > 0):
+            assert time.monotonic() - t0 < 20, "render never got going"
+            time.sleep(0.02)
+        render = {p["name"]: p for p in get(f"{base}/api/processes")}["render"]
+        assert render["state"] == "running" and render["pid"]
+        os.kill(render["pid"], signal.SIGKILL)
+        t0 = time.monotonic()
+        while tmp.exists():
+            assert time.monotonic() - t0 < 5, "the server did not clean up after the worker"
+            time.sleep(0.1)
+        time.sleep(0.3)
+        left = subprocess.run(["pgrep", "-f", str(evening.root / "sources")],
+                              capture_output=True, text=True).stdout.split()
+        assert not left, f"ffmpeg left running: {left}"
+        assert store.clip_versions(evening.conn) == before
+        render = {p["name"]: p for p in get(f"{base}/api/processes")}["render"]
+        assert render["state"] == "idle"
+    finally:
+        srv.terminate()
+        srv.wait(timeout=10)
 
 
 def test_black_first_second_is_refused(tmp_path):

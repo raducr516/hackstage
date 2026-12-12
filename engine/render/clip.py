@@ -32,6 +32,9 @@ MARK_TEXT = "montat automat cu AI"
 PREVIEW_TEXT = "folosit doar la HACKSTAGE"
 DEFAULT_LEN_S = 20.0
 EPS = 1e-3
+# largest hole between neighbouring archive segments a clip may span: half an
+# output frame. Captured archives have none (measured: 0.000 s on BYAM).
+MAX_HOLE_S = 0.5 / OUT_FPS
 
 
 class ClipError(RuntimeError):
@@ -67,8 +70,14 @@ def archive_span(conn: sqlite3.Connection, root: Path, source: c.Source,
         raise ClipError(f"Intervalul {start_t:.1f}–{end_t:.1f} s nu e încă în arhiva sursei "
                         f"„{source.name}” (în arhivă: {span}).")
     idx = [r["idx"] for r in rows]
-    if idx != list(range(idx[0], idx[0] + len(idx))):
-        raise ClipError(f"Arhiva sursei „{source.name}” are un gol în acest interval.")
+    # consecutive numbers are not enough: two neighbours must also touch in time
+    # (review A2, no. 2), or a hole would become frozen picture and silence
+    holes = [(a["source_end"], b["source_start"]) for a, b in zip(rows, rows[1:])
+             if b["source_start"] - a["source_end"] > MAX_HOLE_S]
+    if idx != list(range(idx[0], idx[0] + len(idx))) or holes:
+        where = (f" (lipsesc {holes[0][1] - holes[0][0]:.2f} s în sursă de la "
+                 f"{holes[0][0] + source.offset_s:.2f} s)" if holes else "")
+        raise ClipError(f"Arhiva sursei „{source.name}” are un gol în acest interval{where}.")
     return Span([root / r["file"] for r in rows], s, e)
 
 
@@ -170,7 +179,7 @@ def render_on_demand(conn: sqlite3.Connection, root: Path, source: c.Source,
     if final_dir.exists():
         raise ClipError(f"Clipul {clip_id} există deja.")
     tmp.mkdir(parents=True, exist_ok=True)
-    (tmp / "worker.pid").write_text(str(os.getpid()))
+    store.write_pid(tmp / "worker.pid", os.getpid())
     duration = span.src_end - span.src_start
     old = {s: signal.getsignal(s) for s in (signal.SIGTERM,)}
     proc = None
@@ -186,7 +195,7 @@ def render_on_demand(conn: sqlite3.Connection, root: Path, source: c.Source,
         (tmp / "command.txt").write_text(" ".join(cmd) + "\n")
         proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        (tmp / "ffmpeg.pid").write_text(str(proc.pid))
+        store.write_pid(tmp / "ffmpeg.pid", proc.pid)
         _, err = proc.communicate()
         if proc.returncode != 0:
             raise ClipError(f"ffmpeg a ieșit cu codul {proc.returncode}: "

@@ -636,7 +636,8 @@
       "source_id": "src-tv",
       "angle": "broadcast",
       "confidence": 0.77,
-      "thumbnail": "/media/thumbs/shot-02.jpg"
+      "thumbnail": "/media/thumbs/shot-02.jpg",
+      "open": false
     }
   },
   {
@@ -667,7 +668,8 @@
       "source_id": "src-close",
       "angle": "closeup",
       "confidence": 0.84,
-      "thumbnail": "/media/thumbs/shot-01.jpg"
+      "thumbnail": "/media/thumbs/shot-01.jpg",
+      "open": false
     }
   },
   {
@@ -726,7 +728,8 @@
       "source_id": "src-wide",
       "angle": "wide",
       "confidence": 0.91,
-      "thumbnail": "/media/thumbs/shot-00.jpg"
+      "thumbnail": "/media/thumbs/shot-00.jpg",
+      "open": false
     }
   },
   {
@@ -802,7 +805,8 @@
       "source_id": "src-tv",
       "angle": "crowd",
       "confidence": 0.82,
-      "thumbnail": "/media/thumbs/shot-04.jpg"
+      "thumbnail": "/media/thumbs/shot-04.jpg",
+      "open": false
     }
   },
   {
@@ -848,7 +852,8 @@
       "source_id": "src-close",
       "angle": "medium",
       "confidence": 0.71,
-      "thumbnail": "/media/thumbs/shot-03.jpg"
+      "thumbnail": "/media/thumbs/shot-03.jpg",
+      "open": false
     }
   },
   {
@@ -952,7 +957,8 @@
       "source_id": "src-wide",
       "angle": "wide",
       "confidence": 0.93,
-      "thumbnail": "/media/thumbs/shot-05.jpg"
+      "thumbnail": "/media/thumbs/shot-05.jpg",
+      "open": false
     }
   },
   {
@@ -1061,7 +1067,8 @@
       "source_id": "src-close",
       "angle": "closeup",
       "confidence": 0.88,
-      "thumbnail": "/media/thumbs/shot-06.jpg"
+      "thumbnail": "/media/thumbs/shot-06.jpg",
+      "open": false
     }
   },
   {
@@ -1092,7 +1099,8 @@
       "source_id": "src-tv",
       "angle": "broadcast",
       "confidence": 0.74,
-      "thumbnail": "/media/thumbs/shot-07.jpg"
+      "thumbnail": "/media/thumbs/shot-07.jpg",
+      "open": false
     }
   },
   {
@@ -1538,7 +1546,8 @@
       "source_id": "src-wide",
       "angle": "crowd",
       "confidence": 0.79,
-      "thumbnail": "/media/thumbs/shot-08.jpg"
+      "thumbnail": "/media/thumbs/shot-08.jpg",
+      "open": false
     }
   },
   {
@@ -1647,7 +1656,8 @@
       "source_id": "src-close",
       "angle": "closeup",
       "confidence": 0.86,
-      "thumbnail": "/media/thumbs/shot-09.jpg"
+      "thumbnail": "/media/thumbs/shot-09.jpg",
+      "open": false
     }
   },
   {
@@ -1864,7 +1874,8 @@
       "source_id": "src-tv",
       "angle": "broadcast",
       "confidence": 0.7,
-      "thumbnail": "/media/thumbs/shot-10.jpg"
+      "thumbnail": "/media/thumbs/shot-10.jpg",
+      "open": false
     }
   },
   {
@@ -1878,7 +1889,8 @@
       "source_id": "src-wide",
       "angle": "wide",
       "confidence": 0.9,
-      "thumbnail": "/media/thumbs/shot-11.jpg"
+      "thumbnail": "/media/thumbs/shot-11.jpg",
+      "open": false
     }
   },
   {
@@ -1890,6 +1902,7 @@
         {
           "name": "loudness",
           "unit": "LUFS",
+          "source_id": null,
           "t0": 0.0,
           "dt": 2.0,
           "values": [
@@ -1988,6 +2001,7 @@
         {
           "name": "crowd",
           "unit": "",
+          "source_id": null,
           "t0": 0.0,
           "dt": 2.0,
           "values": [
@@ -2086,6 +2100,7 @@
         {
           "name": "motion",
           "unit": "",
+          "source_id": null,
           "t0": 0.0,
           "dt": 2.0,
           "values": [
@@ -2184,6 +2199,7 @@
         {
           "name": "light",
           "unit": "",
+          "source_id": null,
           "t0": 0.0,
           "dt": 2.0,
           "values": [
@@ -2282,6 +2298,7 @@
         {
           "name": "potential",
           "unit": "",
+          "source_id": null,
           "t0": 0.0,
           "dt": 2.0,
           "values": [

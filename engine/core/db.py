@@ -47,6 +47,26 @@ CREATE TABLE IF NOT EXISTS clips (
     updated_seq INTEGER NOT NULL, -- grows on every change; the server sends clip.updated
     data TEXT NOT NULL            -- Clip as JSON (contract)
 );
+CREATE TABLE IF NOT EXISTS shots (
+    id TEXT PRIMARY KEY,         -- <source_id>-<nnnn>
+    source_id TEXT NOT NULL,
+    source_start REAL NOT NULL,  -- source time; start_t/end_t follow the offset (set_sync)
+    source_end REAL NOT NULL,
+    start_t REAL NOT NULL,
+    end_t REAL NOT NULL,
+    angle TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    open INTEGER NOT NULL DEFAULT 0,   -- the source's current shot, still growing
+    thumbnail TEXT,
+    updated_seq INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS signal_chunks (
+    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    source_t0 REAL NOT NULL,     -- source time of the first value
+    dt REAL NOT NULL,
+    data TEXT NOT NULL           -- {name: [values]}
+);
 CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq

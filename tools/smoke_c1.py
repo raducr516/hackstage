@@ -5,10 +5,12 @@ and the 30 s two-source extract cut from it, one copy shifted by +1.37 s and
 re-encoded at another bit rate. Through the live server it checks that the
 sources are indexed without holes, that the offsets are found with the
 contract's sign, and that a clip on demand passes the check and is queued.
+A4: the probe's shots (closed, with angles and thumbnails), its video signals
+and `scene` journal lines; against the truth file, when there is one.
 
 The probe is named in one place, `presets/smoke-c1.json` ("probe"), or by
-GREFIER_PROBE. While the real probe (B0) is missing, a stand-in is cut from
-the footage the preset names. The extract is made again whenever the probe
+GREFIER_PROBE. While the real probe (B0) is missing, a stand-in edited
+broadcast is made from the cut list the preset names (tools/make_edited_probe). The extract is made again whenever the probe
 changes. Footage lives in ~/hackstage-date/ (GREFIER_MEDIA); the evening in
 data/smoke-c1/.
 """
@@ -43,6 +45,10 @@ def probe_path(spec: dict) -> Path:
     stand = spec["probe"].get("stand_in")
     if not stand or os.environ.get("GREFIER_PROBE"):
         raise SystemExit(f"smoke C1: proba {p} nu există")
+    if "edit" in stand:  # A4: the stand-in is an edited broadcast with its truth file
+        from tools.make_edited_probe import build
+        print(f"smoke C1: fac proba montată provizorie {p.name} din {stand['edit']}")
+        return build(ROOT / stand["edit"])[0]
     src = Path(resolve_uri(stand["from"]))
     print(f"smoke C1: fac proba provizorie {p.name} din {src.name} "
           f"({stand['start_s']}–{stand['start_s'] + stand['length_s']} s)")
@@ -108,6 +114,39 @@ def holes(segs: list[dict]) -> int:
                if y["index"] != x["index"] + 1 or y["start_t"] - x["end_t"] > 1e-3)
 
 
+def check_shots(port: int, spec: dict) -> str:
+    """A4: the probe's shots with angles and thumbnails, its video signals at 4 per
+    second, `scene` journal lines; against the truth file when there is one."""
+    from engine.capture.evening import resolve_uri
+    shots = [s for s in get(port, "/api/shots") if s["source_id"] == "proba"]
+    closed = [s for s in shots if not s["open"]]
+    assert closed and len(closed) == len(shots), "secvențele probei nu s-au încheiat"
+    for s in closed[:3]:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{s['thumbnail']}", timeout=5) as r:
+            assert r.status == 200 and r.read(2) == b"\xff\xd8", s
+    series = {x["name"]: x for x in get(port, "/api/signals")["series"]
+              if x["source_id"] == "proba"}
+    assert {"motion", "light", "flash", "warm"} <= set(series), set(series)
+    assert len(series["light"]["values"]) >= 4 * 170, len(series["light"]["values"])
+    scene = [j for j in get(port, "/api/journal") if j["kind"] == "scene"]
+    assert scene, "nicio linie de jurnal de tip scenă"
+    line = f"{len(closed)} secvențe, {len(scene)} linii de scenă"
+    truth = spec["probe"].get("truth")
+    if truth and Path(resolve_uri(truth)).exists() and not os.environ.get("GREFIER_PROBE"):
+        from tools.measure_shots import angle_by_duration, load_truth, match_cuts
+        tr = load_truth(resolve_uri(truth))
+        found = [s["start_t"] for s in closed[1:]]
+        m = match_cuts(tr["cuts"], found)
+        acc, _ = angle_by_duration(tr["spans"], [
+            {"start": s["start_t"], "end": s["end_t"], "angle": s["angle"]} for s in closed])
+        f_found, f_false = m / len(tr["cuts"]), (len(found) - m) / max(1, len(found))
+        line += (f" (față de adevăr: tăieturi {f_found:.0%}, false {f_false:.0%}, "
+                 f"unghi {acc:.0%})")
+        # a guard against regressions, looser than the card (tools/measure_shots.py has the card)
+        assert f_found >= 0.75 and f_false <= 0.25 and acc >= 0.7, line
+    return line
+
+
 def main() -> int:
     from engine.render import verify
     from tools.smoke_server import free_port
@@ -119,7 +158,8 @@ def main() -> int:
     ex = spec["extract"]
     rights = spec["probe"].get("rights", "organizer_preview")
     preset = {"name": spec["name"], "speed": spec.get("speed", 4), "sources": [
-        {"id": "proba", "name": "Proba de 3 minute", "uri": str(probe), "angle": "wide",
+        {"id": "proba", "name": "Proba de 3 minute", "uri": str(probe),
+         "angle": spec["probe"].get("angle", "broadcast"),
          "rights": rights, "start_position_s": 0, "sync_reference": True},
         {"id": "extras-a", "name": "Extras 30 s", "uri": str(a), "angle": "medium",
          "rights": rights, "start_position_s": 0},
@@ -129,7 +169,7 @@ def main() -> int:
     DATA.parent.mkdir(parents=True, exist_ok=True)
     preset_file = DATA.parent / "smoke-c1.preset.json"
     preset_file.write_text(json.dumps(preset, ensure_ascii=False))
-    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1"}
+    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1"}
     py = str(ROOT / ".venv" / "bin" / "python")
     stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
                           capture_output=True, timeout=30)  # a leftover evening, if any
@@ -205,8 +245,10 @@ def main() -> int:
                 if length:
                     cover = sum(x["end_t"] - x["start_t"] for x in segs)
                     assert cover >= 0.95 * length, (sid, track, cover)
+        shots_line = check_shots(port, spec)
         time.sleep(0.6)
         kinds = [e["type"] for e in events]
+        assert "shot.added" in kinds and "signals.appended" in kinds, set(kinds)
         assert kinds and kinds[0] == "hello", kinds[:3]
         assert "segment.added" in kinds and "clip.created" in kinds, set(kinds)
         moved = [e for e in events if e["type"] == "source.updated"
@@ -217,7 +259,7 @@ def main() -> int:
               f"(încredere {sources['extras-a']['sync_confidence']:g}), extras-b "
               f"{sources['extras-b']['offset_s']:+.4f} s (încredere "
               f"{sources['extras-b']['sync_confidence']:g}), diferența {shift:+.4f} s față de "
-              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; total "
+              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; {shots_line}; total "
               f"{time.monotonic() - t_start:.1f} s")
         return 0
     finally:
