@@ -1,7 +1,7 @@
 """HTTP API and WebSocket.
 
-Example mode serves fixtures/. Live mode (GREFIER_MODE=live) reads the evening's
-database under GREFIER_DATA and serves the media files; see engine/server/live.py.
+Example mode serves fixtures/. Live mode (GREFFIER_MODE=live) reads the evening's
+database under GREFFIER_DATA and serves the media files; see engine/server/live.py.
 """
 from __future__ import annotations
 
@@ -37,9 +37,9 @@ def create_app(mode: str = "example", replay_interval_s: float | None = None) ->
     if mode not in ("example", "live"):
         raise ValueError(f"unknown mode {mode}")
     if replay_interval_s is None:
-        replay_interval_s = float(os.environ.get("GREFIER_REPLAY_INTERVAL_S", "0.5"))
+        replay_interval_s = float(os.environ.get("GREFFIER_REPLAY_INTERVAL_S", "0.5"))
 
-    app = FastAPI(title="Grefier", version=c.CONTRACT_VERSION)
+    app = FastAPI(title="Greffier", version=c.CONTRACT_VERSION)
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                        allow_headers=["*"])
 
@@ -92,4 +92,4 @@ def create_app(mode: str = "example", replay_interval_s: float | None = None) ->
     return app
 
 
-app = create_app(os.environ.get("GREFIER_MODE", "example"))
+app = create_app(os.environ.get("GREFFIER_MODE", "example"))

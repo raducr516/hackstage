@@ -7,15 +7,15 @@
 # in git is used as it is, never re-resolved).
 ensure_env() {
   local uv="${UV:-$HOME/.local/bin/uv}"
-  local stamp=".venv/.grefier-deps"
+  local stamp=".venv/.greffier-deps"
   local want
   want=$(cat pyproject.toml uv.lock | shasum -a 256 | cut -d' ' -f1)
   if [ -x .venv/bin/python ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then
     return 0
   fi
-  echo "Grefier: dependențele s-au schimbat (sau lipsește .venv); uv sync --extra ml" >&2
+  echo "Greffier: dependențele s-au schimbat (sau lipsește .venv); uv sync --extra ml" >&2
   if ! "$uv" sync --extra ml --frozen --offline; then
-    echo "Grefier: cache-ul uv nu ajunge; încerc cu rețea" >&2
+    echo "Greffier: cache-ul uv nu ajunge; încerc cu rețea" >&2
     "$uv" sync --extra ml --frozen || return 1
   fi
   echo "$want" > "$stamp"

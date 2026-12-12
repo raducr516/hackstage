@@ -5,13 +5,13 @@ Only text leaves the laptop (plan 6.5): the journal, the candidates, the
 person's instructions, what was cut, approved and rejected. Never picture or
 sound.
 
-Three modes (`Cost.mode`, env GREFIER_EDITOR):
+Three modes (`Cost.mode`, env GREFFIER_EDITOR):
 - `local`: no call. The local score answers in the Redactor's form, its texts
   written from templates (step 10), and the answer is saved as a recording;
 - `recorded` (default): answer n of this preset is read from
   ~/hackstage-date/redactor/<preset>/call-<n>.json; a missing one is made
   locally and saved, as in `local`;
-- `live`: a real call. Allowed only with decision D8 = "da" (GREFIER_D8=da)
+- `live`: a real call. Allowed only with decision D8 = "da" (GREFFIER_D8=da)
   and ANTHROPIC_API_KEY in the environment; otherwise the mode falls back to
   `recorded` with a line saying why. On 12 Dec D8 is not "da": no code path,
   test or session calls the API.
@@ -50,7 +50,7 @@ MAX_TOKENS = 16000
 TIMEOUT_S = 20.0          # step 7: after this the local decision goes on (real time)
 GATHER_S = 5.0            # triggers within this (show clock) go in one call
 ROUTINE_S = 45.0          # a routine call when the journal has new lines
-RECORDINGS = Path(os.environ.get("GREFIER_RECORDINGS",
+RECORDINGS = Path(os.environ.get("GREFFIER_RECORDINGS",
                                  str(Path.home() / "hackstage-date" / "redactor")))
 
 ANSWER_SCHEMA = {
@@ -81,7 +81,7 @@ ANSWER_SCHEMA = {
         }}}},
 }
 
-SYSTEM_TEMPLATE = """Ești Redactorul aplicației Grefier: urmărești o seară de concert prin jurnalul ei scris și alegi fazele care merită un clip vertical de 10-35 de secunde, pus pe rețele cât încă se cântă.
+SYSTEM_TEMPLATE = """Ești Redactorul aplicației Greffier: urmărești o seară de concert prin jurnalul ei scris și alegi fazele care merită un clip vertical de 10-35 de secunde, pus pe rețele cât încă se cântă.
 
 Ce primești. Jurnalul serii, linie cu linie: timpul pe ceasul serii (secunde de la începutul serii), felul liniei (sunet, muzică, scenă, vorbă, marcaj, sistem), sursa sau unghiul și un text scurt cu valori. Jurnalul doar crește; liniile vechi nu se schimbă. După jurnal vine partea care se schimbă: candidații găsiți de detectorul local (cu fereastra, vârful, scorul local și motivul lui), consemnele omului, ce s-a tăiat deja în clipuri, ce a aprobat și ce a respins omul. Nu primești imagine și nici sunet: judeci doar din text.
 
@@ -287,11 +287,11 @@ def offline_env(env: dict | None = None) -> dict:
     and a switch that `live_allowed` obeys before anything else; every process
     started from this environment inherits it."""
     out = dict(os.environ if env is None else env)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFIER_D8", "GREFIER_VISION_ALLOWED",
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFFIER_D8", "GREFFIER_VISION_ALLOWED",
               claude.OPT_IN_ENV):
         out.pop(k, None)
     out[NO_CALLS_ENV] = "1"
-    out["GREFIER_EDITOR"] = "recorded"
+    out["GREFFIER_EDITOR"] = "recorded"
     return out
 
 

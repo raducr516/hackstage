@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
-# Pornește Grefier.
-#   ./run                                  serverul în mod exemplu (GREFIER_MODE=example)
-#   GREFIER_MODE=live ./run                serverul pe seara din GREFIER_DATA (implicit data/evening)
+# Pornește Greffier.
+#   ./run                                  serverul în mod exemplu (GREFFIER_MODE=example)
+#   GREFFIER_MODE=live ./run                serverul pe seara din GREFFIER_DATA (implicit data/evening)
 #   ./run presets/<preset>.json [--speed 4]
 #                                          o seară întreagă (A8): captura din preset, care pornește
 #                                          sincronizarea, analiza, creierul și randarea, plus serverul
 #                                          live; clipurile ajung singure în coadă. Ctrl-C oprește tot.
-# Portul: GREFIER_PORT (implicit 8701 pentru copia A).
+# Portul: GREFFIER_PORT (implicit 8701 pentru copia A).
 set -euo pipefail
 cd "$(dirname "$0")"
-PORT="${GREFIER_PORT:-8701}"
-HOST="${GREFIER_HOST:-127.0.0.1}"
+PORT="${GREFFIER_PORT:-${GREFIER_PORT:-8701}}"
+HOST="${GREFFIER_HOST:-${GREFIER_HOST:-127.0.0.1}}"
 # the environment follows the dependency list (pyproject.toml, uv.lock), offline first
 . tools/ensure_env.sh
 ensure_env
 if [ $# -gt 0 ]; then
-  export GREFIER_MODE=live
+  export GREFFIER_MODE=live
   .venv/bin/python -m engine.capture start "$@" &
   CAP=$!
   trap 'kill -TERM $CAP 2>/dev/null || true; wait $CAP 2>/dev/null || true' EXIT
   trap 'exit 0' INT TERM
   sleep 1
-  echo "Grefier: seara din $1 pe http://$HOST:$PORT (coada: /api/clips; date: ${GREFIER_DATA:-data/evening})"
+  echo "Greffier: seara din $1 pe http://$HOST:$PORT (coada: /api/clips; date: ${GREFFIER_DATA:-${GREFIER_DATA:-data/evening}})"
   .venv/bin/python -m uvicorn engine.server.app:app --host "$HOST" --port "$PORT"
   exit 0
 fi
-MODE="${GREFIER_MODE:-example}"
-echo "Grefier: mod $MODE pe http://$HOST:$PORT (sănătate: /api/health)"
+MODE="${GREFFIER_MODE:-${GREFIER_MODE:-example}}"
+echo "Greffier: mod $MODE pe http://$HOST:$PORT (sănătate: /api/health)"
 exec .venv/bin/python -m uvicorn engine.server.app:app --host "$HOST" --port "$PORT"

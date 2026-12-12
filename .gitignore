@@ -31,3 +31,6 @@ dist/
 *.ogg
 *.opus
 .DS_Store
+
+# Cache local al verificărilor vizuale
+.impeccable/hook.cache.json

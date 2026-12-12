@@ -210,7 +210,7 @@ def test_safe_zones_real_mp4_b7(app_url, tmp_path, width: int, height: int):  # 
             # 1. Când lipsește video-ul (fișierul nu e pe server), SafeZones sunt ascunse
             page.evaluate(r"""
             () => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               const baseClip = g.state.clips[0];
               g.apply({
                 type: 'clip.created',
@@ -234,7 +234,7 @@ def test_safe_zones_real_mp4_b7(app_url, tmp_path, width: int, height: int):  # 
             page.evaluate(
                 r"""
                 ([url, title]) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   const baseClip = g.state.clips.find(c => c.edit_id) || g.state.clips[0];
                   const baseMom = g.state.moments.find(m => m.id === baseClip.moment_id) || g.state.moments[0];
                   g.apply({
@@ -326,7 +326,7 @@ def test_contract_080_no_rhythm_b7(app_url):  # noqa: F811
             window.__canvasTexts.push(String(text));
             return origFillText.call(this, text, x, y, maxW);
           };
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const baseClip = g.state.clips.find(c => c.edit_id) || g.state.clips[0];
           const baseEdit = g.state.edits[0];
           const newEdit = {
@@ -379,7 +379,7 @@ def test_contract_080_no_rhythm_b7(app_url):  # noqa: F811
         # Verifică borrowed badge folosește picture_start_t (25 s), NU start_t (106,5 s)
         expected_pic_clock = page.evaluate("""
         () => {
-          const started = window.__grefier.getState().state.clock.started_at;
+          const started = window.__greffier.getState().state.clock.started_at;
           const d = new Date(Date.parse(started) + 25 * 1000);
           return d.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
         }

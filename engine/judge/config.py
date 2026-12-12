@@ -1,4 +1,4 @@
-"""The judge's configuration: config/judge.json, with GREFIER_JUDGE_CONFIG to override."""
+"""The judge's configuration: config/judge.json, with GREFFIER_JUDGE_CONFIG to override."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,7 @@ DEFAULT_PATH = ROOT / "config" / "judge.json"
 
 
 def load_config(path: str | Path | None = None, **overrides: Any) -> dict[str, Any]:
-    p = Path(path or os.environ.get("GREFIER_JUDGE_CONFIG") or DEFAULT_PATH)
+    p = Path(path or os.environ.get("GREFFIER_JUDGE_CONFIG") or DEFAULT_PATH)
     cfg = json.loads(p.read_text(encoding="utf-8"))
     cfg.pop("_doc", None)
     cfg.update(overrides)

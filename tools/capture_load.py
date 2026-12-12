@@ -43,7 +43,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=float, default=30)
     a = ap.parse_args()
 
-    os.environ["GREFIER_DATA"] = str(ROOT / "data" / "load")
+    os.environ["GREFFIER_DATA"] = str(ROOT / "data" / "load")
     from engine.capture.evening import Evening
 
     if a.preset:

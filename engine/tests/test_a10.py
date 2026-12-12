@@ -179,7 +179,7 @@ def _clip(tmp_path, monkeypatch, duration=4.0):
                                                                   top_origin="claude"),
                   duration_s=duration, text_rev=1, created_at="2026-12-12T18:00:00+02:00")
     store.add_clip(ev.conn, clip)
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     return ev, folder
 
 

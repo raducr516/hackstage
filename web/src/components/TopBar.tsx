@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import {
   AlertTriangle, AudioLines, Captions, ChartNoAxesColumn, Circle, Clapperboard, Keyboard, LayoutGrid, Maximize2, Minimize2, PanelsTopLeft, QrCode, Radio, RefreshCw, Send, Settings2, Wallet, X,
 } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { PROCESS_LABEL, type ProcessState } from "@/lib/contract";
 import { duration, usd, wallClock } from "@/lib/format";
 import { WORKSPACE_TABS } from "@/lib/hotkeys";
@@ -33,8 +33,8 @@ export function TopBar({
   onOpenShortcuts?: () => void;
 }) {
   const [qrOpen, setQrOpen] = useState(false);
-  const state = useGrefier((s) => s.state);
-  const link = useGrefier((s) => s.link);
+  const state = useGreffier((s) => s.state);
+  const link = useGreffier((s) => s.link);
   const clock = state?.clock;
   const clips = state?.clips ?? [];
   const cost = state?.cost;
@@ -43,7 +43,7 @@ export function TopBar({
     ? state?.processes.some((p) => p.name === "capture" && p.state === "running")
     : link === "open";
   const eveningName = clock?.name?.trim()
-    || (clock ? (clock.mode === "example" ? "Seara de exemplu" : "Seara live") : "Grefier");
+    || (clock ? (clock.mode === "example" ? "Seara de exemplu" : "Seara live") : "Greffier");
 
   const procs = state?.processes ?? [];
   const runningProcs = procs.filter((p) => p.state === "running").length;
@@ -62,10 +62,8 @@ export function TopBar({
     <>
     <header data-testid="topbar" className="mast flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-panel px-3 text-[15px] 2xl:gap-6 2xl:px-4">
       <div className="flex min-w-0 shrink items-center gap-2.5 2xl:gap-3">
-        <svg width="26" height="26" viewBox="0 0 26 26" fill="var(--color-accent)" aria-hidden className="shrink-0">
-          <path d="M1 4h11L1 22zm14 0h10L14 22H4zm10 5v13h-8z" />
-        </svg>
-        <span className="brand whitespace-nowrap text-lg font-extrabold tracking-tight text-accent">Grefier</span>
+        <img src="/greffier.svg" width="26" height="21" alt="" className="shrink-0" />
+        <span className="brand whitespace-nowrap text-lg font-extrabold tracking-tight text-accent">Greffier</span>
         <span aria-hidden className="h-4 w-px shrink-0 bg-rule" />
         <span
           data-testid="evening-name"
@@ -202,9 +200,9 @@ export function LinkBanner({
   onDismissFullscreenPrompt?: () => void;
   onClearFullscreenError?: () => void;
 } = {}) {
-  const link = useGrefier((s) => s.link);
-  const err = useGrefier((s) => s.lastError);
-  const processes = useGrefier((s) => s.state?.processes);
+  const link = useGreffier((s) => s.link);
+  const err = useGreffier((s) => s.lastError);
+  const processes = useGreffier((s) => s.state?.processes);
   const failedProcs = processes?.filter((p) => p.state === "failed");
 
   const showLink = link !== "open" || Boolean(err);

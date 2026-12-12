@@ -229,4 +229,4 @@ class ShotsWatcher:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_SHOTS", "1") != "0"
+    return os.environ.get("GREFFIER_SHOTS", "1") != "0"

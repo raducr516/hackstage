@@ -322,7 +322,7 @@ def test_real_call_on_the_slate_clip(tmp_path, request):
         pytest.skip("clipul clip-0001 din copia stabilă lipsește")
     from tools.judge_clip import edit_from_db
 
-    edit, voice = edit_from_db(clip.parent.parent / "grefier.db", "clip-0001")
+    edit, voice = edit_from_db(clip.parent.parent / "greffier.db", "clip-0001")
     v = judge_clip(clip, edit, voice=voice, store_dir=tmp_path)
     assert v["verdict"] == REDO and 0 in v["replace_cuts"]
     assert v["elapsed_s"] <= load_config()["budget_s"]

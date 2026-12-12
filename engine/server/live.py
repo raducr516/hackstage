@@ -303,7 +303,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     try:  # card A2, step 1: without ffmpeg-full the application stops here
         check_render_tools()
     except RenderToolsError as exc:
-        print(f"Grefier nu pornește: {exc}", file=sys.stderr)
+        print(f"Greffier nu pornește: {exc}", file=sys.stderr)
         raise SystemExit(3) from exc
     view = LiveView()
     store.sweep_temp(view.root)
@@ -365,7 +365,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         if held is not None:  # the render process took it in between (A8)
             return error_response(409, "render_busy", f"Se randează deja {held['clip_id']}; "
                                   "încercați după ce apare în coadă.", clip_id=held["clip_id"])
-        env = {**os.environ, "GREFIER_DATA": str(view.root)}
+        env = {**os.environ, "GREFFIER_DATA": str(view.root)}
         log = open(view.root / "render.log", "ab")
         # the worker cuts with the offset this request was checked against, even if
         # the sync changes it before the worker starts (review A2, no. 3)
@@ -403,7 +403,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     # ------------------------------------------------------------ A10: style, texts, profile
 
     def _spawn(args: list[str]) -> int:
-        env = {**os.environ, "GREFIER_DATA": str(view.root)}
+        env = {**os.environ, "GREFFIER_DATA": str(view.root)}
         log = open(view.root / "render.log", "ab")
         proc = subprocess.Popen([sys.executable, "-m", "engine.render", *args], cwd=ROOT, env=env,
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)

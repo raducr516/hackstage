@@ -8,17 +8,17 @@ decides whether it may leave, sends it and counts what it cost.
 
 The switches, in order (`allowed`):
 - a failed write of the ledger in this process blocks every further call;
-- `GREFIER_NO_CALLS=1` (tests, ./smoke, the measuring tools) blocks every call,
+- `GREFFIER_NO_CALLS=1` (tests, ./smoke, the measuring tools) blocks every call,
   unless a measuring tool was given `--calls` on its command line (it sets
-  `GREFIER_CALLS_OPT_IN=1`; never inside pytest);
-- `GREFIER_D8` must be "da" (from the environment, or from the work copy's
+  `GREFFIER_CALLS_OPT_IN=1`; never inside pytest);
+- `GREFFIER_D8` must be "da" (from the environment, or from the work copy's
   git-ignored `.env`);
 - `ANTHROPIC_API_KEY` from the environment, else from `.env`; never printed,
   never logged, never stored;
-- the use's own switch (`GREFIER_VISION=0`, `GREFIER_JUDGE=0`, `GREFIER_EDITOR`).
+- the use's own switch (`GREFFIER_VISION=0`, `GREFFIER_JUDGE=0`, `GREFFIER_EDITOR`).
 
 The ledger (review AV no. 2, review A9T no. 2): one SQLite file for the whole
-work copy (`data/ledger.db`, `GREFIER_LEDGER` to move it), not the evening's
+work copy (`data/ledger.db`, `GREFFIER_LEDGER` to move it), not the evening's
 database, so a new evening does not reset the project's spend (D3: 60 $ in
 total, 6 $ per hour). Before a request leaves, its worst cost (images and text
 in, `max_tokens` out) is reserved in one write transaction that also checks
@@ -52,8 +52,8 @@ EFFORT = "low"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 PRICES = {MODEL: {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00}}
 CAP_TOTAL_USD, CAP_HOUR_USD = 90.0, 90.0  # D3, ridicat la 18:11: tot creditul (90 $), fără limită pe oră
-NO_CALLS_ENV = "GREFIER_NO_CALLS"
-OPT_IN_ENV = "GREFIER_CALLS_OPT_IN"
+NO_CALLS_ENV = "GREFFIER_NO_CALLS"
+OPT_IN_ENV = "GREFFIER_CALLS_OPT_IN"
 USES = ("editor", "vision", "judge")
 IMAGE_TOKENS = 1600       # the most one image can cost in input tokens (reservation)
 TEXT_TOKENS = 4000        # system text and labels (reservation)
@@ -85,7 +85,9 @@ def _dotenv() -> dict[str, str]:
             continue
         k, v = line.split("=", 1)
         k = k.strip().removeprefix("export ").strip()
-        if k in ("ANTHROPIC_API_KEY", "GREFIER_D8"):
+        if k == "GREFIER_D8":
+            out.setdefault("GREFFIER_D8", v.strip().strip("'\""))
+        if k in ("ANTHROPIC_API_KEY", "GREFFIER_D8"):
             out[k] = v.strip().strip("'\"")
     return out
 
@@ -93,7 +95,7 @@ def _dotenv() -> dict[str, str]:
 def _calls_off() -> bool:
     if not os.environ.get(NO_CALLS_ENV):
         return False
-    opted = os.environ.get(OPT_IN_ENV) == "1" or os.environ.get("GREFIER_VISION_ALLOWED") == "1"
+    opted = os.environ.get(OPT_IN_ENV) == "1" or os.environ.get("GREFFIER_VISION_ALLOWED") == "1"
     return not opted or "PYTEST_CURRENT_TEST" in os.environ
 
 
@@ -105,15 +107,15 @@ def api_key() -> str | None:
 
 
 def d8() -> bool:
-    v = os.environ.get("GREFIER_D8") or ("" if _calls_off() else _dotenv().get("GREFIER_D8", ""))
+    v = os.environ.get("GREFFIER_D8") or ("" if _calls_off() else _dotenv().get("GREFFIER_D8", ""))
     return v.lower() == "da"
 
 
 def use_enabled(use: str) -> bool:
     if use == "vision":
-        return os.environ.get("GREFIER_VISION", "1") != "0"
+        return os.environ.get("GREFFIER_VISION", "1") != "0"
     if use == "judge":
-        return os.environ.get("GREFIER_JUDGE", "1") != "0"
+        return os.environ.get("GREFFIER_JUDGE", "1") != "0"
     return True
 
 
@@ -125,7 +127,7 @@ def allowed(use: str) -> tuple[bool, str]:
     if _calls_off():
         return False, "rularea aceasta (teste, testul scurt, măsurare) nu cheamă API-ul"
     if not d8():
-        return False, "decizia D8 nu e „da” (GREFIER_D8): niciun apel plătit"
+        return False, "decizia D8 nu e „da” (GREFFIER_D8): niciun apel plătit"
     if not api_key():
         return False, "lipsește cheia ANTHROPIC_API_KEY"
     if not use_enabled(use):
@@ -168,7 +170,7 @@ SPEND = "CASE WHEN state='reserved' OR cost_usd IS NULL THEN reserved_usd ELSE c
 
 
 def ledger_path() -> Path:
-    return Path(os.environ.get("GREFIER_LEDGER") or ROOT / "data" / "ledger.db")
+    return Path(os.environ.get("GREFFIER_LEDGER") or ROOT / "data" / "ledger.db")
 
 
 @contextmanager

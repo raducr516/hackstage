@@ -1,8 +1,8 @@
 """Sound process: `python -m engine.signals <watch|file> ...`.
 
-  watch          the live process (the capture starts it; GREFIER_AUDIO=0 leaves it out)
+  watch          the live process (the capture starts it; GREFFIER_AUDIO=0 leaves it out)
   file MEDIA     audio signals, beats and journal lines of one file, as JSON
-The data directory is GREFIER_DATA (default data/evening).
+The data directory is GREFFIER_DATA (default data/evening).
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 // Legătura cu serverul: /ws, cu reconectare. La reconectare vine din nou `hello`.
-import { serverUrl, useGrefier } from "@/store/state";
-import type { GrefierEvent } from "@/lib/contract";
+import { serverUrl, useGreffier } from "@/store/state";
+import type { GreffierEvent } from "@/lib/contract";
 import { getActivePhoneKey } from "@/lib/phoneLink";
 
 export function wsUrl(base = serverUrl, key: string | null = getActivePhoneKey()): string {
@@ -20,7 +20,7 @@ export function connect(key?: string | null): () => void {
   let ws: WebSocket | null = null;
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  const { setLink, apply } = useGrefier.getState();
+  const { setLink, apply } = useGreffier.getState();
 
   const open = () => {
     clearTimeout(retry);
@@ -30,7 +30,7 @@ export function connect(key?: string | null): () => void {
     ws = new WebSocket(wsUrl(serverUrl, effectiveKey));
     ws.onopen = () => setLink("open");
     ws.onmessage = (m) => {
-      try { apply(JSON.parse(m.data) as GrefierEvent); } catch { /* mesaj stricat: îl ignorăm */ }
+      try { apply(JSON.parse(m.data) as GreffierEvent); } catch { /* mesaj stricat: îl ignorăm */ }
     };
     ws.onclose = () => {
       if (stopped) return;

@@ -36,8 +36,8 @@ TRUTH_ALIASES = {"medium": "closeup"}
 
 def load_truth(path: str | Path) -> dict:
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    if doc.get("format") != "grefier-truth/1":
-        raise SystemExit(f"{path}: nu e un fișier de adevăr grefier-truth/1")
+    if doc.get("format") not in ("greffier-truth/1", "grefier-truth/1"):
+        raise SystemExit(f"{path}: nu e un fișier de adevăr greffier-truth/1")
     shots = sorted(doc["shots"], key=lambda s: s["start_s"])
     ends = [s["start_s"] for s in shots[1:]] + [doc["duration_s"]]
     doc["spans"] = [(s["start_s"], e, TRUTH_ALIASES.get(s["angle"], s["angle"]))

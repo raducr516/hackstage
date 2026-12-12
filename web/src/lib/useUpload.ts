@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { createUpload, uploadFileBytes } from "./api";
 import type { Angle, UploadOrigin } from "./contract";
 import { defaultNameFromFile, formatBytes } from "./uploads";
 
 export function useUpload(origin: UploadOrigin) {
-  const activeId = useGrefier((s) => s.activeUploadId);
+  const activeId = useGreffier((s) => s.activeUploadId);
   const [progress, setProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const unsubscribe = useGrefier.subscribe((next, prev) => {
+    const unsubscribe = useGreffier.subscribe((next, prev) => {
       // Un PUT întârziat nu trebuie să readucă o încărcare închisă prin WebSocket.
       if (prev.activeUploadId && !next.activeUploadId) {
         controller.current?.abort();
@@ -25,7 +25,7 @@ export function useUpload(origin: UploadOrigin) {
   }, []);
 
   function reset() {
-    useGrefier.setState({ activeUploadId: null });
+    useGreffier.setState({ activeUploadId: null });
     setError(null);
   }
 
@@ -41,7 +41,7 @@ export function useUpload(origin: UploadOrigin) {
         name: name.trim() || defaultNameFromFile(file.name) || file.name,
         angle, rights: "own",
       }, ctrl.signal);
-      useGrefier.setState({ activeUploadId: accepted.upload_id });
+      useGreffier.setState({ activeUploadId: accepted.upload_id });
       if (file.size > accepted.max_bytes) {
         throw new Error(`Fișierul depășește limita de ${formatBytes(accepted.max_bytes)}.`);
       }
@@ -50,7 +50,7 @@ export function useUpload(origin: UploadOrigin) {
         ctrl.signal, accepted.upload_id,
       );
       if (ctrl.signal.aborted) return;
-      const { state, apply } = useGrefier.getState();
+      const { state, apply } = useGreffier.getState();
       apply({ type: "upload.updated", seq: -1, t: state?.clock.now_t ?? 0, data: uploaded });
     } catch (err) {
       if (!ctrl.signal.aborted) setError(err instanceof Error ? err.message : "Nu am putut trimite fișierul.");

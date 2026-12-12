@@ -1,4 +1,4 @@
-# Grefier: interfața
+# Greffier: interfața
 
 Vite, React, TypeScript, Tailwind 4, componente în stil shadcn/ui (`components.json`), zustand, lucide, hls.js, fontul Archivo pus local (`@fontsource-variable/archivo`, OFL).
 
@@ -10,7 +10,7 @@ npm --prefix web install --prefer-offline
 npm --prefix web run dev   # http://localhost:5173
 ```
 
-Adresa serverului: `VITE_GREFIER_URL` (vezi `.env.example`), implicit `http://127.0.0.1:8701`. Pe hotspot: `VITE_GREFIER_URL=http://<ip-cristi>:8701 npm --prefix web run dev`.
+Adresa serverului: `VITE_GREFFIER_URL` (vezi `.env.example`), implicit `http://127.0.0.1:8701`. Pe hotspot: `VITE_GREFFIER_URL=http://<ip-cristi>:8701 npm --prefix web run dev`.
 
 ## Structura
 

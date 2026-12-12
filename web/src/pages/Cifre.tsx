@@ -15,11 +15,11 @@ import {
 import { duration, num, usd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { tickStep } from "@/pages/montaj/timeline/model";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 
 const BLUE = "#5aa2f0";
 const ACCENT = "#f2d24b";
-const STORE_KEY = "grefier.cifre.replayed";
+const STORE_KEY = "greffier.cifre.replayed";
 
 type Origin = "none" | "example" | "live";
 const ORIGIN: Record<Origin, { tone: Tone; text: string }> = {
@@ -384,7 +384,7 @@ function Overlap({ state }: { state: State }) {
 }
 
 export function Cifre() {
-  const state = useGrefier((s) => s.state);
+  const state = useGreffier((s) => s.state);
   const origin: Origin = !state ? "none" : state.clock.mode === "live" ? "live" : "example";
   return (
     <main data-testid="space-Cifre" className="min-h-0 flex-1 overflow-y-auto">

@@ -22,9 +22,9 @@ that assume spare CPU. The clip latency limit of the plan (90 s on the show
 clock) is reported; only past LATENCY_FAIL_S does the short test fail.
 
 The probe is named in one place, `presets/smoke-c1.json` ("probe"), or by
-GREFIER_PROBE. While the real probe (B0) is missing, a stand-in edited
+GREFFIER_PROBE. While the real probe (B0) is missing, a stand-in edited
 broadcast is made from the cut list the preset names (tools/make_edited_probe). The extract is made again whenever the probe
-changes. Footage lives in ~/hackstage-date/ (GREFIER_MEDIA); the evening in
+changes. Footage lives in ~/hackstage-date/ (GREFFIER_MEDIA); the evening in
 data/smoke-c1/.
 """
 from __future__ import annotations
@@ -42,13 +42,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # never a paid call from the short test or a measurement, whatever the shell
 # carries (review A6, no. 1): recorded answers, for this process and its children
+from engine.core.db import evening_path
 from engine.moments.editor import force_offline  # noqa: E402
 
 force_offline()
 PRESET = ROOT / "presets" / "smoke-c1.json"
 DATA = ROOT / "data" / "smoke-c1"
 TOLERANCE_S = 0.040  # plan 6.5: sync error at most 40 ms
-WAIT = float(os.environ.get("GREFIER_SMOKE_WAIT", "4"))  # A8U: time limits x this on a busy laptop
+WAIT = float(os.environ.get("GREFFIER_SMOKE_WAIT", "4"))  # A8U: time limits x this on a busy laptop
 LATENCY_FAIL_S = 400.0  # plan 6.5 says 90 s at real speed; at x4 on a loaded machine the
 # edit waits for the analysis (at least 40 s real, 160 s of show clock): reported, a guard only
 
@@ -61,11 +62,11 @@ def ff(*args: str) -> None:
 
 def probe_path(spec: dict) -> Path:
     from engine.capture.evening import resolve_uri
-    p = Path(resolve_uri(os.environ.get("GREFIER_PROBE") or spec["probe"]["uri"]))
+    p = Path(resolve_uri(os.environ.get("GREFFIER_PROBE") or spec["probe"]["uri"]))
     if p.exists():
         return p
     stand = spec["probe"].get("stand_in")
-    if not stand or os.environ.get("GREFIER_PROBE"):
+    if not stand or os.environ.get("GREFFIER_PROBE"):
         raise SystemExit(f"smoke C1: proba {p} nu există")
     if "edit" in stand:  # A4: the stand-in is an edited broadcast with its truth file
         from tools.make_edited_probe import build
@@ -161,12 +162,12 @@ def check_shots(port: int, spec: dict, probe: Path) -> str:
 
 def probe_truth(spec: dict, probe: Path) -> Path | None:
     """The truth file of this probe (review A4, no. 5): the preset's `probe.truth`
-    for the preset's probe; for GREFIER_PROBE, GREFIER_PROBE_TRUTH or the
+    for the preset's probe; for GREFFIER_PROBE, GREFFIER_PROBE_TRUTH or the
     `<probe>.adevar.json` next to it. A truth file written for another video
     stops the test. None when the probe has no truth file yet."""
     from engine.capture.evening import resolve_uri
-    if os.environ.get("GREFIER_PROBE"):
-        given = os.environ.get("GREFIER_PROBE_TRUTH")
+    if os.environ.get("GREFFIER_PROBE"):
+        given = os.environ.get("GREFFIER_PROBE_TRUTH")
         path = Path(resolve_uri(given)) if given else probe.with_name(probe.stem + ".adevar.json")
     else:
         t = spec["probe"].get("truth")
@@ -251,9 +252,9 @@ def main() -> int:
     # A9: the people are detected when the edit is made (the reframing is tested), but
     # not continuously at 1 frame per second: in the short test that only competes for
     # the GPU with the slow tests running beside it (the A2 render time failed twice)
-    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
-           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1", "GREFIER_RENDER": "1",
-           "GREFIER_PEOPLE": "1", "GREFIER_PEOPLE_TICK": "0"}
+    env = {**os.environ, "GREFFIER_DATA": str(DATA), "GREFFIER_SYNC": "1", "GREFFIER_SHOTS": "1",
+           "GREFFIER_AUDIO": "1", "GREFFIER_BRAIN": "1", "GREFFIER_RENDER": "1",
+           "GREFFIER_PEOPLE": "1", "GREFFIER_PEOPLE_TICK": "0"}
     py = str(ROOT / ".venv" / "bin" / "python")
     stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
                           capture_output=True, timeout=30)  # a leftover evening, if any
@@ -265,11 +266,11 @@ def main() -> int:
     server = None
     events: list[dict] = []
     try:
-        wait("pornirea serii", lambda: (DATA / "grefier.db").exists() and
+        wait("pornirea serii", lambda: evening_path(DATA).exists() and
              capture.poll() is None or capture.returncode == 0, 15)
         time.sleep(0.5)
         server = subprocess.Popen([str(ROOT / "run")], cwd=ROOT,
-                                  env={**env, "GREFIER_MODE": "live", "GREFIER_PORT": str(port)},
+                                  env={**env, "GREFFIER_MODE": "live", "GREFFIER_PORT": str(port)},
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         def health():

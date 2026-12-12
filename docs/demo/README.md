@@ -1,12 +1,12 @@
-# Demo de rezervă și capturi README — Grefier (B15)
+# Demo de rezervă și capturi README — Greffier (B15)
 
 > **Simulare pe date sintetice — fără media reale, fără secrete.**
-> Nu există încă înregistrarea primei repetiții umane. Acest pachet oferă un demo de rezervă local (sub 2 minute) și capturi curate ale interfeței reale pentru `README.md`, generate exclusiv din date sintetice (`GREFIER_MODE=example` și clipuri sintetice în `/perete`).
+> Nu există încă înregistrarea primei repetiții umane. Acest pachet oferă un demo de rezervă local (sub 2 minute) și capturi curate ale interfeței reale pentru `README.md`, generate exclusiv din date sintetice (`GREFFIER_MODE=example` și clipuri sintetice în `/perete`).
 
 ## Ce este generat
 
 1. **Video demo de rezervă (local, în afara git):**
-   - `~/Movies/Grefier-B15/grefier-demo-rezerva-b15.mp4`
+   - `~/Movies/Greffier-B15/greffier-demo-rezerva-b15.mp4`
    - Format: MP4 H.264 (`yuv420p`, `1920 × 1080`, 30 fps, `+faststart`), durată sub 2 minute, fără pistă audio.
    - Include carduri de titlu și subtitrări scurte în română, plus marcaj permanent **„SIMULARE · DATE SINTETICE · FĂRĂ MEDIA REALE”**.
    - **Regulă:** niciun fișier video sau audio nu intră în git; scriptul blochează explicit salvarea MP4-ului în interiorul repository-ului.
@@ -22,7 +22,7 @@
 
 ## Cum se re-rulează (inclusiv după finisajul B14)
 
-Scriptul pornește un server FastAPI izolat (`GREFIER_MODE=example`, `GREFIER_NO_CALLS=1`) și un server Vite izolat pe porturi libere, folosește un browser Chromium izolat cu `--user-data-dir` temporar și oprește procesele la final. Nu atinge serverele deja pornite.
+Scriptul pornește un server FastAPI izolat (`GREFFIER_MODE=example`, `GREFFIER_NO_CALLS=1`) și un server Vite izolat pe porturi libere, folosește un browser Chromium izolat cu `--user-data-dir` temporar și oprește procesele la final. Nu atinge serverele deja pornite.
 
 ```sh
 # Regenerează atât MP4-ul local, cât și cele 7 capturi PNG
@@ -32,7 +32,7 @@ Scriptul pornește un server FastAPI izolat (`GREFIER_MODE=example`, `GREFIER_NO
 .venv/bin/python web/e2e/record_demo_b15.py --shots-only
 
 # Altă destinație pentru MP4 (obligatoriu în afara repo-ului)
-.venv/bin/python web/e2e/record_demo_b15.py --out ~/Movies/Grefier-B15/grefier-demo-final.mp4
+.venv/bin/python web/e2e/record_demo_b15.py --out ~/Movies/Greffier-B15/greffier-demo-final.mp4
 
 # Verifică artefactele generate (dimensiuni PNG, MP4 <= 120 s, fără media în repo)
 .venv/bin/python -m pytest web/e2e/test_demo_b15.py -q
@@ -51,7 +51,7 @@ Scriptul pornește un server FastAPI izolat (`GREFIER_MODE=example`, `GREFIER_NO
 ## Publicare (manuală, la predare)
 
 - Nu am publicat nimic automat.
-- Pentru predare, încărcați fie înregistrarea primei repetiții umane (când există), fie `~/Movies/Grefier-B15/grefier-demo-rezerva-b15.mp4` în **Google Drive cu acces nominal** (restricționat explicit doar la conturile juriului și ale organizatorului).
+- Pentru predare, încărcați fie înregistrarea primei repetiții umane (când există), fie `~/Movies/Greffier-B15/greffier-demo-rezerva-b15.mp4` în **Google Drive cu acces nominal** (restricționat explicit doar la conturile juriului și ale organizatorului).
 - Dacă organizatorul interzice afișarea filmărilor reale în video-ul demo, acest MP4 de rezervă (100% interfață pe date sintetice) respectă deja restricția fără alte tăieturi.
 
 ## Limite cunoscute

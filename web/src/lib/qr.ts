@@ -425,6 +425,6 @@ export function qrSvgPath(qr: QrMatrix, quiet = 4): { viewBox: string; path: str
 
 if (import.meta.env.DEV && typeof window !== "undefined") {
   (window as unknown as {
-    __grefierQr?: { generateQr: typeof generateQr; qrSvgPath: typeof qrSvgPath };
-  }).__grefierQr = { generateQr, qrSvgPath };
+    __greffierQr?: { generateQr: typeof generateQr; qrSvgPath: typeof qrSvgPath };
+  }).__greffierQr = { generateQr, qrSvgPath };
 }

@@ -8,12 +8,12 @@
 
 **Dacă ai zece minute:** citește secțiunile 0, 1, 3, 9 și 10.
 
-**Cuvinte folosite:** *Grefierul* e partea care scrie jurnalul serii. *Redactorul* e Claude, care citește jurnalul și alege momentele. *Cartonașul* e cardul unui moment, cu scor și motiv. *Profilul* e setul de reguli și aspectul unui client; *șablonul* e aspectul fix al clipului. *Canalul* e o scenă urmărită, cu camerele ei. *Vitrina* e ecranul de la masa noastră, întors spre jurați. *Coloana* e varianta minimă care merge cap-coadă. *Punctele de control* C1–C5 sunt orele la care vitrina primește o versiune nouă.
+**Cuvinte folosite:** *Greffierul* e partea care scrie jurnalul serii. *Redactorul* e Claude, care citește jurnalul și alege momentele. *Cartonașul* e cardul unui moment, cu scor și motiv. *Profilul* e setul de reguli și aspectul unui client; *șablonul* e aspectul fix al clipului. *Canalul* e o scenă urmărită, cu camerele ei. *Vitrina* e ecranul de la masa noastră, întors spre jurați. *Coloana* e varianta minimă care merge cap-coadă. *Punctele de control* C1–C5 sunt orele la care vitrina primește o versiune nouă.
 
 ## 0. Pe scurt
 
 1. **Regulamentul s-a schimbat** printr-un act adițional, după copia noastră din 6 decembrie. Construcția durează acum 24 de ore, fără pauză de noapte. Materialele de pe canalele oficiale ale artiștilor Global Records par să poată fi folosite în proiect (art. 9.1); așteptăm confirmarea organizatorului. Proiectul rămâne al echipei. `PLAN.md`, `PRODUCT.md` și planul lui Gemini sunt scrise pe regulile vechi, iar planul lui Codex trimite la `PLAN.md`. Detalii în secțiunea 1.
-2. **Ce construim:** un grefier pentru concerte, cu nume de lucru „Grefier”. Urmărește tot ce se întâmplă pe scenă, din două sau trei camere care filmează în același timp, scrie un jurnal al serii, alege momentele care merită și le predă ca clipuri verticale, cu subtitrări și cu aspectul clientului, cât timp concertul încă merge. Clipul ajunge pe telefonul celui care postează.
+2. **Ce construim:** un greffier pentru concerte, cu nume de lucru „Greffier”. Urmărește tot ce se întâmplă pe scenă, din două sau trei camere care filmează în același timp, scrie un jurnal al serii, alege momentele care merită și le predă ca clipuri verticale, cu subtitrări și cu aspectul clientului, cât timp concertul încă merge. Clipul ajunge pe telefonul celui care postează.
 3. **Demo-ul** are două canale. Primul suntem noi, pe scenă, filmați din două unghiuri: în cele 4 minute, o replică din prezentare devine clip, ajunge pe telefon și, dacă organizatorul e de acord, e postată de pe contul nostru. Al doilea e un concert oficial al unui artist Global Records, redat ca și cum ar fi live, dacă organizatorul confirmă materialul. Demo-ul stă în picioare și doar cu primul canal.
 4. **Ce decide rezultatul:** cât de bine arată clipul pe telefon și dacă juriul vede sistemul mergând devreme. Jurații aleg cele maximum 11 echipe trecând pe la mese, deci de sâmbătă seara trebuie să avem mereu ceva care merge.
 5. **De făcut azi, 10 decembrie:**
@@ -61,7 +61,7 @@ Prototipul de azi lucrează pe piese. O piesă de 3 minute intră în aplicație
 
 ### Ideea
 
-Un grefier notează tot ce se spune într-o sală de judecată. Al nostru notează tot ce se întâmplă pe scenă și, în plus, montează și predă clipul, cât timp concertul încă merge.
+Un greffier notează tot ce se spune într-o sală de judecată. Al nostru notează tot ce se întâmplă pe scenă și, în plus, montează și predă clipul, cât timp concertul încă merge.
 
 Imaginea de la două sau trei camere și sunetul intră continuu în laptop. Aplicația scrie un jurnal cu timp, alege momentele, alege pentru fiecare unghiul cel mai bun, le montează vertical după regulile clientului și le pune într-o coadă. Omul care postează le primește pe telefon și aprobă cu o atingere.
 
@@ -123,7 +123,7 @@ Jurații aleg trecând pe la mese. De aceea ținem la masă o **vitrină**: un e
 
 - Camerele filmează doar masa noastră, cu un perete în spate. Vitrina ascultă doar microfonul nostru de aproape, nu microfoanele camerelor, ca să nu prindă vocile altor echipe (art. 10.2 și 9.5). Un afiș spune ce filmăm.
 - Pe ecran se văd imaginea live, jurnalul care se scrie, ultimele clipuri și două contoare: de cât timp înregistrăm fără întrerupere și câte clipuri s-au făcut azi.
-- Avem un pitch de 20 de secunde pentru cine se oprește: „Un grefier pentru concerte. Notează tot ce se întâmplă pe scenă și scoate clipuri verticale cât timp concertul încă merge. Ăsta e de acum două minute.”
+- Avem un pitch de 20 de secunde pentru cine se oprește: „Un greffier pentru concerte. Notează tot ce se întâmplă pe scenă și scoate clipuri verticale cât timp concertul încă merge. Ăsta e de acum două minute.”
 - Juratul poate încerca: spune o replică la microfonul nostru, apasă „Asta!” și își vede clipul. Doar cu acordul lui, după ce îi spunem că e filmat și că textul replicii ajunge la un model AI găzduit. Clipul rămâne pe laptop și îl ștergem la cerere.
 
 Regula care decurge de aici: **mereu demonstrabil**. Ținem două copii ale proiectului. Copia „stabil” rulează vitrina și se schimbă doar la punctele de control, după un test scurt. Copia „lucru” e cea în care construim.
@@ -133,7 +133,7 @@ Regula care decurge de aici: **mereu demonstrabil**. Ținem două copii ale proi
 | Timp | Ce facem | Ce se vede pe ecran |
 |---|---|---|
 | 0:00–0:25 | Deschidere pe viu: „Tot ce spun acum e notat.” O replică pregătită, apoi un gest fără cuvinte al colegului. Colegul apasă „Asta!” ca plasă de siguranță. | imaginea live cu noi, din două unghiuri, jurnalul care se scrie, contorul de înregistrare |
-| 0:25–1:05 | Problema și ideea grefierului. | primul cartonaș de moment, cu scor și motiv |
+| 0:25–1:05 | Problema și ideea greffierului. | primul cartonaș de moment, cu scor și motiv |
 | 1:05–1:50 | Dovada pe un concert real: „Azi-noapte a urmărit concertul X.” Rulăm un clip cu vorbe și unul cu sala care cântă. | peretele de clipuri făcute peste noapte; cartonașul unui clip: începe cu întrebarea, se termină după reacție |
 | 1:50–2:30 | Înapoi la live: clipul cu replica de la început e gata. Schimbăm profilul și iese în alt stil. | clipul cu noi, vertical, din unghiul cel mai bun, cu subtitrări și marcaj AI; a doua variantă în câteva secunde |
 | 2:30–3:00 | Telefonul: clipul e acolo. Colegul îl postează pe contul nostru de test. | pagina de telefon proiectată; un cod QR către cont |
@@ -169,7 +169,7 @@ Cinci etape rulează în paralel. Fiecare e un proces separat.
 | Etapă | Ce face | Unde | Țintă |
 |---|---|---|---|
 | 1. Captura | Primește fiecare cameră sau fișier și scrie pe disc în bucăți de câteva secunde. Face și o copie mică pentru analiză. | laptop | câteva secunde |
-| 2. Grefierul | Scrie jurnalul: ce se spune, ce se aude, ce se vede. | laptop | cel mult 15 s în urmă |
+| 2. Greffierul | Scrie jurnalul: ce se spune, ce se aude, ce se vede. | laptop | cel mult 15 s în urmă |
 | 3. Redactorul | Citește jurnalul și propune momente: început, sfârșit, motiv, scor. | Claude, prin API | 10–20 s după moment |
 | 4. Montajul | Taie din ce e pe disc, încadrează vertical, pune subtitrări și șablonul clientului. | laptop | cel mult 20 s pe clip |
 | 5. Coada | Arată clipul gata, cu text de postare. Omul aprobă. | consola și telefonul | imediat |
@@ -569,7 +569,7 @@ Regulamentul cere respectarea licențelor și declararea componentelor. Lista de
 
 ### 9.2 Roluri
 
-- **A, fluxul și grefierul:** captura, jurnalul, vorbirea, sunetele, muzica, oamenii din imagine, supraveghetorul, viteza.
+- **A, fluxul și greffierul:** captura, jurnalul, vorbirea, sunetele, muzica, oamenii din imagine, supraveghetorul, viteza.
 - **B, redactorul, montajul și ecranele:** apelul la Claude, montajul, șabloanele, consola, pagina de telefon.
 - **Împreună:** demo-ul, măsurătorile, predarea. Cine prezintă doarme primul.
 - **Un al treilea om**, doar dacă e deja pe lista echipei sau e adăugat până mâine, 11 decembrie, la 12:00, cu acordul organizatorului (art. 4.7, 5.7 și 12.6): șabloanele, pitch-ul, declarațiile și privitul fiecărui clip pe telefon, cu ochi de editor.
@@ -580,7 +580,7 @@ Regulamentul cere respectarea licențelor și declararea componentelor. Lista de
 |---|---|---|
 | Sâmbătă, până la 10:00 | Check-in între 08:00 și 09:30, deschidere între 09:30 și 10:00; ora de sosire vine în programul detaliat. Dacă se poate, instalare la masă, fără cod: camere, microfon, vitrină, internet de rezervă. | |
 | 10:00–10:45 | Start: dosar gol, repo privat, lista de declarații, cele trei înțelegeri pe hârtie. Scriem „mini-show-ul” de 5 minute cu noi: vorbe, o glumă, aplauze, un gest fără cuvinte, un ritm bătut de noi. | |
-| 10:45–13:00 | **Coloana.** Captură non-stop din două camere și dintr-un fișier redat ca live. Jucăm mini-show-ul în fața camerelor și îl păstrăm ca fișier de probă. Jurnal cu vorbe. Consolă cu imagine live și jurnal. Un buton taie ultimele 20 de secunde într-un clip vertical simplu. | **C1, 13:00:** grefierul scrie pe viu; un clip apare la apăsare. |
+| 10:45–13:00 | **Coloana.** Captură non-stop din două camere și dintr-un fișier redat ca live. Jucăm mini-show-ul în fața camerelor și îl păstrăm ca fișier de probă. Jurnal cu vorbe. Consolă cu imagine live și jurnal. Un buton taie ultimele 20 de secunde într-un clip vertical simplu. | **C1, 13:00:** greffierul scrie pe viu; un clip apare la apăsare. |
 | 13:00–13:30 | Masă, pe rând. | |
 | 13:30–16:00 | **Creierul.** Sunete și oameni în jurnal. Redactorul propune momente cu scor și motiv. Clipul se taie singur din moment. | **C2, 16:00:** spui o replică, apare cartonașul, apoi clipul, fără să atingi nimic. |
 | 16:00–19:00 | **Clipul bun.** Unghiul cel mai bun pentru fiecare clip, încadrare pe subiect, tăieturile existente respectate, capete pe cuvânt și pe reacție, subtitrări, două șabloane, marcaj AI, verificare la scriere, schimbare rapidă de stil. | **C3, 19:00:** un clip care arată postabil pe telefon. Intră pe vitrină. |
@@ -713,7 +713,7 @@ Pe scurt, în ordinea în care aș merge:
 
 ### 14.1 De hotărât în echipă
 
-1. **Numele.** Propun „Grefier”.
+1. **Numele.** Propun „Greffier”.
 2. **Un produs cu două intrări** (live și fișier), cu pitch-ul condus de partea live. Răspunde întrebării din IDEI.md.
 3. **Demo-ul pe două canale,** cu ordinea de rezervă din 3.5.
 4. **Imagini către Claude:** propun nu, implicit; foaia de contact, doar pe noi.

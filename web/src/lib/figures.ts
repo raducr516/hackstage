@@ -1,11 +1,11 @@
 // Pagina Cifre (B12): calcule pure, fără React, ca să se poată verifica ușor.
 // Ce vine din contract se arată ca atare; ce se calculează aici spune din ce și pe câte valori.
-// Harta „cele mai reluate momente” are formatul `grefier-replayed/1` (docs/date.md); nu vine prin API.
+// Harta „cele mai reluate momente” are formatul `greffier-replayed/1` (docs/date.md); nu vine prin API.
 import type { Clip, Moment, State } from "@/lib/contract";
 
 export interface ReplayedInterval { start_s: number; end_s: number; intensity: number }
 export interface Replayed {
-  format: "grefier-replayed/1";
+  format: "greffier-replayed/1";
   video: string; duration_s: number; url: string; accessed: string; note: string;
   intervals: ReplayedInterval[];
 }
@@ -15,14 +15,14 @@ export type ParseResult = { ok: true; data: Replayed } | { ok: false; error: str
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const str = (x: unknown) => (typeof x === "string" ? x : "");
 
-/** Citește și verifică un fișier `grefier-replayed/1`. Mesajele de eroare sunt în română. */
+/** Citește și verifică un fișier `greffier-replayed/1`. Mesajele de eroare sunt în română. */
 export function parseReplayed(text: string): ParseResult {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { ok: false, error: "Fișierul nu e JSON valid." }; }
   if (!raw || typeof raw !== "object") return { ok: false, error: "Fișierul nu conține un obiect JSON." };
   const o = raw as Record<string, unknown>;
-  if (o.format !== "grefier-replayed/1")
-    return { ok: false, error: `Formatul trebuie să fie „grefier-replayed/1”, nu „${String(o.format ?? "lipsă")}”.` };
+  if (o.format !== "greffier-replayed/1" && o.format !== "grefier-replayed/1")
+    return { ok: false, error: `Formatul trebuie să fie „greffier-replayed/1”, nu „${String(o.format ?? "lipsă")}”.` };
   if (!isNum(o.duration_s) || o.duration_s <= 0) return { ok: false, error: "Lipsește „duration_s” (secunde, peste 0)." };
   if (!Array.isArray(o.intervals) || o.intervals.length === 0) return { ok: false, error: "„intervals” lipsește sau e gol." };
   const intervals: ReplayedInterval[] = [];
@@ -42,7 +42,7 @@ export function parseReplayed(text: string): ParseResult {
   return {
     ok: true,
     data: {
-      format: "grefier-replayed/1", video: str(o.video), duration_s: o.duration_s, url: str(o.url),
+      format: "greffier-replayed/1", video: str(o.video), duration_s: o.duration_s, url: str(o.url),
       accessed: str(o.accessed), note: str(o.note), intervals,
     },
   };

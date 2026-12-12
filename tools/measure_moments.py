@@ -5,7 +5,7 @@ the card's figures out.
     .venv/bin/python -m tools.measure_moments [VIDEO [TRUTH]] [--hall A:B]
         [--strobe A:B] [--marker T ...] [--speed 4] [--json out.json]
 
-Without VIDEO the probe is the one in presets/smoke-c1.json (or GREFIER_PROBE).
+Without VIDEO the probe is the one in presets/smoke-c1.json (or GREFFIER_PROBE).
 The truth file (CONTRACT.md §9) may carry `moments: [{start_s, end_s}]`, the
 windows where a person noted a moment; then each must hold a moment.
 `--hall A:B` constructs a hall peak (the classifier reports cheering between A
@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # never a paid call from the short test or a measurement, whatever the shell
 # carries (review A6, no. 1): recorded answers, for this process and its children
+from engine.core.db import evening_path
 from engine.moments.editor import force_offline  # noqa: E402
 
 force_offline()
@@ -189,8 +190,8 @@ def main(argv=None) -> int:
     DATA.parent.mkdir(parents=True, exist_ok=True)
     pf = DATA.parent / "measure-moments.preset.json"
     pf.write_text(json.dumps(preset, ensure_ascii=False))
-    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
-           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1"}
+    env = {**os.environ, "GREFFIER_DATA": str(DATA), "GREFFIER_SYNC": "1", "GREFFIER_SHOTS": "1",
+           "GREFFIER_AUDIO": "1", "GREFFIER_BRAIN": "1"}
     py = str(ROOT / ".venv" / "bin" / "python")
     subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env, capture_output=True,
                    timeout=30)
@@ -200,11 +201,11 @@ def main(argv=None) -> int:
     port = free_port()
     server = None
     try:
-        while not (DATA / "grefier.db").exists():
+        while not evening_path(DATA).exists():
             time.sleep(0.2)
         time.sleep(0.5)
         server = subprocess.Popen([str(ROOT / "run")], cwd=ROOT,
-                                  env={**env, "GREFIER_MODE": "live", "GREFIER_PORT": str(port)},
+                                  env={**env, "GREFFIER_MODE": "live", "GREFFIER_PORT": str(port)},
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             try:

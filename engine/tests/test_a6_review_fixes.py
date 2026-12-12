@@ -93,7 +93,7 @@ def test_read_frames_gives_up_on_a_hung_ffmpeg(tmp_path, monkeypatch):
     fake.write_text("#!/bin/sh\nyes 'o linie de eroare lungă, scrisă la nesfârșit' >&2 &\n"
                     "sleep 30\n")
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("GREFIER_FFMPEG", str(fake))
+    monkeypatch.setenv("GREFFIER_FFMPEG", str(fake))
     t0 = time.monotonic()
     with pytest.raises(FrameReadError, match="limita"):
         list(read_frames(str(tmp_path / "x.mp4"), timeout_s=1.0))
@@ -149,7 +149,7 @@ def test_measure_shots_fails_below_the_card(monkeypatch, bad):
 def _truth(path, video: str, cuts=(10.0, 20.0, 30.0, 40.0)) -> None:
     shots = [{"start_s": 0.0, "angle": "wide"}] + [
         {"start_s": c, "angle": "closeup" if i % 2 == 0 else "wide"} for i, c in enumerate(cuts)]
-    path.write_text(json.dumps({"format": "grefier-truth/1", "video": video, "duration_s": 50.0,
+    path.write_text(json.dumps({"format": "greffier-truth/1", "video": video, "duration_s": 50.0,
                                 "shots": shots}))
 
 
@@ -159,9 +159,9 @@ def test_short_test_compares_with_the_card_and_the_probes_own_truth(tmp_path, mo
     probe.write_bytes(b"")
     truth = tmp_path / "proba-adevarata.adevar.json"
     _truth(truth, "proba-adevarata.mp4")
-    monkeypatch.setenv("GREFIER_PROBE", str(probe))
+    monkeypatch.setenv("GREFFIER_PROBE", str(probe))
     spec = {"probe": {"uri": "alta.mp4", "truth": "alta.adevar.json"}}
-    assert smoke_c1.probe_truth(spec, probe) == truth  # GREFIER_PROBE has its own truth
+    assert smoke_c1.probe_truth(spec, probe) == truth  # GREFFIER_PROBE has its own truth
     good = [{"start_t": a, "end_t": b, "angle": g} for a, b, g in
             [(0, 10, "wide"), (10, 20, "closeup"), (20, 30, "wide"), (30, 40, "closeup"),
              (40, 50, "wide")]]

@@ -4,23 +4,23 @@ for them; ./smoke runs both in tools/smoke_c1.py. The same for the brain
 (moments and the Redactor, card A6)."""
 import os
 
-os.environ.setdefault("GREFIER_SHOTS", "0")
-os.environ.setdefault("GREFIER_AUDIO", "0")
-os.environ.setdefault("GREFIER_BRAIN", "0")
-os.environ.setdefault("GREFIER_RENDER", "0")  # A8: the render process
-os.environ.setdefault("GREFIER_PEOPLE", "0")  # A9: people detection at edit time (tests that need it turn it on)
+os.environ.setdefault("GREFFIER_SHOTS", "0")
+os.environ.setdefault("GREFFIER_AUDIO", "0")
+os.environ.setdefault("GREFFIER_BRAIN", "0")
+os.environ.setdefault("GREFFIER_RENDER", "0")  # A8: the render process
+os.environ.setdefault("GREFFIER_PEOPLE", "0")  # A9: people detection at edit time (tests that need it turn it on)
 # A6: recordings of the Redactor made by tests never land in ~/hackstage-date
-os.environ.setdefault("GREFIER_RECORDINGS", os.path.join(
-    os.environ.get("TMPDIR", "/tmp"), f"grefier-test-recordings-{os.getpid()}"))
+os.environ.setdefault("GREFFIER_RECORDINGS", os.path.join(
+    os.environ.get("TMPDIR", "/tmp"), f"greffier-test-recordings-{os.getpid()}"))
 
 
 # ---------------------------------------------------------------- paid calls (review A6, no. 1)
 # A test that makes a real call to the Claude API runs only with `--real-calls`
 # typed on the pytest command line of that run, plus D8 "da" and the key. The
 # switch is read from the invocation itself: an inherited environment
-# (GREFIER_D8, ANTHROPIC_API_KEY, PYTEST_ADDOPTS) or `addopts` cannot turn it on.
+# (GREFFIER_D8, ANTHROPIC_API_KEY, PYTEST_ADDOPTS) or `addopts` cannot turn it on.
 # Without it every test run is forced offline: no key, recorded answers, and
-# GREFIER_NO_CALLS for every process the tests start.
+# GREFFIER_NO_CALLS for every process the tests start.
 import pytest  # noqa: E402
 
 
@@ -55,5 +55,5 @@ def pytest_collection_modifyitems(config, items):
 
 
 # AW: the one spend ledger of every test run is its own file, never data/ledger.db
-os.environ.setdefault("GREFIER_LEDGER", os.path.join(
-    os.environ.get("TMPDIR", "/tmp"), f"grefier-test-ledger-{os.getpid()}.db"))
+os.environ.setdefault("GREFFIER_LEDGER", os.path.join(
+    os.environ.get("TMPDIR", "/tmp"), f"greffier-test-ledger-{os.getpid()}.db"))

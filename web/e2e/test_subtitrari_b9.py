@@ -27,13 +27,22 @@ import pytest
 
 from test_montaj import OVERLAP_JS, SHOTS, app_url, chrome_path  # noqa: F401
 from test_program_b6 import _make_mp4
-from test_screens_b7 import RESOLUTIONS, SCREEN_HEALTH_JS, SOLID_YELLOW_JS, _rects_intersect
+from test_screens_b7 import RESOLUTIONS, SCREEN_HEALTH_JS, SOLID_YELLOW_JS
 from test_timeline import _serve_file_with_ranges
 
 ROOT = Path(__file__).resolve().parents[2]
 SAFE_ZONES_PATH = ROOT / "profiles" / "zones" / "safe-zones.json"
 
 TEXT_IDS = ("top-text", "name-band", "subtitle", "ai-mark", "watermark")
+
+
+def _rects_intersect(a: dict, b: dict, tol: float = 0.5) -> bool:
+    return (
+        a["x"] < b["x"] + b["width"] - tol
+        and a["x"] + a["width"] > b["x"] + tol
+        and a["y"] < b["y"] + b["height"] - tol
+        and a["y"] + a["height"] > b["y"] + tol
+    )
 
 
 def _open(page, app_url):  # noqa: F811
@@ -43,7 +52,8 @@ def _open(page, app_url):  # noqa: F811
         "document.querySelectorAll('[data-testid=clip-selector] option').length === 3",
         timeout=20000,
     )
-    page.wait_for_timeout(1200)
+    # Ultimul eveniment din exemplu este figures.updated.
+    page.wait_for_function("window.__greffier.getState().state?.figures.sources === 3", timeout=15000)
 
 
 def _update_current(page, overrides: dict, seq: int, kind: str = "clip.updated") -> str:
@@ -51,7 +61,7 @@ def _update_current(page, overrides: dict, seq: int, kind: str = "clip.updated")
     return page.evaluate(
         r"""
         ([over, seq, kind]) => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const curId = g.selectedClipId || g.state.clips[g.state.clips.length - 1].id;
           const base = g.state.clips.find(c => c.id === curId);
           if (!g.selectedClipId) g.selectClip(curId);
@@ -66,7 +76,7 @@ def _update_current(page, overrides: dict, seq: int, kind: str = "clip.updated")
 
 def _go_live(page, seq: int) -> None:
     page.evaluate(
-        """(seq) => { const g = window.__grefier.getState();
+        """(seq) => { const g = window.__greffier.getState();
         g.apply({ type: 'clock', seq, t: 150, data: { ...g.state.clock, mode: 'live' } }); }""",
         seq,
     )
@@ -337,7 +347,7 @@ def test_subtitrari_ws_updates_keep_drafts_b9(app_url):  # noqa: F811
         # un clip nou gata nu mută selecția cât există editări nesalvate
         page.evaluate(r"""
         () => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const base = g.state.clips[0];
           g.apply({ type: 'clip.created', seq: 99403, t: 141,
                     data: { ...base, id: 'clip-nou-ws', status: 'ready', subtitles: null } });
@@ -365,7 +375,7 @@ def test_subtitrari_ws_updates_keep_drafts_b9(app_url):  # noqa: F811
         # fără editări, un clip nou gata mută din nou selecția
         page.evaluate(r"""
         () => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           g.selectClip(null);
           const base = g.state.clips[0];
           g.apply({ type: 'clip.created', seq: 99404, t: 142,
@@ -438,6 +448,12 @@ def test_subtitrari_edit_and_apply_b9(app_url):  # noqa: F811
                 page.wait_for_timeout(50)
             raise AssertionError(f"așteptam {n} cereri, am {len(pending)}")
 
+        # Doar stilul alternativ poate fi ales după randare, indiferent de clipul selectat.
+        active = "ugc" if page.get_by_test_id("active-style-badge-ugc").is_visible() else "label"
+        other = "label" if active == "ugc" else "ugc"
+        assert page.get_by_test_id(f"active-style-badge-{active}").is_visible()
+        assert page.get_by_test_id(f"choose-style-{other}").is_enabled()
+
         # 2a. dublu-clic: un singur POST; ambele comenzi blocate cât durează cererea
         page.get_by_test_id("input-top-text").fill("Corectat pe server cu ș și ț")
         page.get_by_test_id("subtitles-apply").dblclick()
@@ -478,7 +494,8 @@ def test_subtitrari_edit_and_apply_b9(app_url):  # noqa: F811
             timeout=5000,
         )
         assert page.get_by_test_id("subtitles-apply").is_disabled()  # nimic nesalvat
-        assert not page.get_by_test_id("choose-style-ugc").is_disabled()
+        assert page.get_by_test_id(f"choose-style-{active}").is_disabled()
+        assert page.get_by_test_id(f"choose-style-{other}").is_enabled()
 
         # 2b. 404 not_found = clipul nu există: eroare, editarea rămâne
         page.get_by_test_id("input-top-text").fill("Clip dispărut")
@@ -521,7 +538,7 @@ def test_subtitrari_edit_and_apply_b9(app_url):  # noqa: F811
         # 2e. seară nouă în timpul cererii: cererea se anulează, nicio notă, nicio schimbare
         page.get_by_test_id("subtitles-apply").click()
         wait_requests(1)
-        page.evaluate("""() => { const g = window.__grefier.getState();
+        page.evaluate("""() => { const g = window.__greffier.getState();
           g.apply({ type: 'clock', seq: 99210, t: 1, data: { ...g.state.clock, started_at: '2026-12-13T20:00:00+02:00' } }); }""")
         page.wait_for_timeout(200)
         route = pending.pop()
@@ -570,7 +587,7 @@ def test_subtitrari_style_switch_and_sync_video_b9(app_url, tmp_path):  # noqa: 
             page.evaluate(
                 r"""
                 ([url]) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   const base = g.state.clips[0];
                   g.apply({ type: 'clip.created', seq: 99301, t: 160, data: {
                     ...base, id: 'clip-sync-mp4', style_id: 'label', rights: 'organizer_preview',

@@ -166,7 +166,7 @@ LAST_TIMINGS: dict = {}  # A9: the timings of the last make_edit in this process
 
 
 def people_enabled() -> bool:
-    return os.environ.get("GREFIER_PEOPLE", "1") != "0"
+    return os.environ.get("GREFFIER_PEOPLE", "1") != "0"
 
 
 def crop_w(x: c.Cut) -> float | None:

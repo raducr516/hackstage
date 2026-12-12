@@ -25,7 +25,7 @@ The answer is stored with the moment (`vision` table), so the same data gives th
 same edit and a re-edit makes no second call. Only small frames leave the laptop,
 no sound (plan 6.5 lets text out; the people widened it to these frames at 16:55).
 
-No call, and the local measure instead (`vision_allowed`): with GREFIER_NO_CALLS
+No call, and the local measure instead (`vision_allowed`): with GREFFIER_NO_CALLS
 (tests, ./smoke, the measuring tools), without a key, over the cost cap of D3,
 when `config/edit.json` turns it off. A timeout, a refusal or a malformed answer
 is the same local fallback, with a line in the journal; never an exception.

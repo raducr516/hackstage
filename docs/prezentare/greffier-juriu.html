@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Grefier · HACKSTAGE 2026</title>
+<title>Greffier · HACKSTAGE 2026</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap" rel="stylesheet">
@@ -197,13 +197,13 @@ body.editing [data-edit] { outline: 2px dashed var(--blue); outline-offset: 4px;
             <span class="sub">Copiere carduri, sync manual, triaj, edit, aprobare. Clipul iese a doua zi.</span>
           </div>
           <div class="row reveal d5" data-edit>
-            <span class="k blue">Cu Grefier</span><span class="v blue">31–38 s</span>
+            <span class="k blue">Cu Greffier</span><span class="v blue">31–38 s</span>
             <span class="sub">Sync pe sunet, <span class="hl">highlight detection</span>, edit 9:16 pe beat, aprobare pe telefon.</span>
           </div>
         </div>
       </div>
       <div class="foot reveal d6" data-edit>
-        <span>Grefier · regizor automat de concert</span>
+        <span>Greffier · regizor automat de concert</span>
         <span>HACKSTAGE 2026 · Evenimente live și festivaluri</span>
         <span>01 / 07</span>
       </div>
@@ -226,7 +226,7 @@ body.editing [data-edit] { outline: 2px dashed var(--blue); outline-offset: 4px;
           <p class="lede reveal d5" data-edit>De la o singură cameră până la multicam și mix de pupitru.</p>
         </div>
         <div class="reveal d4">
-          <div class="shot"><img src="assets/app-montaj.png" alt="Workspace Edit în Grefier: surse sincronizate, clipul 9:16, scorul, De ce așa și cronologia"></div>
+          <div class="shot"><img src="assets/app-montaj.png" alt="Workspace Edit în Greffier: surse sincronizate, clipul 9:16, scorul, De ce așa și cronologia"></div>
           <p class="cap" data-edit>Workspace Edit: surse sincronizate, clipul, scorul, „De ce așa” și cronologia.</p>
         </div>
       </div>
@@ -281,7 +281,7 @@ body.editing [data-edit] { outline: 2px dashed var(--blue); outline-offset: 4px;
           <p class="lede reveal d4" data-edit>Butonul <span class="hl">„Asta!”</span> marchează un moment pe loc.</p>
         </div>
         <div class="pair reveal d3">
-          <div class="shot"><img src="assets/app-perete.png" alt="Wall-ul de clipuri din Grefier, grilă 9:16 cu stări și drepturi"></div>
+          <div class="shot"><img src="assets/app-perete.png" alt="Wall-ul de clipuri din Greffier, grilă 9:16 cu stări și drepturi"></div>
           <div class="shot"><img src="assets/app-telefon.png" alt="Ecranul de telefon al producătorului cu Aprobă, Respinge și Asta!"></div>
         </div>
       </div>
@@ -353,10 +353,10 @@ body.editing [data-edit] { outline: 2px dashed var(--blue); outline-offset: 4px;
           <span class="reveal d1">Urmează</span>
           <span class="reveal d2">demo-ul <span class="mark blue">live.</span></span>
         </h2>
-        <p class="lede reveal d4" data-edit>Cadre brute din mai multe unghiuri, aceiași oameni pe scenă. Grefier le sincronizează și le montează <span class="hl">într-un clip gata de postat</span>.</p>
+        <p class="lede reveal d4" data-edit>Cadre brute din mai multe unghiuri, aceiași oameni pe scenă. Greffier le sincronizează și le montează <span class="hl">într-un clip gata de postat</span>.</p>
       </div>
       <div class="foot reveal d6" data-edit>
-        <span>Grefier</span>
+        <span>Greffier</span>
         <span>HACKSTAGE 2026</span>
         <span>07 / 07</span>
       </div>
@@ -439,7 +439,7 @@ const deck = new SlidePresentation();
 (() => {
   const toggle = document.getElementById('editToggle');
   const zone = document.getElementById('editHotzone');
-  const KEY = 'grefier-juriu-edits-v2';
+  const KEY = 'greffier-juriu-edits-v2';
   const nodes = [...document.querySelectorAll('[data-edit]')];
   let hideTimer = null;
   const show = () => { clearTimeout(hideTimer); toggle.classList.add('show'); };
@@ -467,7 +467,7 @@ const deck = new SlidePresentation();
       if (editing) setEditing(false);
       nodes.forEach(n => n.removeAttribute('contenteditable'));
       const blob = new Blob(['<!DOCTYPE html>\n' + document.documentElement.outerHTML], { type: 'text/html' });
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'grefier-juriu.html' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'greffier-juriu.html' });
       a.click();
       return;
     }

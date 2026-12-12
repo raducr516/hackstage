@@ -1,5 +1,5 @@
 import { Clapperboard } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 
 /** „Clipurile serii”: coada, cel mai nou sus; un clic îl pune în Program. */
 export function ClipListPanel() {
-  const state = useGrefier((s) => s.state);
-  const selectedId = useGrefier((s) => s.selectedClipId);
-  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
-  const select = useGrefier((s) => s.selectClip);
+  const state = useGreffier((s) => s.state);
+  const selectedId = useGreffier((s) => s.selectedClipId);
+  const selectedMomentId = useGreffier((s) => s.selectedMomentId);
+  const select = useGreffier((s) => s.selectClip);
   const current = programTarget(state, selectedId, selectedMomentId).clip;
   const clips = [...(state?.clips ?? [])].reverse();
   const ready = clips.filter((c) => c.status === "ready").length;

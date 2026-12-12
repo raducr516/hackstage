@@ -2,7 +2,7 @@
 # Testul scurt (plan 7.4). În paralel: verificările C1 (A3: proba de 3 minute la x4
 # și extrasul de 30 s cu două surse decalate, prin serverul live: surse indexate,
 # decalaje găsite, clip la comandă verificat; ~50 s; proba e numită doar în
-# presets/smoke-c1.json sau în GREFIER_PROBE) și testele motorului: cele rapide,
+# presets/smoke-c1.json sau în GREFFIER_PROBE) și testele motorului: cele rapide,
 # apoi cele lente (A1: trei surse la x4, server repornit, redare în Chrome; A2:
 # clipul exact). La sfârșit serverul în mod exemplu: sănătate, stare, WebSocket.
 set -euo pipefail
@@ -12,8 +12,8 @@ PY=.venv/bin/python
 . tools/ensure_env.sh
 ensure_env
 # the short test never calls the Claude API, whatever the shell carries (review A6, no. 1)
-unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN GREFIER_D8
-export GREFIER_NO_CALLS=1 GREFIER_EDITOR=recorded
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN GREFFIER_D8
+export GREFFIER_NO_CALLS=1 GREFFIER_EDITOR=recorded
 T0=$(date +%s)
 mkdir -p data
 "$PY" -m tools.smoke_c1 > data/smoke-c1.log 2>&1 &

@@ -19,7 +19,7 @@ function lanAddress() {
 // pe rețeaua privată doar la cererea dialogului QR de pe laptop.
 export function phoneServer(): Plugin {
   return {
-    name: "grefier-phone",
+    name: "greffier-phone",
     configureServer(vite) {
       const desktop = vite.httpServer;
       if (!desktop) return;
@@ -27,7 +27,7 @@ export function phoneServer(): Plugin {
       let session = "";
       let address = "";
       const authorized = (req: IncomingMessage) =>
-        session && req.headers.cookie?.split(/;\s*/).includes("grefierPhone=" + session);
+        session && req.headers.cookie?.split(/;\s*/).includes("greffierPhone=" + session);
 
       const phone = createServer((req, res) => {
         let url: URL;
@@ -37,7 +37,7 @@ export function phoneServer(): Plugin {
           return res.writeHead(400).end();
         }
         if (url.pathname === "/telefon" && key && url.searchParams.get("k") === key) {
-          res.setHeader("Set-Cookie", "grefierPhone=" + session + "; Path=/; HttpOnly; SameSite=Lax");
+          res.setHeader("Set-Cookie", "greffierPhone=" + session + "; Path=/; HttpOnly; SameSite=Lax");
         } else if (!authorized(req)) {
           res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }).end("Scanează din nou codul QR de pe laptop.");
           return;

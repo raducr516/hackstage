@@ -5,7 +5,7 @@
   watch                        (re)attach the indexer to a running evening
   stop                         stop every source cleanly
   status                       list the sources and what is indexed
-The data directory is GREFIER_DATA (default data/evening).
+The data directory is GREFFIER_DATA (default data/evening).
 """
 from __future__ import annotations
 

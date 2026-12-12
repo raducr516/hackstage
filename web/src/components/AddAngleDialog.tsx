@@ -3,7 +3,7 @@ import {
   AlertTriangle, CheckCircle2, Copy, FileVideo, Loader2, ShieldCheck, Upload as UploadIcon, X, XCircle,
 } from "lucide-react";
 import { RemoveButton } from "@/components/RemoveButton";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { useUpload } from "@/lib/useUpload";
 import {
   UPLOAD_STATUS_LABEL,
@@ -133,7 +133,7 @@ function UploadCard({ upload, sources }: { upload: Upload; sources: Source[] }) 
 
 /** Dialog „Adaugă o cameră” (B11, contract 0.12.0 §10): alegere fișier, unghi, progres, aliniere, dubluri, eșecuri. */
 export function AddAngleDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const state = useGrefier((s) => s.state);
+  const state = useGreffier((s) => s.state);
   const sources = useMemo(() => state?.sources ?? [], [state?.sources]);
   const uploads = useMemo(() => state?.uploads ?? [], [state?.uploads]);
 

@@ -1,6 +1,6 @@
 # continuare aplicatie plan gemini
 
-**Viziune:** „A doua echipă de filmare” (Grefier + Regizor + Editor Social Media) în timp real pentru concerte, cluburi și festivaluri  
+**Viziune:** „A doua echipă de filmare” (Greffier + Regizor + Editor Social Media) în timp real pentru concerte, cluburi și festivaluri
 **Stare:** Plan de arhitectură și execuție (fără cod, conform [HACKSTAGE Art. 5.2](hackstage-rules-2026-12-06.txt)) · **Data:** 9 decembrie 2026  
 **Documente de referință:** [IDEI.md](IDEI.md) · [PLAN.md](PLAN.md) · [continuare aplicatie plan codex.md](continuare%20aplicatie%20plan%20codex.md) · [DESIGN.md](../DESIGN.md) · [PRODUCT.md](../PRODUCT.md)
 
@@ -10,7 +10,7 @@
 
 Astăzi prototipul ([pipeline.py](../src/autodirector/pipeline.py)) lucrează după piesă: o piesă durează ~3 minute, abia după final intră în aplicație, iar procesarea la rece durează ~6 minute (~2,1–2,2× mai lent decât timpul real pe Mac-ul M5 testat: `369,5 s` adunate pe etape pentru `179 s` în [timings.json (179 s)](../out/sld_learn_to_fly/timings.json), respectiv `222 s` pentru `102 s` în [README.md](../README.md)). În plus, deciziile sunt orientate strict pe structura muzicală (stems + beat-uri), ceea ce înseamnă că momentele dintre piese — replicile artistului, glumele cu publicul, momentele de „aura farming” — nu sunt tratate ca material editorial de sine stătător.
 
-Direcția nouă transformă aplicația într-un **grefier + regizor + editor social media care rulează continuu în timp ce concertul merge**:
+Direcția nouă transformă aplicația într-un **greffier + regizor + editor social media care rulează continuu în timp ce concertul merge**:
 
 - **Flux continuu, fără downtime:** camerele selectate din club sau festival și sunetul sălii intră permanent în laptop, într-un buffer circular pe disc; înregistrarea nu se oprește niciodată cât timp sistemul analizează, randează sau publică.
 - **Unitatea de montaj devine momentul (nu piesa):** un moment poate fi o glumă între piese, un schimb cu cineva din primul rând, un gest tăcut de „aura farming”, o intrare în lumini/fum, o greșeală rezolvată cu umor, un drop muzical cu reacția sălii sau o tranziție vorbire → piesă.
@@ -74,7 +74,7 @@ Planul lui Codex rămâne nemodificat. Mai jos este delimitat explicit ce prelu�
 8. **Template & Brand Engine determinist (design stabilit de noi, NU generat de AI) + Safe Zones + Badge AI (Art. 9.2)**
    - *De ce:* în [IDEI.md](IDEI.md) este **singura decizie marcată explicit „decis”**, iar Codex a atins-o într-o singură propoziție. Fără **Safe Zones** reale (zona butoanelor din dreapta și descrierea de jos pe TikTok/Reels/Shorts), subtitrările sunt acoperite de UI-ul platformei; iar marcarea conținutului montat cu AI este obligatorie legal (Art. 9.2 / EU AI Act).
 9. **Editor inline de subtitrări + Chat cu regizorul în Studio**
-   - *De ce:* ambele sunt cerute explicit în [IDEI.md](IDEI.md#L29-L32) și lipsesc din planul lui Codex. În concerte reale din România (ecou, muzică în fundal, română + argou/engleză, nume de piese/orașe), ASR-ul local **va greși** 1–2 cuvinte pe clip — fără corectură inline + re-burn în <5 s, clipul nu se poate posta. Iar chat-ul permite atât re-cut instant (*„începe cu 2 s mai devreme”*), cât și căutare în Jurnalul Grefierului (*„dă-mi momentul când a vorbit despre București”*).
+   - *De ce:* ambele sunt cerute explicit în [IDEI.md](IDEI.md#L29-L32) și lipsesc din planul lui Codex. În concerte reale din România (ecou, muzică în fundal, română + argou/engleză, nume de piese/orașe), ASR-ul local **va greși** 1–2 cuvinte pe clip — fără corectură inline + re-burn în <5 s, clipul nu se poate posta. Iar chat-ul permite atât re-cut instant (*„începe cu 2 s mai devreme”*), cât și căutare în Jurnalul Greffierului (*„dă-mi momentul când a vorbit despre București”*).
 10. **Optimizarea apelurilor Claude (Event-driven + Heartbeat, Anthropic Prompt Caching, Model Routing pe 2 niveluri + plafon hard $/oră)**
     - *De ce:* în [IDEI.md](IDEI.md#L45), Cristi a semnalat expres riscul de cost API. Apelarea Opus la fiecare 20–30 s fără caching și fără triaj pe un festival de 8 ore/zi × 4 zile ajunge la sute de dolari. Event-driven + Prompt Caching + routing (Haiku/Sonnet la triaj, Opus doar la candidații buni) reduc costul de **3–6×** și scad latența, păstrând calitatea deciziei finale.
 11. **Smart Hook / Cold Open (opțional per profil de client)**
@@ -116,11 +116,11 @@ flowchart LR
     W1 --> PX["Proxy Stream (640p/720p + WAV 16kHz)"]
   end
 
-  subgraph GREFIER["2. Tier 1 — Grefier continuu (Local, ușor)"]
+  subgraph GREFFIER["2. Tier 1 — Greffier continuu (Local, ușor)"]
     PX --> ASR["Streaming ASR + VAD (MLX Whisper, word timestamps)"]
     PX --> AUD["Audio Events (muzică, râs, aplauze, tăcere, z-score)"]
     PX --> VIS["Fast Vision 2-4 fps (YOLO + Pose + Shot Cuts + Visual Novelty)"]
-    ASR --> LOG["Jurnalul Grefierului (timeline unificat + Show Memory)"]
+    ASR --> LOG["Jurnalul Greffierului (timeline unificat + Show Memory)"]
     AUD --> LOG
     VIS --> LOG
   end
@@ -183,9 +183,9 @@ flowchart LR
 
 ---
 
-## 6. Grefierul, Memoria de Concert și Claude ca Redactor (inclusiv „Aura Farming”)
+## 6. Greffierul, Memoria de Concert și Claude ca Redactor (inclusiv „Aura Farming”)
 
-### 6.1 Jurnalul Grefierului (Timeline unificat)
+### 6.1 Jurnalul Greffierului (Timeline unificat)
 
 Tier 1 scrie continuu linii compacte cu timestamp comun (`MM:SS.d`), inteligibile atât pentru om (căutabile live), cât și pentru Claude:
 
@@ -303,7 +303,7 @@ Preset-uri incluse din start: **`Creator / Club Raw`** (ritm rapid, subtitrări 
 1. **Editor inline de subtitrări (intervenție în <10 s):** ASR-ul în concert cu ecou și română/engleză mixtă va greși nume proprii, argou sau glume. În coada de clipuri, operatorul editează direct cuvântul greșit în text și apasă *Aplică* → re-burn pe MP4-ul deja decupat (sau din segmente) în **2–5 secunde**, fără re-analiză.
 2. **Chat cu regizorul (re-cut & căutare live):**
    - Pe un clip din coadă: *„începe cu 2 s mai devreme”*, *„pune mai mult pe public la final”*, *„fă-l mai scurt, 15 s”*, *„schimbă pe profilul Label Clean”* → Claude rescrie doar EDL-ul acelui moment și randarea rulează în câteva secunde.
-   - Pe întregul concert (căutare în Jurnalul Grefierului): *„dă-mi momentul când a vorbit despre primul lui concert”* → sare direct pe timestamp-ul din Ring Buffer (sau arhiva concertului) și propune tăietura.
+   - Pe întregul concert (căutare în Jurnalul Greffierului): *„dă-mi momentul când a vorbit despre primul lui concert”* → sare direct pe timestamp-ul din Ring Buffer (sau arhiva concertului) și propune tăietura.
 
 ---
 
@@ -349,7 +349,7 @@ Din [timings.json (179 s)](../out/sld_learn_to_fly/timings.json) și [timings.js
 **Buget de disc:** 2 camere 1080p @ 12 Mbps = ~180 MB/min → **buffer circular 30 min = ~5,4 GB** (4 camere @ 20 Mbps = ~600 MB/min → buffer 15 min = ~9 GB, 30 min = ~18 GB), plus 5–10 GB rezervați pentru candidați blocați și clipuri randate.
 
 **Ținte de latență pentru pilot (2 camere 1080p, clipuri 15–35 s):**
-- Jurnal Grefier (vorbire + evenimente): **< 10–15 s** față de live;
+- Jurnal Greffier (vorbire + evenimente): **< 10–15 s** față de live;
 - Decizie Claude după închiderea momentului: **< 15–25 s**;
 - Randare verticală cu subtitrări și șablon (VideoToolbox): **< 10–15 s**;
 - **Total end-to-end (de la finalul momentului până la clip gata în coadă):** **≤ 45–60 s** pentru ≥ 95% dintre clipuri (și **0 secunde lipsă** din sursele sănătoase).
@@ -384,7 +384,7 @@ Bazat pe prețurile de listă deja consemnate în [hosted.py](../src/autodirecto
 ### 10.2 Demo-ul live de 4 minute pe scenă (13 Decembrie)
 
 **Scenariu:** Camera fixă + microfonul pe cablu filmează **chiar echipa noastră** de când urcăm pe scenă (zero terți în cadru → 100% legal). Pe ecranul mare rulăm Consola Studio:
-- **0:00–1:30:** Explicăm problema (3 min piesă → 6 min procesare după, pierdem tot ce e viral între piese) în timp ce juriul vede pe ecran fluxul live și **Jurnalul Grefierului** curgând în timp real. Inserăm intenționat 2 momente: o replică/glumă cu schimb rapid între doi membri + un moment vizual scurt de „aura”/gest tăcut.
+- **0:00–1:30:** Explicăm problema (3 min piesă → 6 min procesare după, pierdem tot ce e viral între piese) în timp ce juriul vede pe ecran fluxul live și **Jurnalul Greffierului** curgând în timp real. Inserăm intenționat 2 momente: o replică/glumă cu schimb rapid între doi membri + un moment vizual scurt de „aura”/gest tăcut.
 - **1:30–2:45:** Apare cartonașul candidat `OPEN` → `LOCKED` cu **Scorul de Viralitate defalcat + motivul lui Claude**, în timp ce captura live merge fără nicio pauză.
 - **2:45–3:30:** **Clipul vertical editat din primele 90 de secunde ale prezentării noastre apare gata în coadă** (cu subtitrări cuvânt-cu-cuvânt, safe zones și badge AI). Arătăm live: (a) **corectură rapidă pe un cuvânt din subtitrare** sau **schimbarea profilului** (`Label Clean` → `Creator`), (b) **Mobile Companion** pe telefon gata de share.
 - **3:30–4:00:** Arătăm viziunea pe 2 moduri (Artist Post-Show + Studio Festival Multi-Cam) și cifrele reale măsurate (latență, cost/oră).
@@ -404,14 +404,14 @@ Bazat pe prețurile de listă deja consemnate în [hosted.py](../src/autodirecto
 ### 10.4 Pista A — Planul de 12 ore la HACKSTAGE (12 Decembrie, 10:00–22:00)
 
 Împărțire paralelă pe roluri (în primele 15 minute se îngheață pe hârtie formatul Jurnalului, schema JSON a Momentului și structura Ring Buffer-ului):
-- **Rol A (Ingest & Grefier):** captură pe segmente + Ring Buffer + MLX Whisper + audio events + YOLO/Pose + Jurnal live.
+- **Rol A (Ingest & Greffier):** captură pe segmente + Ring Buffer + MLX Whisper + audio events + YOLO/Pose + Jurnal live.
 - **Rol B (Claude Orchestrator & Montaj):** Event triggers + Prompt Caching + Claude Director + State Machine + VideoToolbox render + Template Engine (2 preset-uri) + scriere atomică.
 - **Rol C (UI, Editare & Demo — sau împărțit A+B dacă suntem 2):** Consola Studio ([DESIGN.md](../DESIGN.md)), Mobile Companion (QR), editor inline de subtitrări, chat re-cut, lista de declarații Art. 5.2 și prezentarea.
 
 | Interval | Livrabil | Ce vede juriul la masă |
 |---|---|---|
 | **10:00–10:45** | Repo gol, mediu + modele open-source verificate, contracte JSON înghețate, cameră+mic pe cablu testate | Arhitectura curată, zero cod pre-scris |
-| **10:45–12:45** | **Coloana vertebrală:** Ring Buffer live + Jurnal Grefier (vorbire + energie audio) vizibil live în consolă | Grefierul scrie în direct pe ecran |
+| **10:45–12:45** | **Coloana vertebrală:** Ring Buffer live + Jurnal Greffier (vorbire + energie audio) vizibil live în consolă | Greffierul scrie în direct pe ecran |
 | **12:45–15:00** | **Creierul:** trigger-e vizuale/audio + Claude Director cu Scor de Viralitate + State Machine + buton manual „Taie acum” | Cartonașe de momente cu scor defalcat și motiv |
 | **15:00–17:00** | **Montajul:** decupaj din Ring Buffer + tracking subiect + VideoToolbox 9:16 + subtitrări + marcaj AI + coadă | Primul clip vertical produs automat în timp real |
 | **17:00–19:00** | **Diferențiatorii:** 2 șabloane de brand, editor inline subtitrări, Mobile Companion (QR), comutare profil / re-cut simplu | Clipuri cu aspect de brand + editare în 5 secunde |
@@ -420,7 +420,7 @@ Bazat pe prețurile de listă deja consemnate în [hosted.py](../src/autodirecto
 | **21:15–22:00** | Code freeze, completare declarații Art. 5.2 (biblioteci, modele, unelte AI), 3 repetiții cronometrate (4 min) | Gata de predare |
 
 - **Ordinea de tăiere dacă rămânem în urmă:** (1) a doua cameră, (2) tăieturi pe beat live, (3) chat de căutare în jurnal, (4) Contact Sheets vizuale, (5) tracking complex (rămâne încadrare stabilizată pe omul principal).
-- **Nu se taie niciodată:** Ring Buffer fără downtime, Jurnalul live al Grefierului, drumul automat `moment → Claude scor → clip 9:16 cu subtitrări → coadă`, badge-ul AI (Art. 9.2), video-ul de rezervă și declarația Art. 5.2.
+- **Nu se taie niciodată:** Ring Buffer fără downtime, Jurnalul live al Greffierului, drumul automat `moment → Claude scor → clip 9:16 cu subtitrări → coadă`, badge-ul AI (Art. 9.2), video-ul de rezervă și declarația Art. 5.2.
 
 ### 10.5 Pista B — Roadmap Post-Hackathon (Pilot Club & Festival)
 
@@ -429,7 +429,7 @@ Extinde cele 5 etape de validare din planul lui Codex cu noile componente:
 | Etapă | Ce se livrează | Probă de acceptare |
 |---|---|---|
 | **1. Captură & Ring Buffer multi-sursă** | 2+ surse (HDMI/SDI + NDI/SRT + replay file la 1×), segmente ~2 s, buffer 15–30 min cu pinning, audio FOH + Sală | În timp ce se randează 2 clipuri de 25 s, captura nu pierde niciun cadru și segmentele noi formează clipul următor fără erori la îmbinări |
-| **2. Grefier multimodal & Claude Director** | Jurnal complet + Show Memory + 4 triggere vizuale + Contact Sheets + Model Routing + Prompt Caching (teste deterministe pe răspunsuri salvate) | Pe un concert autorizat și adnotat: prinde separat o glumă între piese, un moment „aura” tăcut, un callback la o glumă anterioară, un vârf muzical și ignoră un interval banal |
+| **2. Greffier multimodal & Claude Director** | Jurnal complet + Show Memory + 4 triggere vizuale + Contact Sheets + Model Routing + Prompt Caching (teste deterministe pe răspunsuri salvate) | Pe un concert autorizat și adnotat: prinde separat o glumă între piese, un moment „aura” tăcut, un callback la o glumă anterioară, un vârf muzical și ignoră un interval banal |
 | **3. Regie multicameră & PGM-safe** | Configurație salvată per sală, shot-boundary pe PGM, verificare ocluzie & upscale budget, blend audio sală | Apel artist + reacție sală ies într-un singur clip din 2 unghiuri; deconectarea unei camere nu oprește montajul; sincronul rămâne stabil de la minutul 0 la 120 |
 | **4. Editor rapid, Șabloane & Publicare** | Template Engine per client, editor inline subtitrări, Chat re-cut <5 s, Mobile Companion + Draft-First API (TikTok Inbox / YT Shorts) cu idempotență | Un clip editat la subtitrare se re-randează în <5 s și ajunge o singură dată ca draft după timeout simulat |
 | **5. Probă de 2 ore în club (Soak Test)** | Rulare paralelă cu regia sălii timp de 2 ore + fault injection (pică internetul, pică o cameră, render lent, restart worker) | ≥ 95% dintre clipuri gata în ≤ 60 s; 0 secunde pierdute pe surse sănătoase; raport complet cu recall/precision față de un editor uman și cost exact $/oră |
@@ -443,7 +443,7 @@ Extinde cele 5 etape de validare din planul lui Codex cu noile componente:
 3. **Privacy la demo:** Trimitem doar text (`strict_text_only`) sau activăm Contact Sheets (`consented_frames`) pe noi înșine pentru a demonstra live și detecția de „aura farming”?
 4. **Hardware & declarare (Art. 4.6):** Ce laptop rulează daemon-ul (Mac-ul M5), ce cameră/telefon + placă de captură + microfon aducem și declarăm la confirmare?
 5. **Model & buget API pentru concurs:** Mergem pe hibrid (Sonnet/Haiku Triage + Opus Director) cu plafon hard (ex. $15–20 pentru toată ziua + demo)?
-6. **Împărțirea rolurilor:** Cine preia Rol A (Ingest + Grefier), Rol B (Claude + Montaj) și Rol C (UI + Șabloane + Demo)?
+6. **Împărțirea rolurilor:** Cine preia Rol A (Ingest + Greffier), Rol B (Claude + Montaj) și Rol C (UI + Șabloane + Demo)?
 
 ---
 
@@ -456,7 +456,7 @@ O evaluare fără cosmetizare (perspectivă de produs și de juriu, nu marketing
 1. **Un teritoriu aproape gol între două piețe existente:**
    - Tool-urile de *auto-clipping* cu scor de viralitate (OpusClip, Vizard, Munch) sunt construite pentru **podcasturi și streameri la birou** — sunt oarbe la muzică live, la instrumente, la dinamica unei scene și la reacția unei săli.
    - Camerele cu *auto-tracking* (OBSBOT, Insta360, Veo pentru sport) urmăresc o față sau o minge, dar **nu au creier editorial** — nu știu ce e o glumă, ce e „aura farming” sau care instrument conduce piesa.
-   - Combinația dintre **analiza muzicală („ce auzi decide ce vezi”)** și **grefierul live (umor, crowd, aura, neprevăzute)** nu e rezolvată cap-coadă de nimeni la nivel de club/festival.
+   - Combinația dintre **analiza muzicală („ce auzi decide ce vezi”)** și **greffierul live (umor, crowd, aura, neprevăzute)** nu e rezolvată cap-coadă de nimeni la nivel de club/festival.
 2. **Valoarea comercială a celor ~60 de secunde:**
    - Azi la festivaluri ai videografi + editor pe laptop în backstage care scoate 2 Reel-uri abia a doua zi dimineață, când valul emoțional al serii a trecut.
    - Un clip gata în **~1 minut, cât timp miile de oameni sunt încă în fața scenei cu telefonul în mână**, schimbă complet distribuția: artistul/festivalul îl poate posta în aceeași seară, iar publicul din sală îl preia imediat pe Story. Pentru un label (precum Global Records) sau un festival, asta înseamnă reach organic mult mai mare cu o fracțiune din costul unei echipe suplimentare de montaj.
@@ -471,5 +471,5 @@ O evaluare fără cosmetizare (perspectivă de produs și de juriu, nu marketing
 
 ### Verdict pentru HACKSTAGE (12–13 Decembrie)
 
-- **Poziționare:** extrem de memorabilă — analogia **„grefierului care și montează, și postează cât procesul încă merge”** se înțelege în 10 secunde și lovește direct atât criteriile mari de jurizare (Impact 30%, Funcționalitate 25%, Originalitate 20%, Aplicabilitate 15%), cât și tema **Jackpot** a organizatorilor.
+- **Poziționare:** extrem de memorabilă — analogia **„greffierului care și montează, și postează cât procesul încă merge”** se înțelege în 10 secunde și lovește direct atât criteriile mari de jurizare (Impact 30%, Funcționalitate 25%, Originalitate 20%, Aplicabilitate 15%), cât și tema **Jackpot** a organizatorilor.
 - **Pariul câștigător:** dacă în cele 4 minute de pe scenă nu arătați doar slide-uri, ci **sistemul chiar filmează live echipa, transcrie în direct și scoate până în minutul 3 un clip vertical bun, cu subtitrări curate și șablon de brand, din ce tocmai s-a întâmplat în fața juriului**, aveți cel mai puternic tip de demo posibil la un hackathon.

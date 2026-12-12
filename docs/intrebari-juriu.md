@@ -1,4 +1,4 @@
-# Întrebări probabile ale juriului — Grefier
+# Întrebări probabile ale juriului — Greffier
 
 24 de întrebări dificile și relevante pentru sesiunea de Q&A (maximum 3 minute, Regulament Art. 5.6), grupate pe 8 teme.
 
@@ -17,7 +17,7 @@
 - **Răspunsul echipei:** _[de completat]_
 
 ### Q3. Cum garantați că interfața nu pierde date și rămâne sincronizată cu motorul dacă serverul sau un proces cade în timpul concertului?
-- **Dovezi tehnice în repo:** `CONTRACT.md` §5–6 (SQLite WAL în `data/evening/grefier.db`, `hello` + cursori din aceeași tranzacție de citire, reconectare WebSocket la 1,5 s, procesele FFmpeg rulează în sesiune proprie), `engine/capture/indexer.py`, `engine/core/procs.py` (verificare PID + timp de pornire), `web/src/lib/live.ts`.
+- **Dovezi tehnice în repo:** `CONTRACT.md` §5–6 (SQLite WAL în `data/evening/greffier.db`, `hello` + cursori din aceeași tranzacție de citire, reconectare WebSocket la 1,5 s, procesele FFmpeg rulează în sesiune proprie), `engine/capture/indexer.py`, `engine/core/procs.py` (verificare PID + timp de pornire), `web/src/lib/live.ts`.
 - **Răspunsul echipei:** _[de completat]_
 
 ---
@@ -60,7 +60,7 @@
 
 ## 4. Costuri și scalabilitate
 
-### Q11. Cât costă să rulezi Grefier o seară întreagă de festival (6–8 ore)?
+### Q11. Cât costă să rulezi Greffier o seară întreagă de festival (6–8 ore)?
 - **Dovezi tehnice în repo:** `CONTRACT.md` §4 (`Cost`: plafon implicit 60 $ total / 6 $ pe oră, comutare automată pe `local` la atingerea plafonului), `STATE-A.md` (modul 100 % local costă 0 $ în API; A9T: 9 cereri Claude Vision = 0,40 $ total, ~0,03–0,07 $ pe fază; AJ: 48 de cereri, 35 ale judecătorului + 13 Vision = 1,87 $ total; plafonul curent e 90 $, decizia de la 18:11). *Notă: costul măsurat pe o oră continuă depinde de A13.*
 - **Răspunsul echipei:** _[de completat]_
 
@@ -92,15 +92,15 @@
 
 ## 6. Diferențiere față de soluțiile existente
 
-### Q17. Există deja OpusClip, CapCut, Descript sau Premiere Auto-Reframe. De ce ar folosi cineva Grefier în locul lor?
+### Q17. Există deja OpusClip, CapCut, Descript sau Premiere Auto-Reframe. De ce ar folosi cineva Greffier în locul lor?
 - **Dovezi tehnice în repo:** `CONTRACT.md` §1–3 (funcționează **live** din flux/camere în timpul concertului, nu după ce urci un fișier de 40 GB în cloud; sincronizare multicameră pe sunet; montaj determinist pe **bătăi muzicale**; tabel explicabil „De ce așa”; aprobare instant pe telefonul producătorului; control strict pe drepturi per sursă).
 - **Răspunsul echipei:** _[de completat]_
 
 ### Q18. Nu poate face un editor uman în Premiere sau DaVinci un clip mai bun?
-- **Dovezi tehnice în repo:** `web/src/pages/montaj/Montaj.tsx` (model human-in-the-loop: Grefier face triajul, sincronizarea, tăieturile pe bătăi și reîncadrarea în < 40 s, iar omul aprobă, respinge, ajustează sau deschide în Montaj), `web/src/pages/perete/Perete.tsx` (volumul de clipuri acoperit automat pe toată durata serii).
+- **Dovezi tehnice în repo:** `web/src/pages/montaj/Montaj.tsx` (model human-in-the-loop: Greffier face triajul, sincronizarea, tăieturile pe bătăi și reîncadrarea în < 40 s, iar omul aprobă, respinge, ajustează sau deschide în Montaj), `web/src/pages/perete/Perete.tsx` (volumul de clipuri acoperit automat pe toată durata serii).
 - **Răspunsul echipei:** _[de completat]_
 
-### Q19. Ce face Grefier dacă un artist mic are o singură cameră fixă, fără echipă de televiziune și fără cameră de public?
+### Q19. Ce face Greffier dacă un artist mic are o singură cameră fixă, fără echipă de televiziune și fără cameră de public?
 - **Dovezi tehnice în repo:** `STATE-A.md` (decizia „Aplicația e universală”; A8U: funcționează fără public prin redistribuirea scorului `hall_measured: false`; A9/A9T: pe o singură cameră `byam-o-camera.json`, camera virtuală creează planuri medii și apropieri lente pe cel care cântă, cu 100 % vizibilitate a solistului).
 - **Răspunsul echipei:** _[de completat]_
 
@@ -108,11 +108,11 @@
 
 ## 7. Integrarea cu festivaluri și Global Records
 
-### Q20. Cum se leagă fizic Grefier la regia unui festival (ex. Beach, Please! sau un concert Global Records) fără să deranjeze echipa tehnică?
+### Q20. Cum se leagă fizic Greffier la regia unui festival (ex. Beach, Please! sau un concert Global Records) fără să deranjeze echipa tehnică?
 - **Dovezi tehnice în repo:** `engine/capture/command.py` (acceptă flux `stream_url`, placă de captură `device` / avfoundation sau fișiere, plus mix audio separat; nu modifică regia existentă, doar citește un feed pasiv), `tools/prepare_media.py`, `CONTRACT.md` §3 (`Source.input_kind`).
 - **Răspunsul echipei:** _[de completat]_
 
-### Q21. Cum vedeți folosirea Grefier de către echipele de management și social media ale artiștilor Global Records?
+### Q21. Cum vedeți folosirea Greffier de către echipele de management și social media ale artiștilor Global Records?
 - **Dovezi tehnice în repo:** `web/src/pages/Phone.tsx` (aprobare rapidă de pe telefonul managerului/artistului direct din backstage), `web/src/pages/Livrare.tsx` (Kitul serii cu clipuri aprobate + texte de postare), `profiles/label.json` vs `profiles/ugc.json` (ton editorial separat pentru contul oficial al artistului vs. conturi de festival/UGC).
 - **Răspunsul echipei:** _[de completat]_
 

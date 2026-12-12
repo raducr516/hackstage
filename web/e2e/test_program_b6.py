@@ -19,7 +19,7 @@ from test_timeline import _serve_file_with_ranges
 
 
 def _make_mp4(tmp_path, name: str = "final.mp4", duration_s: int = 16, color: str = "#1e3a8a"):
-    ffmpeg = os.environ.get("GREFIER_FFMPEG") or shutil.which("ffmpeg")
+    ffmpeg = os.environ.get("GREFFIER_FFMPEG") or shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("ffmpeg lipsește")
     mp4 = tmp_path / name
@@ -38,11 +38,11 @@ def _make_mp4(tmp_path, name: str = "final.mp4", duration_s: int = 16, color: st
 def _wait_replay_done(page) -> None:
     """Așteaptă explicit finalizarea reluării exemplului (fără pauze fixe)."""
     page.wait_for_function(
-        "window.__grefier && window.__grefier.getState().state !== null"
-        " && window.__grefier.getState().state.clips.length === 3"
-        " && window.__grefier.getState().state.moments.length === 2"
-        " && window.__grefier.getState().state.edits.length === 1"
-        " && window.__grefier.getState().state.clock.now_t >= 180"
+        "window.__greffier && window.__greffier.getState().state !== null"
+        " && window.__greffier.getState().state.clips.length === 3"
+        " && window.__greffier.getState().state.moments.length === 2"
+        " && window.__greffier.getState().state.edits.length === 1"
+        " && window.__greffier.getState().state.clock.now_t >= 180"
         " && document.querySelectorAll('[data-testid=why-row]').length === 8"
         " && window.__timeline && window.__timeline.getState().hits.length > 0",
         timeout=20000,
@@ -71,7 +71,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
 
             # Pornim o seară live goală (fără faze, montaje sau clipuri)
             page.evaluate(r"""() => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               const base = g.state;
               g.apply({
                 type: 'hello', seq: 0, t: 60,
@@ -90,7 +90,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
 
             # 1a. Sosește moment.created (ready, scor >= 50) → Program arată „Se montează…”
             page.evaluate(r"""() => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               g.apply({
                 type: 'moment.created', seq: 1, t: 95,
                 data: {
@@ -119,7 +119,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             # 1b. Sosește edit.created (cu render stopped → „În așteptarea randării”, apoi failed → „Randare oprită / eșuată”,
             #     apoi running → „Se randează…”). Clic în WhyTable și Timeline pe Edit fără Clip sincronizează panourile.
             page.evaluate(r"""() => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               g.apply({
                 type: 'edit.created', seq: 2, t: 96,
                 data: {
@@ -146,7 +146,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
 
             # Proces render failed → „Randare oprită / eșuată” cu mesajul lui
             page.evaluate(r"""() => {
-              window.__grefier.getState().apply({
+              window.__greffier.getState().apply({
                 type: 'process.updated', seq: 3, t: 96.5,
                 data: { name: 'render', state: 'failed', pid: null, heartbeat_at: '2026-12-12T22:01:36+02:00', lag_s: null, message: 'ffmpeg a ieșit cu cod 1' },
               });
@@ -184,7 +184,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
 
             # Proces render running → „Se randează…” fără ID intern
             page.evaluate(r"""() => {
-              window.__grefier.getState().apply({
+              window.__greffier.getState().apply({
                 type: 'process.updated', seq: 4, t: 97,
                 data: { name: 'render', state: 'running', pid: 5001, heartbeat_at: '2026-12-12T22:01:37+02:00', lag_s: null, message: 'clip-0010 în lucru' },
               });
@@ -204,7 +204,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             #     eticheta „Montat automat cu AI” e curată (fără „· ”), iar clic pe cadrul borrowed face seek real
             page.evaluate(
                 """(url) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   g.apply({
                     type: 'process.updated', seq: 5, t: 99,
                     data: { name: 'render', state: 'idle', pid: 5001, heartbeat_at: '2026-12-12T22:01:39+02:00', lag_s: null, message: '' },
@@ -258,7 +258,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             #     și WhyTable NU moștenește edit-live-1!
             page.evaluate(
                 """(url2) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   g.apply({
                     type: 'process.updated', seq: 7, t: 105,
                     data: { name: 'render', state: 'running', pid: 5001, heartbeat_at: '2026-12-12T22:01:45+02:00', lag_s: null, message: 'clip-0011 în lucru' },
@@ -302,7 +302,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             assert page.locator("[data-testid=why-row]").count() == 0  # clip la comandă: NU moștenește edit-live-1
 
             page.evaluate(r"""() => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               const c2 = g.state.clips.find(c => c.id === 'clip-live-2');
               g.apply({
                 type: 'process.updated', seq: 9, t: 108,
@@ -327,7 +327,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             # 1e. Clip nou cu status 'review' → se auto-încarcă în Program
             page.evaluate(
                 """(url1) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   g.apply({
                     type: 'clip.created', seq: 11, t: 112,
                     data: {
@@ -367,7 +367,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             #     cât clip-live-3 e activ, WhyTable rămâne pe edit-live-1 (NU afișează edit-live-2 peste video-ul lui clip-live-3);
             #     când utilizatorul selectează mom-live-2, Program arată starea de lucru (nu clip-live-3) și WhyTable trece pe edit-live-2!
             page.evaluate(r"""() => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               g.apply({
                 type: 'moment.created', seq: 12, t: 120,
                 data: {
@@ -421,7 +421,7 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
             #     selecția manuală e protejată la reluarea clip.created pentru un clip deja văzut și la hello!
             page.evaluate(
                 """(url2) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   // revenim la selecție automată pe clip-live-3
                   g.selectClip(null);
                   const cur = g.state;
@@ -459,14 +459,14 @@ def test_b6_c3_full_pipeline_autoload_and_states(app_url, tmp_path):  # noqa: F8
                 timeout=5000,
             )
             page.evaluate(r"""() => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               const c4 = g.state.clips.find(c => c.id === 'clip-live-4');
               g.apply({ type: 'clip.created', seq: 15, t: 126, data: c4 });
               g.apply({ type: 'hello', seq: 16, t: 126, data: g.state });
             }""")
             page.wait_for_timeout(100)
             assert page.get_by_test_id("panel-program").get_attribute("data-clip-id") == "clip-live-1"
-            assert page.evaluate("window.__grefier.getState().selectionSource") == "manual"
+            assert page.evaluate("window.__greffier.getState().selectionSource") == "manual"
 
             browser.close()
     finally:
@@ -497,7 +497,7 @@ def test_b6_why_table_click_keyboard_timeline_and_playback_sync(app_url, tmp_pat
             # Atașăm MP4-ul real la clipul montat și ne asigurăm că Cronologia e pe „Seara”
             page.evaluate(
                 """(url) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   const clip = g.state.clips.find(c => c.edit_id === 'edit-0001');
                   g.apply({ type: 'clip.updated', seq: 96001, t: 0, data: { ...clip, files: { ...clip.files, final: url } } });
                   g.selectClip(clip.id);
@@ -662,7 +662,7 @@ def test_b6_approve_reject_live_shortcuts_and_errors(app_url):  # noqa: F811
         _wait_replay_done(page)
 
         page.evaluate(r"""() => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           g.apply({ type: 'clock', seq: 0, t: 0, data: { ...g.state.clock, mode: 'live' } });
           window.__calls = [];
           window.__nextResp = null;
@@ -687,7 +687,7 @@ def test_b6_approve_reject_live_shortcuts_and_errors(app_url):  # noqa: F811
                   headers: { 'content-type': 'application/json' },
                 }));
               }
-              const clip = window.__grefier.getState().state.clips.find(c => c.id === clipId);
+              const clip = window.__greffier.getState().state.clips.find(c => c.id === clipId);
               const updated = { ...clip, status: m[2] === 'approve' ? 'approved' : 'rejected' };
               return Promise.resolve(new Response(JSON.stringify(updated), {
                 status: 200,
@@ -734,7 +734,7 @@ def test_b6_approve_reject_live_shortcuts_and_errors(app_url):  # noqa: F811
         #     resetăm clip-0002 la ready, ținem POST-ul în zbor, dăm dublu-submit → 1 singur POST;
         #     între timp WS îl trece în rejected; când răspunsul HTTP 200 (approved) sosește, rămâne rejected!
         page.evaluate(r"""() => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const c2 = g.state.clips.find(c => c.id === 'clip-0002');
           g.apply({ type: 'clip.updated', seq: 97001, t: 0, data: { ...c2, status: 'ready' } });
           g.selectClip('clip-0002');
@@ -754,7 +754,7 @@ def test_b6_approve_reject_live_shortcuts_and_errors(app_url):  # noqa: F811
 
         # WS sosește înainte de răspunsul HTTP întârziat
         page.evaluate(r"""() => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const c2 = g.state.clips.find(c => c.id === 'clip-0002');
           g.apply({ type: 'clip.updated', seq: 97002, t: 0, data: { ...c2, status: 'rejected' } });
           window.__slot2.resolve(new Response(JSON.stringify({ ...c2, status: 'approved' }), {
@@ -768,7 +768,7 @@ def test_b6_approve_reject_live_shortcuts_and_errors(app_url):  # noqa: F811
         # 3e. Izolare pe (clipId, startedAt): cerere întârziată pe clip-0002 NU blochează butoanele pe clip-0001
         #     și eroarea ei 409 NU apare pe clip-0001 (nici în seara următoare)!
         page.evaluate(r"""() => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const c1 = g.state.clips.find(c => c.id === 'clip-0001');
           const c2 = g.state.clips.find(c => c.id === 'clip-0002');
           g.apply({ type: 'clip.updated', seq: 97003, t: 0, data: { ...c1, status: 'ready' } });
@@ -801,7 +801,7 @@ def test_b6_approve_reject_live_shortcuts_and_errors(app_url):  # noqa: F811
 
         # În seara următoare (alt started_at), eroarea din seara veche nu apare nici pe clip-0002
         page.evaluate(r"""() => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           g.apply({
             type: 'hello', seq: 97010, t: 10,
             data: { ...g.state, clock: { ...g.state.clock, started_at: '2026-12-13T21:00:00+02:00' } },

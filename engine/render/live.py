@@ -8,7 +8,7 @@ the evening's meta), so there is never more than one render.
 A render that fails is tried again (RETRIES times, RETRY_S apart, real time);
 after the last try the failure is in the journal and the moment becomes
 `dropped` with the reason, so a moment never stays without a clip silently
-(review A7, no. 4). The capture starts it (GREFIER_RENDER=0 leaves it out);
+(review A7, no. 4). The capture starts it (GREFFIER_RENDER=0 leaves it out);
 it ends after the evening when nothing is left to render.
 """
 from __future__ import annotations
@@ -537,14 +537,14 @@ class Renderer:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_RENDER", "1") != "0"
+    return os.environ.get("GREFFIER_RENDER", "1") != "0"
 
 
 def judge_enabled() -> bool:
-    """AW: the last word runs on every automatic clip unless GREFIER_JUDGE=0. Without
-    calls (GREFIER_NO_CALLS, no key, D8 not "da", the cap) every clip passes as
+    """AW: the last word runs on every automatic clip unless GREFFIER_JUDGE=0. Without
+    calls (GREFFIER_NO_CALLS, no key, D8 not "da", the cap) every clip passes as
     "necontrolat" at once, without a request."""
-    return os.environ.get("GREFIER_JUDGE", "1") != "0"
+    return os.environ.get("GREFFIER_JUDGE", "1") != "0"
 
 
 def main_watch() -> None:

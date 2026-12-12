@@ -59,7 +59,7 @@ def window_at(keys, t: float) -> tuple[float, float]:
 
 
 def measure(root: Path) -> list[dict]:
-    conn = db.connect(root / "grefier.db")
+    conn = db.connect(db.evening_path(root))
     ref = conn.execute("SELECT id FROM sources WHERE sync_reference=1").fetchone()
     ref = ref[0] if ref else conn.execute("SELECT id FROM sources ORDER BY position").fetchone()[0]
     last = {}

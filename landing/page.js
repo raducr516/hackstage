@@ -47,8 +47,11 @@ for (const card of document.querySelectorAll('.grid button')) {
 modal.onclick=e=>{if(e.target.tagName!=='IMG') modal.close()}
 const canvas=$('canvas')
 const ctx=canvas.getContext('2d')
-canvas.width=176
-canvas.height=34
-ctx.font='42px monospace'
+const wordmark=canvas.getAttribute('aria-label')
+const font='42px monospace'
+ctx.font=font
+canvas.width=Math.ceil(ctx.measureText(wordmark).width)
+canvas.height=36
+ctx.font=font
 ctx.fillStyle='#1b1916'
-ctx.fillText('Grefier',0,32)
+ctx.fillText(wordmark,0,32)

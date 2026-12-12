@@ -195,7 +195,7 @@ def test_the_edit_inputs_are_read_in_one_snapshot(tmp_path, monkeypatch):
                         ("moment-0001", 1, 1, json.dumps(
                             {"id": "moment-0001", "kind": "surge", "start_t": 120.0, "peak_t": 128.0,
                              "end_t": 140.0, "status": "ready", "score": {}})))
-    other = sqlite3.connect(str(ev.root / "grefier.db"), isolation_level=None)
+    other = sqlite3.connect(str(ev.root / "greffier.db"), isolation_level=None)
     real_sources = Evening.sources
     seen = {}
 

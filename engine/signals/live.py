@@ -246,4 +246,4 @@ class AudioWatcher:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_AUDIO", "1") != "0"
+    return os.environ.get("GREFFIER_AUDIO", "1") != "0"

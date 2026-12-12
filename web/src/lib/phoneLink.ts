@@ -2,8 +2,8 @@
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // fără 0/O/1/I confuze
 const ALPHABET_SET = new Set(ALPHABET);
-const CODE_STORAGE_KEY = "grefier.phone.code";
-const ORIGIN_STORAGE_KEY = "grefier.phone.origin";
+const CODE_STORAGE_KEY = "greffier.phone.code";
+const ORIGIN_STORAGE_KEY = "greffier.phone.origin";
 
 let activePhoneKey: string | null = null;
 let memoryPhoneCode: string | null = null;
@@ -28,7 +28,7 @@ export function getEnvPhoneCode(): string | null {
   const norm = normalizePhoneCode(raw);
   if (norm) return norm;
   if (import.meta.env.DEV && typeof window !== "undefined") {
-    const devOverride = (window as unknown as { __grefierEnvPhoneCode?: string }).__grefierEnvPhoneCode;
+    const devOverride = (window as unknown as { __greffierEnvPhoneCode?: string }).__greffierEnvPhoneCode;
     if (typeof devOverride === "string") {
       const ov = normalizePhoneCode(devOverride);
       if (ov) return ov;
@@ -88,10 +88,10 @@ export function getOrCreatePhoneCode(): string {
 }
 
 export function subscribePhoneCode(refresh: () => void) {
-  window.addEventListener("grefier-phone-code", refresh);
+  window.addEventListener("greffier-phone-code", refresh);
   window.addEventListener("storage", refresh);
   return () => {
-    window.removeEventListener("grefier-phone-code", refresh);
+    window.removeEventListener("greffier-phone-code", refresh);
     window.removeEventListener("storage", refresh);
   };
 }
@@ -108,7 +108,7 @@ export function savePhoneCode(code: string): string {
     // localStorage indisponibil: codul rămâne în memorie
   }
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("grefier-phone-code"));
+    window.dispatchEvent(new Event("greffier-phone-code"));
   }
   return norm;
 }
@@ -118,7 +118,7 @@ export function setActivePhoneKey(code: string | null): void {
   activePhoneKey = code ? normalizePhoneCode(code) || null : null;
 }
 
-/** Returnează codul scurt activ (validat în sesiune sau configurat) pentru antetul X-Grefier-Key / ?k=. */
+/** Returnează codul scurt activ (validat în sesiune sau configurat) pentru antetul X-Greffier-Key / ?k=. */
 export function getActivePhoneKey(): string | null {
   return activePhoneKey ?? getConfiguredPhoneCode();
 }
@@ -139,10 +139,10 @@ export function getSavedPhoneOrigin(): string {
 }
 
 export function subscribePhoneOrigin(refresh: () => void) {
-  window.addEventListener("grefier-phone-origin", refresh);
+  window.addEventListener("greffier-phone-origin", refresh);
   window.addEventListener("storage", refresh);
   return () => {
-    window.removeEventListener("grefier-phone-origin", refresh);
+    window.removeEventListener("greffier-phone-origin", refresh);
     window.removeEventListener("storage", refresh);
   };
 }
@@ -157,7 +157,7 @@ export function savePhoneOrigin(origin: string): string {
     // localStorage indisponibil: adresa manuală rămâne în memorie
   }
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("grefier-phone-origin"));
+    window.dispatchEvent(new Event("greffier-phone-origin"));
   }
   return trimmed;
 }

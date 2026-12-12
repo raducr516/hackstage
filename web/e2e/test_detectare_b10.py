@@ -5,7 +5,7 @@ jurnal care îl explică. Proba de 10 minute nu există pe laptopul lui B (`~/ha
 deci testul construiește o seară SINTETICĂ de 10 minute, cu forma seriilor din contract (0.6.0-0.10.0:
 semnale pe sursa de referință la 0,1 s și 1 s, mișcare și lumină pe fiecare cameră la 0,25 s, curba
 seri la 0,5 s, fără public măsurabil) și o împinge ca `hello` live. Când proba reală există,
-`test_real_probe_if_available` rulează aceeași verificare pe starea unui server live (GREFIER_DETECT_URL).
+`test_real_probe_if_available` rulează aceeași verificare pe starea unui server live (GREFFIER_DETECT_URL).
 
 Mai verifică: exemplele din `fixtures/` (rânduri, vârfuri, jurnal, scorul în timp, căutarea),
 stările lipsă și aspectul la 1920 × 1080 și 1440 × 900 (fără text suprapus, fără derulare orizontală).
@@ -33,9 +33,9 @@ def _open(p, width=1920, height=1080):
     return browser, page, errors
 
 
-READY_JS = ("() => { const s = window.__grefier?.getState().state; return !!s && s.moments.length === 2"
+READY_JS = ("() => { const s = window.__greffier?.getState().state; return !!s && s.moments.length === 2"
             " && s.journal.length === 40 && !!s.figures && s.clock.now_t >= 170; }")
-DIAG_JS = r"""() => { const g = window.__grefier?.getState(); const s = g?.state;
+DIAG_JS = r"""() => { const g = window.__greffier?.getState(); const s = g?.state;
   return { link: g?.link ?? null, lastError: g?.lastError ?? null, hasState: !!s,
     moments: s?.moments.length ?? null, journal: s?.journal.length ?? null, now_t: s?.clock.now_t ?? null,
     figures: !!s?.figures, url: location.href }; }"""
@@ -147,7 +147,7 @@ SYNTH_KEYS = ("series", "journal", "moments", "sources", "dur")
 
 PUSH_SYNTH_JS = r"""
 (ev) => {
-  const g = window.__grefier.getState();
+  const g = window.__greffier.getState();
   const base = g.state;
   const st = { ...base, clock: { ...base.clock, mode: 'live', now_t: ev.dur, started_at: '2026-12-12T23:00:00Z' },
     sources: ev.sources, segments: [], shots: [], journal: ev.journal, moments: ev.moments, edits: [], clips: [],
@@ -199,7 +199,7 @@ def test_ten_minute_evening_every_moment_has_peak_and_line(app_url):  # noqa: F8
         assert "10:00" in page.get_by_test_id("detect-signals").locator("h2").inner_text()
         # scorul în timp: trei actualizări live ale fazei 6 → grafic cu 4 puncte
         page.evaluate(r"""
-        () => { const g = window.__grefier.getState(); const m = g.state.moments.find(x => x.id === 'moment-0006');
+        () => { const g = window.__greffier.getState(); const m = g.state.moments.find(x => x.id === 'moment-0006');
           [[601, 74, 'edited'], [603, 81, 'edited'], [606, 86, 'edited']].forEach(([t, s, st], i) =>
             g.apply({ type: 'moment.updated', seq: 900 + i, t, data: { ...m, score_total: s, status: st } })); }
         """)
@@ -296,7 +296,7 @@ def test_missing_states(app_url):  # noqa: F811
         browser, page, errors = _open(p)
         _wait_replay(page, app_url)
         page.evaluate(r"""
-        () => { const g = window.__grefier.getState(); const s = g.state;
+        () => { const g = window.__greffier.getState(); const s = g.state;
           g.apply({ type: 'hello', seq: 0, t: 0, data: { ...s, clock: { ...s.clock, mode: 'live', now_t: 12, started_at: '2026-12-13T00:00:00Z' },
             journal: [], moments: [], signals: { series: [] }, shots: [], clips: [], edits: [] } }); }
         """)
@@ -304,7 +304,7 @@ def test_missing_states(app_url):  # noqa: F811
         assert page.locator("[data-testid=row-missing]").count() == 6
         # jurnal care numără doar publicul: oamenii de pe scenă rămân „lipsă”, nu se inventează din public
         page.evaluate(r"""
-        () => { const g = window.__grefier.getState();
+        () => { const g = window.__greffier.getState();
           [[3, 'crowd', 'Cadru pe public', 41], [6, null, 'Mulțime', 30]].forEach(([t, angle, text, n], i) =>
             g.apply({ type: 'journal.appended', seq: 500 + i, t, data: { seq: 500 + i, t, kind: 'scene', source_id: 'src-tv',
               angle, text, values: { people: n }, confidence: 0.8, source_t: t } })); }
@@ -313,7 +313,7 @@ def test_missing_states(app_url):  # noqa: F811
         assert people.get_attribute("data-missing") == "1"
         assert "doar în cadre de public" in people.inner_text()
         page.evaluate(r"""
-        () => { const g = window.__grefier.getState(); const s = g.state;
+        () => { const g = window.__greffier.getState(); const s = g.state;
           g.apply({ type: 'hello', seq: 0, t: 0, data: { ...s, journal: [] } }); }
         """)
         assert page.get_by_test_id("peak-empty").is_visible()
@@ -355,11 +355,11 @@ def test_layout(app_url, width, height):  # noqa: F811
 
 
 def test_real_probe_if_available():
-    """Proba de 10 minute pe un server live (de ex. laptopul lui Cristi): GREFIER_DETECT_URL=http://<ip>:8701.
+    """Proba de 10 minute pe un server live (de ex. laptopul lui Cristi): GREFFIER_DETECT_URL=http://<ip>:8701.
     Verifică pe date, cu aceleași funcții ca interfața (vârf în top 20 % și linie în -8 s/+4 s)."""
-    url = os.environ.get("GREFIER_DETECT_URL")
+    url = os.environ.get("GREFFIER_DETECT_URL")
     if not url:
-        pytest.skip("proba de 10 minute nu e pe acest laptop; setați GREFIER_DETECT_URL la serverul live")
+        pytest.skip("proba de 10 minute nu e pe acest laptop; setați GREFFIER_DETECT_URL la serverul live")
     state = json.loads(urllib.request.urlopen(url.rstrip("/") + "/api/state", timeout=10).read())
     moments = [m for m in state["moments"] if m["status"] != "dropped"]
     assert moments, "seara nu are faze"

@@ -21,8 +21,8 @@ def _ff(*args: str) -> None:
 
 
 def _probe(path: Path):
-    # A1 reads GREFIER_FFMPEG; point it at the binary the tool uses
-    os.environ["GREFIER_FFMPEG"] = FFMPEG
+    # A1 reads GREFFIER_FFMPEG; point it at the binary the tool uses
+    os.environ["GREFFIER_FFMPEG"] = FFMPEG
     from engine.capture.media import probe
     return probe(str(path))
 

@@ -6,7 +6,7 @@ continuous sound track (the mix), plus its truth file.
 
 The cut list is in the preset (data, no media). Cut times are snapped to the
 output frame grid (23.976 fps) before cutting, and the truth file carries the
-snapped times. Video and truth are written to ~/hackstage-date/ (GREFIER_MEDIA),
+snapped times. Video and truth are written to ~/hackstage-date/ (GREFFIER_MEDIA),
 never into the repository.
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ def plan(spec: dict) -> list[dict]:
 
 def truth_doc(spec: dict, shots: list[dict], video: str) -> dict:
     return {
-        "format": "grefier-truth/1",
+        "format": "greffier-truth/1",
         "video": video,
         "duration_s": round(float(round(spec["duration_s"] * FPS) / FPS), 4),
         "made_by": "tools/make_edited_probe.py (probă provizorie, tăieturi alese de agentul A)",

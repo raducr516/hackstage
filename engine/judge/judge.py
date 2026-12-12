@@ -334,10 +334,10 @@ _BOOKS: dict[str, AnswerBook] = {}
 
 
 def answer_book(cfg: dict[str, Any]) -> AnswerBook | None:
-    """The answer book of this work copy (`GREFIER_JUDGE_ANSWERS`, or next to the
+    """The answer book of this work copy (`GREFFIER_JUDGE_ANSWERS`, or next to the
     ledger), None when switched off (`answer_book: false`, or the variable "0")."""
     import os
-    env = os.environ.get("GREFIER_JUDGE_ANSWERS")
+    env = os.environ.get("GREFFIER_JUDGE_ANSWERS")
     if env == "0" or not cfg.get("answer_book", True):
         return None
     try:

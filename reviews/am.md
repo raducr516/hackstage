@@ -6,7 +6,7 @@ Diferența recenzată: `a10...am`. Prima rulare, la 19:42, s-a oprit la limita d
 
 1. engine/render/live.py:369 — If the second comparison rejects a worse redo but writing its judgement event or journal entry fails, safe() swallows the exception and queues the redo unchecked. Let second-check exceptions propagate to _second() so it restores the first render.
 
-2. engine/render/live.py:467 — Restarting with GREFIER_JUDGE=0 ignores the persisted redo record, even when the first render was already chosen, and queues the replacement without comparison. Always resume recorded redos and restore the first render when judging is disabled.
+2. engine/render/live.py:467 — Restarting with GREFFIER_JUDGE=0 ignores the persisted redo record, even when the first render was already chosen, and queues the replacement without comparison. Always resume recorded redos and restore the first render when judging is disabled.
 
 3. engine/render/edit.py:595 — If store.add_clip() fails, rollback moves the verified files back without kept.json, so the retry renders again and can lose the clip if ffmpeg remains broken. Remove kept.json only after the queue insertion succeeds.
 

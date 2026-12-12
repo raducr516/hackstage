@@ -30,7 +30,7 @@ def test_moments_list_card_sync_and_elapsed(app_url):  # noqa: F811
         page.wait_for_function(
             "document.querySelectorAll('[data-testid=clip-row]').length === 3"
             " && document.querySelectorAll('[data-testid=moment-row]').length === 2"
-            " && window.__grefier.getState().state?.clock.now_t >= 180"
+            " && window.__greffier.getState().state?.clock.now_t >= 180"
             " && window.__timeline && window.__timeline.getState().hits.length > 0",
             timeout=20000,
         )
@@ -86,7 +86,7 @@ def test_moments_list_card_sync_and_elapsed(app_url):  # noqa: F811
 
         # Timp scurs progresiv când ceasul serii avansează
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           st.apply({ type: 'clock', seq: 9010, t: 195, data: { ...st.state.clock, now_t: 195 } });
         }""")
         page.wait_for_function(
@@ -94,7 +94,7 @@ def test_moments_list_card_sync_and_elapsed(app_url):  # noqa: F811
             timeout=3000,
         )
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           st.apply({ type: 'clock', seq: 9011, t: 215, data: { ...st.state.clock, now_t: 215 } });
         }""")
         page.wait_for_function(
@@ -105,7 +105,7 @@ def test_moments_list_card_sync_and_elapsed(app_url):  # noqa: F811
         # Clic pe mom-0001 selectează faza în ambele panouri, aduce clipul în Program și colorează barele cu accent
         rows.nth(1).click()
         page.wait_for_timeout(80)
-        assert page.evaluate("window.__grefier.getState().selectedMomentId") == "mom-0001"
+        assert page.evaluate("window.__greffier.getState().selectedMomentId") == "mom-0001"
         assert page.evaluate("window.__timeline.getState().activeMomentId") == "mom-0001"
         assert card.get_attribute("data-moment-id") == "mom-0001"
         assert card.get_by_test_id("moment-card-status").inner_text().strip() == "montată"
@@ -132,7 +132,7 @@ def test_moment_created_auto_appears_after_manual_selection(app_url):  # noqa: F
         page.goto(app_url + "/montaj")
         page.wait_for_function(
             "document.querySelectorAll('[data-testid=moment-row]').length === 2"
-            " && window.__grefier.getState().state?.clock.now_t >= 180",
+            " && window.__greffier.getState().state?.clock.now_t >= 180",
             timeout=20000,
         )
 
@@ -144,7 +144,7 @@ def test_moment_created_auto_appears_after_manual_selection(app_url):  # noqa: F
 
         # Sosire moment.created nou (status: ready) -> sar amândouă pe mom-c2
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           st.apply({
             type: 'moment.created',
             seq: 9001,
@@ -180,6 +180,10 @@ def test_moment_created_auto_appears_after_manual_selection(app_url):  # noqa: F
         assert rows.nth(0).get_attribute("data-moment-id") == "mom-c2"
 
         card = page.get_by_test_id("moment-card")
+        # În lista compactă se vede motivul. Titlul și scorul apar la Detalii.
+        assert card.get_by_test_id("moment-card-reason").is_visible()
+        page.get_by_test_id("panel-moments").get_by_role("button", name="Detalii").click()
+        assert card.get_by_test_id("moment-card-score").is_visible()
         assert "Sala cere bis" in card.inner_text()
         assert card.get_by_test_id("moment-card-score").inner_text().replace("\n", "") == "86/100"
         assert "Toată sala scandează" in card.get_by_test_id("moment-card-reason").inner_text()
@@ -188,7 +192,7 @@ def test_moment_created_auto_appears_after_manual_selection(app_url):  # noqa: F
 
         # Un moment.created cu status dropped nu fură selecția
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           st.apply({
             type: 'moment.created',
             seq: 9002,
@@ -234,55 +238,55 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(app_url + "/montaj")
         page.wait_for_function(
-            "window.__grefier && window.__grefier.getState().state?.clock.now_t >= 180"
+            "window.__greffier && window.__greffier.getState().state?.clock.now_t >= 180"
             " && window.__timeline && window.__timeline.getState().hits.length > 0",
             timeout=20000,
         )
 
-        journal_len_0 = page.evaluate("window.__grefier.getState().state.journal.length")
+        journal_len_0 = page.evaluate("window.__greffier.getState().state.journal.length")
         server_markers_0 = page.evaluate(
-            "window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
+            "window.__greffier.getState().state.journal.filter(j => j.kind === 'marker').length"
         )
 
         # Dublu-clic rapid pe Asta! + tasta M imediat în mod exemplu -> un singur marcaj local
         page.get_by_test_id("mark-asta").dblclick()
         page.keyboard.press("m")
-        page.wait_for_function("window.__grefier.getState().localMarkers.length === 1", timeout=3000)
+        page.wait_for_function("window.__greffier.getState().localMarkers.length === 1", timeout=3000)
         page.wait_for_timeout(120)
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == 1
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == 1
         # state.journal rămâne neatins!
-        assert page.evaluate("window.__grefier.getState().state.journal.length") == journal_len_0
+        assert page.evaluate("window.__greffier.getState().state.journal.length") == journal_len_0
         assert "Mod exemplu" in page.get_by_test_id("asta-note").inner_text()
 
         # După fereastra de deduplicare (400 ms), tasta M adaugă al doilea marcaj; repeat=true e ignorat
         page.wait_for_timeout(450)
         page.keyboard.press("m")
-        page.wait_for_function("window.__grefier.getState().localMarkers.length === 2", timeout=3000)
+        page.wait_for_function("window.__greffier.getState().localMarkers.length === 2", timeout=3000)
         page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', {key: 'm', repeat: true}))")
         page.wait_for_timeout(80)
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == 2
-        assert page.evaluate("window.__grefier.getState().state.journal.length") == journal_len_0
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == 2
+        assert page.evaluate("window.__greffier.getState().state.journal.length") == journal_len_0
 
         # Marcajele locale apar pe cronologie și NU blochează evenimentele journal.appended reale
         page.wait_for_function(
             f"window.__timeline.getState().hits.filter(h => h.kind === 'marker').length === {server_markers_0 + 2}",
             timeout=5000,
         )
-        next_seq = page.evaluate("Math.max(...window.__grefier.getState().state.journal.map(j => j.seq)) + 1")
+        next_seq = page.evaluate("Math.max(...window.__greffier.getState().state.journal.map(j => j.seq)) + 1")
         page.evaluate(f"""() => {{
-          window.__grefier.getState().apply({{
+          window.__greffier.getState().apply({{
             type: 'journal.appended', seq: {next_seq}, t: 181,
             data: {{ seq: {next_seq}, t: 181, kind: 'system', source_id: null, angle: null,
                     text: 'Linie reală după marcaj local', values: {{}}, confidence: 1, source_t: null }},
           }});
         }}""")
         assert page.evaluate(
-            f"window.__grefier.getState().state.journal.some(j => j.seq === {next_seq})"
+            f"window.__greffier.getState().state.journal.some(j => j.seq === {next_seq})"
         ) is True
 
         # --- Mod live simulat: POST /api/markers {t, note} conform contract 0.7.0 ---
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           st.apply({ type: 'clock', seq: 9100, t: 185, data: { ...st.state.clock, mode: 'live', now_t: 185 } });
           window.__markerCalls = [];
           window.__markerHandler = null;
@@ -307,13 +311,13 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
             ));
           });
         }""")
-        local_before = page.evaluate("window.__grefier.getState().localMarkers.length")
+        local_before = page.evaluate("window.__greffier.getState().localMarkers.length")
         page.get_by_test_id("mark-asta").click()
         page.keyboard.press("m")  # blocat sincron cât cererea e în zbor
         page.wait_for_function("window.__markerCalls.length === 1", timeout=3000)
         # WS moment.created sosește înainte de răspunsul 202
         page.evaluate("""() => {
-          window.__grefier.getState().apply({
+          window.__greffier.getState().apply({
             type: 'moment.created', seq: 9101, t: 185,
             data: {
               id: 'moment-0003', kind: 'marker', start_t: 175, peak_t: 185, end_t: 195,
@@ -332,7 +336,7 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
         )
         assert page.evaluate("window.__markerCalls.length") == 1
         assert page.evaluate("window.__markerCalls[0]") == {"t": 185, "note": "Asta!"}
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == local_before
 
         # 3b. 202 cu WS journal.appended care vine DUPĂ răspunsul HTTP -> fără dublură locală
         page.wait_for_timeout(450)
@@ -345,7 +349,7 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
         page.get_by_test_id("mark-asta").click()
         page.wait_for_function("window.__markerCalls.length === 2", timeout=3000)
         page.wait_for_timeout(60)
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == local_before
         assert page.get_by_test_id("asta-note").inner_text().strip() == "Marcaj trimis"
 
         # 3c. 422 invalid_request -> mesajul serverului, fără marcaj fals
@@ -361,7 +365,7 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
             "document.querySelector('[data-testid=asta-note]')?.textContent?.includes('viitor')",
             timeout=3000,
         )
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == local_before
 
         # 3d. 409 invalid_state -> mesajul serverului, fără marcaj fals
         page.wait_for_timeout(450)
@@ -376,11 +380,11 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
             "document.querySelector('[data-testid=asta-note]')?.textContent?.includes('nicio seară')",
             timeout=3000,
         )
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == local_before
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == local_before
 
         # 3e. 405 -> fallback local în localMarkers (NU în state.journal)
         page.wait_for_timeout(450)
-        journal_before_405 = page.evaluate("window.__grefier.getState().state.journal.length")
+        journal_before_405 = page.evaluate("window.__greffier.getState().state.journal.length")
         page.evaluate("""() => {
           window.__markerHandler = () => Promise.resolve(new Response(
             JSON.stringify({ error: { code: 'http_405', message: 'Method Not Allowed' } }),
@@ -389,10 +393,10 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
         }""")
         page.get_by_test_id("mark-asta").click()
         page.wait_for_function(
-            f"window.__grefier.getState().localMarkers.length === {local_before + 1}",
+            f"window.__greffier.getState().localMarkers.length === {local_before + 1}",
             timeout=3000,
         )
-        assert page.evaluate("window.__grefier.getState().state.journal.length") == journal_before_405
+        assert page.evaluate("window.__greffier.getState().state.journal.length") == journal_before_405
 
         # 3f. Schimbare de seară (started_at nou) cu răspuns HTTP întârziat ignorat
         page.wait_for_timeout(450)
@@ -408,7 +412,7 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
         page.wait_for_function("window.__markerCalls.length === 6", timeout=3000)
         # Vine hello cu altă seară (alt started_at)
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           st.apply({
             type: 'hello', seq: 9200, t: 10,
             data: {
@@ -417,11 +421,11 @@ def test_asta_button_hotkey_and_live_contract_070(app_url):  # noqa: F811
             },
           });
         }""")
-        page.wait_for_function("window.__grefier.getState().localMarkers.length === 0", timeout=3000)
+        page.wait_for_function("window.__greffier.getState().localMarkers.length === 0", timeout=3000)
         # Răspunsul întârziat din seara veche se rezolvă acum -> trebuie ignorat complet
         page.evaluate("window.__resolveStale();")
         page.wait_for_timeout(120)
-        assert page.evaluate("window.__grefier.getState().localMarkers.length") == 0
+        assert page.evaluate("window.__greffier.getState().localMarkers.length") == 0
         assert page.get_by_test_id("asta-note").count() == 0
 
         browser.close()
@@ -446,7 +450,7 @@ def test_timeline_pending_style_and_signals_fallback(app_url):  # noqa: F811
         )
 
         # 4. Diferență vizuală între faza edited (mom-0001) și pending (mom-0002) pe canvas
-        page.evaluate("window.__grefier.getState().selectMoment('mom-0001');")
+        page.evaluate("window.__greffier.getState().selectMoment('mom-0001');")
         page.wait_for_function("window.__timeline.getState().activeMomentId === 'mom-0001'", timeout=3000)
         diff = page.evaluate("""() => {
           window.__timeline.paintNow();
@@ -469,7 +473,7 @@ def test_timeline_pending_style_and_signals_fallback(app_url):  # noqa: F811
 
         # 5a. Contract 0.6.0: source.updated mută t pe liniile de jurnal cu source_t (păstrând ordinea seq) și pe beats
         shift_res = page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           const src = st.state.sources[0];
           const oldOffset = src.offset_s;
           st.apply({
@@ -497,7 +501,7 @@ def test_timeline_pending_style_and_signals_fallback(app_url):  # noqa: F811
             type: 'source.updated', seq: 9504, t: 26,
             data: { ...src, offset_s: oldOffset + 5.0 },
           });
-          const s2 = window.__grefier.getState().state;
+          const s2 = window.__greffier.getState().state;
           const j1 = s2.journal.find(j => j.seq === 9501);
           const j2 = s2.journal.find(j => j.seq === 9502);
           const idx1 = s2.journal.findIndex(j => j.seq === 9501);
@@ -524,7 +528,7 @@ def test_timeline_pending_style_and_signals_fallback(app_url):  # noqa: F811
         # 5b. Fallback Sunet: loudness cu values: [] e ignorat; sursa sync_reference are prioritate
         #     (chiar dacă altă sursă are level_1s, iar referința are doar level)
         page.evaluate("""() => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           const sources = st.state.sources.map((s, idx) => ({ ...s, sync_reference: idx === 1 }));
           const otherId = sources[0].id;
           const refId = sources[1].id;
@@ -554,17 +558,22 @@ def test_timeline_pending_style_and_signals_fallback(app_url):  # noqa: F811
           const dpr = window.devicePixelRatio || 1;
           const x = Math.round((tl.width / 2) * dpr);
           const y = Math.round((soundRow.y + soundRow.h / 2 - 4) * dpr);
-          const px = ctx.getImageData(x, y, 1, 1).data;
+          // Un pas al undei include o bară de 2 px și un spațiu de 1 px.
+          const strip = ctx.getImageData(x, y, Math.ceil(3 * dpr), 1).data;
+          let painted = 0;
+          for (let i = 0; i < strip.length; i += 4) {
+            if (strip[i] > 80 && strip[i+1] > 80) painted++;
+          }
           return {
             name: tl.scene.loudness?.name ?? null,
             source_id: tl.scene.loudness?.source_id ?? null,
-            ref_id: window.__grefier.getState().state.sources.find(s => s.sync_reference)?.id ?? null,
-            r: px[0], g: px[1], b: px[2],
+            ref_id: window.__greffier.getState().state.sources.find(s => s.sync_reference)?.id ?? null,
+            painted, dpr,
           };
         }""")
         assert sound_res["name"] == "level"
         assert sound_res["source_id"] == sound_res["ref_id"]
-        assert sound_res["r"] > 80 and sound_res["g"] > 80
+        assert sound_res["painted"] >= 2 * sound_res["dpr"]
 
         browser.close()
     assert not errors, errors

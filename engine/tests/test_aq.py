@@ -144,7 +144,7 @@ def test_a_fourth_camera_gives_the_singer_his_own_close_shot():
 def _stored_tables():
     root = Path(__file__).resolve().parents[2] / "data"
     got = []
-    for d in sorted(root.glob("aq-*/grefier.db")):
+    for d in sorted(root.glob("aq-*/greffier.db")):
         conn = db.connect(d)
         try:
             for mid in ("moment-0001", "moment-0002"):

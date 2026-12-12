@@ -1,6 +1,6 @@
 """The evening's state in SQLite (WAL). Processes write rows; the server only reads.
 
-One database per evening, at <data_dir>/grefier.db. Every table can be rebuilt
+One database per evening, at <data_dir>/greffier.db. Every table can be rebuilt
 from what is on disk plus the preset, so a restart never loses anything.
 """
 from __future__ import annotations
@@ -9,6 +9,14 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+
+
+def evening_path(root: Path) -> Path:
+    """Open existing evenings in place, keeping SQLite and its WAL together."""
+    current = root / "greffier.db"
+    previous = root / "grefier.db"
+    return previous if not current.exists() and previous.is_file() else current
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS evening (

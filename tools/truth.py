@@ -6,12 +6,12 @@
 
 Two formats, both JSON, both kept in ~/hackstage-date/ (never in git):
 
-- `grefier-truth/1` (CONTRACT.md section 9): the cuts of an edited video with
+- `greffier-truth/1` (CONTRACT.md section 9): the cuts of an edited video with
   the angle of each shot. B3 adds optional keys that the contract already
   allows ("other keys are permitted and ignored"): `tempo_bpm`, `tempo_note`,
   `phases` (the moments the human marked, for A6 / C2) and `crowd_peaks`
   (the loudest moments of the hall, for A5).
-- `grefier-replayed/1`: a "most replayed" map of a published video, as a list
+- `greffier-replayed/1`: a "most replayed" map of a published video, as a list
   of intervals with intensity 0..1 (for A13).
 
 All times are seconds from the start of the video file, not the evening clock.
@@ -48,8 +48,8 @@ import re
 import sys
 from pathlib import Path
 
-TRUTH = "grefier-truth/1"
-REPLAYED = "grefier-replayed/1"
+TRUTH = "greffier-truth/1"
+REPLAYED = "greffier-replayed/1"
 ANGLES = {"wide", "medium", "closeup", "crowd", "aerial", "other"}
 ANGLE_WORDS = {
     "larg": "wide", "mediu": "medium", "apropiat": "closeup", "public": "crowd",
@@ -71,9 +71,9 @@ def review(doc) -> tuple[list[str], list[str]]:
         return ["fișierul nu e un obiect JSON"], []
     fmt = doc.get("format")
     warn: list[str] = []
-    if fmt == TRUTH:
+    if fmt in (TRUTH, "grefier-truth/1"):
         return _check_truth(doc, warn), warn
-    if fmt == REPLAYED:
+    if fmt in (REPLAYED, "grefier-replayed/1"):
         return _check_replayed(doc), warn
     return [f"`format` trebuie să fie `{TRUTH}` sau `{REPLAYED}`, nu {fmt!r}"], warn
 

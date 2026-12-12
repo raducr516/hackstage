@@ -18,7 +18,7 @@ Strânse dintr-o discuție pe chat. Sunt idei, nu decizii finale, în afară de 
 - La setup alegi doar camerele care contează (Cristi: „pretty much”).
 - Programul analizează continuu, de exemplu ultimele ~5 minute, în timp ce imaginea continuă să intre. Face clipurile fără pauză.
 - Claude dă fiecărui moment un **scor de viralitate** și face clipuri gata de postat, aproape în timp real.
-- Comparația lui Tudor: ca un grefier care notează tot ce se întâmplă în sala de judecată, dar care în același timp editează și postează pe social media, cât procesul încă merge. Adică „o a doua echipă de filmare”, completă.
+- Comparația lui Tudor: ca un greffier care notează tot ce se întâmplă în sala de judecată, dar care în același timp editează și postează pe social media, cât procesul încă merge. Adică „o a doua echipă de filmare”, completă.
 - Tehnic: poate fi făcut „agentic”, cu un orchestrator care rulează în fundal, fără interfață.
 - Ce se setează la camere și la reguli e tot partea de setup.
 

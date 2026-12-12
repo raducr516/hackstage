@@ -409,7 +409,7 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         from engine.render import text as text_layer
         from engine.render import toptext
         preset = _db.get_meta(conn, "preset") or {}
-        dbfile = root / "grefier.db"
+        dbfile = _db.evening_path(root)
         # A10: the Redactor writes the top text while ffmpeg cuts (one request, or the local text)
         writer = None if texts is not None else toptext.Writer(
             dbfile if dbfile.is_file() else None, moment, preset, duration, ref=clip_id)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Film } from "lucide-react";
-import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
+import { getProgramPlayback, subscribeProgramPlayback, useGreffier } from "@/store/state";
 import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -10,11 +10,11 @@ import { cn } from "@/lib/utils";
 
 /** „De ce așa”: cadrele montajului din Program (sau ale fazei în lucru), cu clic spre Program + Cronologie. */
 export function WhyPanel() {
-  const state = useGrefier((s) => s.state);
-  const selectedId = useGrefier((s) => s.selectedClipId);
-  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
-  const programSeek = useGrefier((s) => s.programSeek);
-  const seekProgram = useGrefier((s) => s.seekProgram);
+  const state = useGreffier((s) => s.state);
+  const selectedId = useGreffier((s) => s.selectedClipId);
+  const selectedMomentId = useGreffier((s) => s.selectedMomentId);
+  const programSeek = useGreffier((s) => s.programSeek);
+  const seekProgram = useGreffier((s) => s.seekProgram);
   const { clip, edit } = programTarget(state, selectedId, selectedMomentId);
   const [playbackCut, setPlaybackCut] = useState<number | null>(null);
 

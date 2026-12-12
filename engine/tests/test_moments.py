@@ -205,12 +205,12 @@ def test_the_stop_reason_is_checked_before_the_content():
 
 def test_no_call_leaves_without_decision_d8(monkeypatch):
     monkeypatch.delenv(editor.NO_CALLS_ENV, raising=False)  # D8 alone must stop it too
-    monkeypatch.delenv("GREFIER_D8", raising=False)
+    monkeypatch.delenv("GREFFIER_D8", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-a-real-key")
     with pytest.raises(editor.EditorError, match="D8"):
         editor.call_live({"model": editor.MODEL})
     from engine.moments.live import resolve_mode
-    monkeypatch.setenv("GREFIER_EDITOR", "live")
+    monkeypatch.setenv("GREFFIER_EDITOR", "live")
     assert resolve_mode()[0] == "recorded"
 
 
@@ -360,7 +360,7 @@ def test_asta_through_the_server_gives_a_marker_moment_within_ten_seconds(tmp_pa
     from engine.moments import live as brain_live
     from engine.server.app import create_app
     ev = _evening(tmp_path, crowd=lambda t: 0.0, now=100.0)
-    monkeypatch.setenv("GREFIER_DATA", str(ev.root))
+    monkeypatch.setenv("GREFFIER_DATA", str(ev.root))
     cl = TestClient(create_app("live"))
     b = brain_live.Brain(ev, mode="recorded")
     b.step()

@@ -153,7 +153,7 @@ function motion(){
         if(!player && !manualCamera)selectCamera(index)
         lastCam=index
       }
-      const title=change<.5?'Ce cadru alegi?':'Grefier taie pe ritm.'
+      const title=change<.5?'Ce cadru alegi?':'Greffier taie pe ritm.'
       if($('#demo em').textContent!==title)$('#demo em').textContent=title
       $('.sequence').style.setProperty('--played',(t*100)+'%')
     }

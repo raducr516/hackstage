@@ -1,6 +1,6 @@
 """Accuracy of the judge on the labelled frame set (block AV).
 
-    GREFIER_D8=da .venv/bin/python -m tools.judge_measure [--size 360x640] [--group 17]
+    GREFFIER_D8=da .venv/bin/python -m tools.judge_measure [--size 360x640] [--group 17]
     .venv/bin/python -m tools.judge_measure --rescore data/judge/measure-360x640.json
 
 Reads ~/hackstage-date/judge-truth/labels.json, sends the labelled frames

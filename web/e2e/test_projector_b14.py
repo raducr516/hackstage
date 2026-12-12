@@ -98,12 +98,13 @@ def test_empty_states_projector_b14(app_url):  # noqa: F811
 
         page.goto(app_url + "/montaj")
         page.wait_for_function("document.querySelectorAll('[data-testid=clip-row]').length === 3", timeout=20000)
-        page.wait_for_timeout(1800)  # așteaptă sfârșitul reluării exemplului
+        # Ultimul eveniment din exemplu este figures.updated.
+        page.wait_for_function("window.__greffier.getState().state?.figures.sources === 3", timeout=15000)
 
         def apply_empty_state() -> None:
             page.evaluate(r"""
             () => {
-              const s = window.__grefier.getState().state;
+              const s = window.__greffier.getState().state;
               const emptyState = {
                 ...s,
                 sources: [],
@@ -123,7 +124,7 @@ def test_empty_states_projector_b14(app_url):  # noqa: F811
                   journal_lag_s: null, median_clip_latency_s: null, median_render_s: null,
                 },
               };
-              window.__grefier.setState({ state: emptyState, selectedClipId: null, selectedMomentId: null });
+              window.__greffier.setState({ state: emptyState, selectedClipId: null, selectedMomentId: null });
             }
             """)
 
@@ -174,7 +175,7 @@ def test_error_states_and_boundary_b14(app_url):  # noqa: F811
 
         # 1. Server deconectat -> LinkBanner cu buton „Reîncearcă acum”
         page.evaluate(r"""
-        () => window.__grefier.setState({
+        () => window.__greffier.setState({
           link: 'closed',
           lastError: 'Serverul nu răspunde (http://127.0.0.1:8701). Reîncerc…',
         })
@@ -185,9 +186,9 @@ def test_error_states_and_boundary_b14(app_url):  # noqa: F811
         # 2. Reconectat, dar proces căzut -> process-error-banner
         page.evaluate(r"""
         () => {
-          const s = window.__grefier.getState().state;
+          const s = window.__greffier.getState().state;
           const procs = s.processes.map((p, i) => i === 0 ? { ...p, state: 'failed', message: 'disc plin' } : p);
-          window.__grefier.setState({ link: 'open', lastError: null, state: { ...s, processes: procs } });
+          window.__greffier.setState({ link: 'open', lastError: null, state: { ...s, processes: procs } });
         }
         """)
         page.wait_for_selector("[data-testid=process-error-banner]", timeout=5000)
@@ -196,10 +197,10 @@ def test_error_states_and_boundary_b14(app_url):  # noqa: F811
         # 3. Eroare neașteptată în randarea unei rute -> ErrorBoundary prinde fără să șteargă TopBar
         page.evaluate(r"""
         () => {
-          const s = window.__grefier.getState().state;
+          const s = window.__greffier.getState().state;
           window.__savedStateB14 = s;
           // Corupem `figures` pe /cifre ca să declanșăm ErrorBoundary în randarea rutei
-          window.__grefier.setState({ state: { ...s, figures: null } });
+          window.__greffier.setState({ state: { ...s, figures: null } });
         }
         """)
         page.keyboard.press("7")
@@ -208,7 +209,7 @@ def test_error_states_and_boundary_b14(app_url):  # noqa: F811
         assert page.get_by_test_id("error-boundary-retry").is_visible()
 
         # Reparăm starea și apăsăm „Reîncarcă ecranul”
-        page.evaluate("() => window.__grefier.setState({ state: window.__savedStateB14 })")
+        page.evaluate("() => window.__greffier.setState({ state: window.__savedStateB14 })")
         page.get_by_test_id("error-boundary-retry").click()
         page.wait_for_selector("[data-testid=fig-tile]", timeout=5000)
 
@@ -241,7 +242,7 @@ def test_hotkeys_and_modal_isolation_b14(app_url):  # noqa: F811
         # 2. Dialogul „Taste rapide” (?) blochează A / R / M / J / 2 către Program și Timeline
         before_snapshot = page.evaluate(r"""
         () => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           return {
             clipStatuses: g.state.clips.map(c => `${c.id}:${c.status}`),
             journalLen: g.state.journal.length,
@@ -256,7 +257,7 @@ def test_hotkeys_and_modal_isolation_b14(app_url):  # noqa: F811
         page.wait_for_timeout(150)
         after_shortcuts = page.evaluate(r"""
         () => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           return {
             clipStatuses: g.state.clips.map(c => `${c.id}:${c.status}`),
             journalLen: g.state.journal.length,
@@ -277,7 +278,7 @@ def test_hotkeys_and_modal_isolation_b14(app_url):  # noqa: F811
         page.wait_for_timeout(150)
         after_qr = page.evaluate(r"""
         () => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           return {
             clipStatuses: g.state.clips.map(c => `${c.id}:${c.status}`),
             journalLen: g.state.journal.length,

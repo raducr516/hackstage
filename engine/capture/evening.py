@@ -27,25 +27,27 @@ from engine.core.procs import process_stamp, same_process
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA = ROOT / "data" / "evening"
-FOOTAGE_ROOT = Path.home() / "hackstage-date"  # never deleted from, whatever GREFIER_MEDIA says
-MEDIA_ROOT = Path(os.environ.get("GREFIER_MEDIA", str(FOOTAGE_ROOT)))
-MIN_FREE_GB = float(os.environ.get("GREFIER_MIN_FREE_GB", "5"))
+FOOTAGE_ROOT = Path.home() / "hackstage-date"  # never deleted from, whatever GREFFIER_MEDIA says
+MEDIA_ROOT = Path(os.environ.get("GREFFIER_MEDIA", str(FOOTAGE_ROOT)))
+MIN_FREE_GB = float(os.environ.get("GREFFIER_MIN_FREE_GB", "5"))
 
 # A data directory the application recognises as its own carries this marker.
 # The application writes it when it creates the directory (or finds it empty),
 # and adopts an unmarked directory only if, before opening it, it already held
-# a Grefier database and nothing but the names below (directories made before
+# a Greffier database and nothing but the names below (directories made before
 # the marker existed). Names alone prove nothing: an unmarked folder holding
 # only `sources/` or `shots/` is refused (reviews a3 no. 1, a4 no. 1). A new
 # evening touches only OWNED_BY_EVENING and moves `clips/`.
-MARKER = ".grefier-data"
-KNOWN_NAMES = {MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm", "sources", "clips",
+MARKER = ".greffier-data"
+PREVIOUS_MARKER = ".grefier-data"
+KNOWN_NAMES = {MARKER, PREVIOUS_MARKER, "grefier.db", "grefier.db-wal", "grefier.db-shm",
+               "greffier.db", "greffier.db-wal", "greffier.db-shm", "sources", "clips",
                "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log"}
 OWNED_BY_EVENING = ("sources", "shots")  # capture media and shot thumbnails, made again
 
 
 def data_dir() -> Path:
-    return Path(os.environ.get("GREFIER_DATA", str(DEFAULT_DATA)))
+    return Path(os.environ.get("GREFFIER_DATA", str(DEFAULT_DATA)))
 
 
 def now_iso() -> str:
@@ -123,10 +125,10 @@ def _protected(path: Path) -> str | None:
     return None
 
 
-def _holds_grefier_db(path: Path) -> bool:
+def _holds_greffier_db(path: Path) -> bool:
     """A database the application made: the file opens read-only and has the
     application's tables. Checked before anything opens it for writing."""
-    f = path / "grefier.db"
+    f = db.evening_path(path)
     if not f.is_file():
         return False
     try:
@@ -145,13 +147,13 @@ def check_data_dir(path: Path) -> None:
     only a directory with the marker may be wiped."""
     why = _protected(path)
     if why:
-        raise RuntimeError(f"{why}; GREFIER_DATA trebuie să fie un dosar de date Grefier")
-    if not path.exists() or (path / MARKER).exists():
+        raise RuntimeError(f"{why}; GREFFIER_DATA trebuie să fie un dosar de date Greffier")
+    if not path.exists() or (path / MARKER).exists() or (path / PREVIOUS_MARKER).exists():
         return
     foreign = sorted(x.name for x in path.iterdir() if x.name not in KNOWN_NAMES)
     what = f"conține {', '.join(foreign[:3])}" if foreign else f"nu are semnul {MARKER}"
-    raise RuntimeError(f"dosarul {path} nu e un dosar de date Grefier ({what}); "
-                       "alegeți alt GREFIER_DATA")
+    raise RuntimeError(f"dosarul {path} nu e un dosar de date Greffier ({what}); "
+                       "alegeți alt GREFFIER_DATA")
 
 
 def claim_data_dir(root: Path) -> None:
@@ -163,25 +165,25 @@ def claim_data_dir(root: Path) -> None:
     refused on every later start."""
     why = _protected(root)
     if why:
-        raise RuntimeError(f"{why}; GREFIER_DATA trebuie să fie un dosar de date Grefier")
+        raise RuntimeError(f"{why}; GREFFIER_DATA trebuie să fie un dosar de date Greffier")
     if root.exists() and not root.is_dir():
-        raise RuntimeError(f"{root} nu e un dosar; alegeți alt GREFIER_DATA")
-    if (root / MARKER).exists():
+        raise RuntimeError(f"{root} nu e un dosar; alegeți alt GREFFIER_DATA")
+    if (root / MARKER).exists() or (root / PREVIOUS_MARKER).exists():
         return
     fresh = not root.exists() or not any(root.iterdir())
-    legacy = (not fresh and _holds_grefier_db(root)
+    legacy = (not fresh and _holds_greffier_db(root)
               and all(x.name in KNOWN_NAMES for x in root.iterdir()))
     if not (fresh or legacy):
         check_data_dir(root)  # raises with the reason
     root.mkdir(parents=True, exist_ok=True)
-    (root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
+    (root / MARKER).write_text("Dosar de date Greffier (o seară).\n")
 
 
 class Evening:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or data_dir())
         claim_data_dir(self.root)
-        self.conn = db.connect(self.root / "grefier.db")
+        self.conn = db.connect(db.evening_path(self.root))
 
     # -- reading
 
@@ -320,21 +322,21 @@ class Evening:
 
     def _spawn_sync(self) -> None:
         """Card A3: the sync runs beside the capture, in its own process, and ends by
-        itself after the capture. GREFIER_SYNC=0 leaves it out."""
+        itself after the capture. GREFFIER_SYNC=0 leaves it out."""
         from engine.sync.live import enabled, spawn_args
         if enabled():
             self._spawn_worker("sync", spawn_args())
 
     def _spawn_shots(self) -> None:
         """Card A4: shots, angles and video signals, a process of their own that
-        reads only the small copy. GREFIER_SHOTS=0 leaves it out."""
-        if os.environ.get("GREFIER_SHOTS", "1") != "0":
+        reads only the small copy. GREFFIER_SHOTS=0 leaves it out."""
+        if os.environ.get("GREFFIER_SHOTS", "1") != "0":
             import sys
             self._spawn_worker("shots", [sys.executable, "-m", "engine.shots", "watch"])
 
     def _spawn_audio(self) -> None:
         """Card A5: audio signals, beats, journal and the potential curve, from the
-        reference's analysis sound. GREFIER_AUDIO=0 leaves it out."""
+        reference's analysis sound. GREFFIER_AUDIO=0 leaves it out."""
         from engine.signals.live import enabled
         if enabled():
             import sys
@@ -342,15 +344,15 @@ class Evening:
 
     def _spawn_brain(self) -> None:
         """Card A6: moments, their states and the Redactor, a process of its own
-        that reads the database only. GREFIER_BRAIN=0 leaves it out."""
-        if os.environ.get("GREFIER_BRAIN", "1") != "0":
+        that reads the database only. GREFFIER_BRAIN=0 leaves it out."""
+        if os.environ.get("GREFFIER_BRAIN", "1") != "0":
             import sys
             self._spawn_worker("brain", [sys.executable, "-m", "engine.moments", "watch"])
 
     def _spawn_render(self) -> None:
         """Card A8: the render process, the road from an edit to the queue.
-        GREFIER_RENDER=0 leaves it out."""
-        if os.environ.get("GREFIER_RENDER", "1") != "0":
+        GREFFIER_RENDER=0 leaves it out."""
+        if os.environ.get("GREFFIER_RENDER", "1") != "0":
             import sys
             self._spawn_worker("render", [sys.executable, "-m", "engine.render", "watch"])
 
@@ -360,7 +362,7 @@ class Evening:
         log = open(self.root / f"{name}.log", "ab")
         proc = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=log, start_new_session=True,
-                                env={**os.environ, "GREFIER_DATA": str(self.root)})
+                                env={**os.environ, "GREFFIER_DATA": str(self.root)})
         log.close()
         db.set_meta(self.conn, f"{name}_pid", {"pid": proc.pid, "started": process_stamp(proc.pid)})
 
@@ -452,7 +454,7 @@ class Evening:
                 self.conn.execute("DELETE FROM vision")
             if next_clip is not None:
                 db.set_meta(self.conn, "next_clip", next_clip)
-        (self.root / MARKER).write_text("Dosar de date Grefier (o seară).\n")
+        (self.root / MARKER).write_text("Dosar de date Greffier (o seară).\n")
 
     def _spawn(self, src: c.Source, uri: str, speed: float, media: str) -> int:
         out = self.root / "sources" / src.id
@@ -460,7 +462,7 @@ class Evening:
             (out / t).mkdir(parents=True, exist_ok=True)
         cmd = build_command(ffmpeg_bin(), src.input_kind, uri, src.start_position_s,
                             speed, out, media,
-                            os.environ.get("GREFIER_PROXY_ENCODER", "libx264"))
+                            os.environ.get("GREFFIER_PROXY_ENCODER", "libx264"))
         (out / "command.txt").write_text(shlex.join(cmd) + "\n")
         exit_file = out / "exit_code"
         # the trap keeps sh alive through SIGTERM so it can record ffmpeg's exit code

@@ -226,7 +226,7 @@ export interface State {
 }
 
 export interface ErrorBody { code: string; message: string; details?: unknown }
-export interface GrefierEvent { type: string; seq: number; t: number; data: unknown }
+export interface GreffierEvent { type: string; seq: number; t: number; data: unknown }
 
 // Texte în interfață (CONTRACT.md, secțiunea 2)
 export const RIGHTS_LABEL: Record<Rights, string> = {

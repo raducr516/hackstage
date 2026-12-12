@@ -97,7 +97,7 @@ def test_new_evening_refuses_a_directory_that_is_not_ours(tmp_path):
     foreign = tmp_path / "filmari"
     foreign.mkdir()
     (foreign / "concert.mp4").write_bytes(b"nu se sterge")
-    with pytest.raises(RuntimeError, match="nu e un dosar de date Grefier"):
+    with pytest.raises(RuntimeError, match="nu e un dosar de date Greffier"):
         Evening(foreign).start(preset_file(tmp_path))
     assert (foreign / "concert.mp4").read_bytes() == b"nu se sterge"
 
@@ -125,7 +125,7 @@ def test_new_evening_keeps_clips_and_foreign_files_and_the_database(tmp_path):
     store.next_clip_id(ev.conn)
     db.set_meta(ev.conn, "started_at", "2026-12-12T11:00:00+02:00")
     (root / "notite.txt").write_text("al omului")
-    server_conn = db.connect(root / "grefier.db")  # a live server already connected
+    server_conn = db.connect(root / "greffier.db")  # a live server already connected
 
     ev.start(preset_file(tmp_path))
 
@@ -148,13 +148,13 @@ def live_client(tmp_path, monkeypatch):
     root = tmp_path / "ev"
     ev = evening_with_source(root)
     db.set_meta(ev.conn, "started_at", "2026-12-12T11:00:00+02:00")
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     from engine.server.app import create_app
     return TestClient(create_app("live")), root
 
 
 def _insert_segment(root: Path, idx: int) -> None:
-    conn = sqlite3.connect(str(root / "grefier.db"), isolation_level=None)
+    conn = sqlite3.connect(str(root / "greffier.db"), isolation_level=None)
     conn.execute("INSERT INTO segments(source_id, track, idx, source_start, source_end, start_t,"
                  " end_t, file) VALUES ('cam2','archive',?,?,?,?,?,?)",
                  (idx, 2.0 * idx, 2.0 * idx + 2, 2.0 * idx, 2.0 * idx + 2, f"sources/cam2/{idx}"))
@@ -162,7 +162,7 @@ def _insert_segment(root: Path, idx: int) -> None:
 
 
 def _insert_clip(root: Path, clip_id: str) -> None:
-    conn = db.connect(root / "grefier.db")
+    conn = db.connect(root / "greffier.db")
     clip = c.Clip(id=clip_id, source_id="cam2", start_t=0, end_t=2, profile_id="label",
                   style_id="plain", files=c.ClipFiles(final=f"/media/clips/{clip_id}/final.mp4"),
                   status="ready", rights="own", texts=c.ClipTexts(), duration_s=2,
@@ -236,7 +236,7 @@ def test_new_evening_sends_hello_again(live_client):
     client, root = live_client
     with client.websocket_connect("/ws") as ws:
         assert ws.receive_json()["type"] == "hello"
-        conn = db.connect(root / "grefier.db")
+        conn = db.connect(root / "greffier.db")
         db.set_meta(conn, "started_at", "2026-12-12T12:00:00+02:00")
         conn.close()
         kinds = []
@@ -280,7 +280,7 @@ def test_clip_request_carries_the_offset_it_was_checked_with(live_client, monkey
 
     monkeypatch.setattr(render_main, "render_on_demand", fake_render)
     monkeypatch.setattr(render_main, "check_render_tools", lambda: "ffmpeg")
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     args = launched["cmd"][launched["cmd"].index("clip"):]
     assert render_main.main(args) == 2
     assert abs(seen["span"].src_start - 40.0) < 1e-6 and abs(seen["span"].src_end - 60.0) < 1e-6
