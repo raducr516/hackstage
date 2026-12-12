@@ -1,7 +1,7 @@
 """The archive's timestamps against the source's own time (card A8, measured
 on BYAM): the MPEG-TS muxer of the capture moves every timestamp of a source by
 the same amount when the file starts with negative ones (B-frames: video dts
-at -41.7 ms in the cinestudy cameras; an AAC priming packet at -21.3 ms in the
+at -41.7 ms in the test cameras; an AAC priming packet at -21.3 ms in the
 probe), and a sound-only source re-encoded to AAC carries the encoder's 1024
 priming samples (21.3 ms at 48 kHz). The segment lists, the index and the sync
 (which hears the analysis WAV, written without a shift) are in the source's own

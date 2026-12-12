@@ -307,6 +307,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         raise SystemExit(3) from exc
     view = LiveView()
     store.sweep_temp(view.root)
+    store.recover_text(view.ev.conn)  # AF: no text layer stays "rendering" after a restart
     _start_render_supervisor(view.root)
     parts = {
         "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
@@ -436,7 +437,11 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             return err
         rev = clip.text_rev + 1
         store.mark_text(view.ev.conn, clip_id, "rendering", rev=clip.text_rev)
-        _spawn(["text", "--id", clip_id, "--style", sid, "--rev", str(rev)])
+        try:
+            _spawn(["text", "--id", clip_id, "--style", sid, "--rev", str(rev)])
+        except OSError as exc:  # AF: the text layer could not start: say so, never "rendering"
+            store.mark_text(view.ev.conn, clip_id, "failed", f"Stratul de text nu a pornit: {exc}"[:300])
+            return error_response(500, "internal", "Stratul de text nu a pornit.", clip_id=clip_id)
         return JSONResponse(status_code=202, content={"clip_id": clip_id, "text_rev": rev,
                                                       "style_id": sid, "text_state": "rendering"})
 
@@ -474,8 +479,12 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             return error_response(422, "invalid_request", "Nu e niciun text de aplicat.")
         rev = clip.text_rev + 1
         store.mark_text(view.ev.conn, clip_id, "rendering", rev=clip.text_rev)
-        _spawn(["text", "--id", clip_id, "--texts", json.dumps(texts, ensure_ascii=False),
-                "--rev", str(rev)])
+        try:
+            _spawn(["text", "--id", clip_id, "--texts", json.dumps(texts, ensure_ascii=False),
+                    "--rev", str(rev)])
+        except OSError as exc:  # AF: the text layer could not start: say so, never "rendering"
+            store.mark_text(view.ev.conn, clip_id, "failed", f"Stratul de text nu a pornit: {exc}"[:300])
+            return error_response(500, "internal", "Stratul de text nu a pornit.", clip_id=clip_id)
         return JSONResponse(status_code=202, content={"clip_id": clip_id, "text_rev": rev,
                                                       "text_state": "rendering"})
 

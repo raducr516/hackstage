@@ -171,3 +171,15 @@ def mark_text(conn: sqlite3.Connection, clip_id: str, state: str, error: str | N
     clip = clip.model_copy(update=upd)
     update_clip(conn, clip)
     return clip
+
+
+def recover_text(conn: sqlite3.Connection) -> list[str]:
+    """AF (review A10 no. 2): on server start, a text layer left "rendering" (its
+    process killed or the machine stopped) ends "failed", so the clip can be
+    restyled again; the previous final.mp4 stays."""
+    out = []
+    for clip in list_clips(conn):
+        if clip.text_state == "rendering":
+            mark_text(conn, clip.id, "failed", "Stratul de text a fost întrerupt; încearcă din nou.")
+            out.append(clip.id)
+    return out

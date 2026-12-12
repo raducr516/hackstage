@@ -69,13 +69,26 @@ def run_text(ev: Evening, args) -> int:
     from engine.render import text as text_layer
     body = json.loads(args.texts) if args.texts else {}
     subs = body.pop("subtitles", None)
+    import signal
+
+    def _stop(*_):  # AF: a SIGTERM becomes an exception, so the clip ends "failed"
+        raise SystemExit(143)
+    try:
+        signal.signal(signal.SIGTERM, _stop)
+    except ValueError:  # not the main thread (tests)
+        pass
     try:
         clip = text_layer.apply(ev.conn, ev.root, args.id, style_id=args.style, texts=body or None,
                                 subtitles=subs, rev=args.rev)
-    except Exception as exc:  # noqa: BLE001  the previous final.mp4 stays
+    except BaseException as exc:  # noqa: BLE001  the previous final.mp4 stays
+        # AF (review A10 no. 2): an interruption also ends "failed", never "rendering"
         why = str(exc) if isinstance(exc, (text_layer.TextError, ClipError)) else \
             f"{type(exc).__name__}: {exc}"
+        if not isinstance(exc, Exception):
+            why = "Stratul de text a fost întrerupt; încearcă din nou."
         store.mark_text(ev.conn, args.id, "failed", why[:300])
+        if not isinstance(exc, Exception):
+            raise
         ev.journal(f"Stratul de text al clipului {args.id} nu a ieșit: {why}"[:400])
         print(why, file=sys.stderr)
         return 2
