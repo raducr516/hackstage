@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.10.0"
+CONTRACT_VERSION = "0.11.0"
 
 
 class Model(BaseModel):
@@ -343,6 +343,13 @@ class Cut(Interval):
     reason: str = ""
     picture_start_t: float | None = None  # 0.8.0: borrowed cut: where its picture starts
     offset_s: float | None = None  # 0.8.0: the source's offset when the edit was made
+    # 0.11.0 (A9): the virtual camera: a tighter framing of the same shot (same source,
+    # same time), never moved in time; `zoom` is its magnification over the standard
+    # 9:16 crop (1 = the standard crop, full height). `crop` is the trajectory: keys
+    # every 0.2 s where the crop moves (a still framing keeps its two ends), drawn as
+    # straight lines between keys; `w` is constant within a cut.
+    virtual: bool = False
+    zoom: float = Field(default=1.0, ge=1.0, le=4.0)
 
 
 EDIT_EPS = 0.001  # s: cut boundaries are shared exactly (rounded to the millisecond)

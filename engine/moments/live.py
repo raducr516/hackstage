@@ -275,6 +275,7 @@ class Brain:
             n, last = self.edit_failures.get(m.id, (0, -1e9))
             if snap.now_t - last < self.EDIT_RETRY_S and not snap.ended:
                 continue
+            edit_data.LAST_TIMINGS.clear()
             try:
                 ed = edit_data.make_edit(self.ev, m.id)
             except EditError as exc:
@@ -296,13 +297,19 @@ class Brain:
                 self._write([m])
                 self._system(f"Montajul fazei {m.id} nu s-a putut face: {exc}; faza e lăsată.")
                 continue
-            edit_data.save_edit(self.ev, ed)
+            took = dict(edit_data.LAST_TIMINGS)  # A9: the reframing time of this edit
+            edit_data.save_edit(self.ev, ed, took.get("reframe"))
             self.edited.add(m.id)
             m.status = "edited"
             rhythm = (f"pe {ed.tempo_bpm:.1f} BPM".replace(".", ",") if ed.tempo_bpm
                       else "fără ritm, pe secunde")
             dur = f"{ed.clip_end_t - ed.clip_start_t:.1f}".replace(".", ",")
-            self._system(f"Montajul fazei {m.id}: {len(ed.cuts)} cadre, {dur} s, {rhythm}.")
+            virt = sum(1 for x in ed.cuts if x.virtual)
+            extra = ""
+            if "reframe" in took:  # A9: the people, the virtual camera, the reframing time
+                extra = (f"; {virt} din camera virtuală" if virt else "") + \
+                    f"; reîncadrarea {took['reframe']:.1f} s".replace(".", ",")
+            self._system(f"Montajul fazei {m.id}: {len(ed.cuts)} cadre, {dur} s, {rhythm}{extra}.")
 
     def _edit_due(self, m: detect.Moment, snap: detect.Snapshot) -> bool:
         from engine.edit import data as edit_data

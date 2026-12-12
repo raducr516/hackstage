@@ -8,7 +8,9 @@ in `edits` and marks the moment `edited`; `edits(conn)` reads them back.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import time
 
 from engine.capture.evening import Evening
 from engine.core import contract as c
@@ -16,6 +18,7 @@ from engine.core import db
 from engine.core.fixtures import load_profiles
 from engine.edit.plan import EditError, EditInput, Rhythm, Shot, SourceInfo, plan
 from engine.journal import store as journal_store
+from engine.signals import people as people_mod
 
 JOIN_S = 0.02  # archive segments this close are one continuous span
 
@@ -107,23 +110,102 @@ def next_edit_id(conn: sqlite3.Connection) -> str:
     return f"edit-{n + 1:04d}"
 
 
-def make_edit(ev: Evening, moment_id: str) -> c.Edit:
+PLAN_STEP_S = 1.0   # A9: people for the plan, 1 frame per second on every source (plan 6.5)
+LAST_TIMINGS: dict = {}  # A9: the timings of the last make_edit in this process (the brain reads them)
+
+
+def people_enabled() -> bool:
+    return os.environ.get("GREFIER_PEOPLE", "1") != "0"
+
+
+def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two
-    reads cannot pair an old offset with shots already moved by the new one."""
+    reads cannot pair an old offset with shots already moved by the new one.
+
+    A9: the people in the picture. The plan's window is found first; the people of
+    every source with picture are detected there at 1 frame per second (they make
+    the virtual camera's candidates and the visibility of every shot), the edit is
+    planned, then every cut's crop is drawn again from the people at 5 frames per
+    second on that cut. Detections are kept in the evening's `people` table, so the
+    same data gives the same edit. A detection that fails leaves centred crops and
+    a line in the journal; it never stops the edit. `timings["reframe"]` gets the
+    seconds the people and the trajectories took."""
+    from engine.edit.plan import Planner
     if ev.conn.in_transaction:
         inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
     else:
         with db.snapshot(ev.conn):
             inp = gather(ev, moment_row(ev.conn, moment_id), next_edit_id(ev.conn))
-    return plan(inp)
+    if not people_enabled():
+        return plan(inp)
+    t0 = time.monotonic()
+    by_id = {s.id: s for s in ev.sources()}
+    try:
+        a, b = Planner(inp).window()
+        inp.people = {}
+        for s in inp.sources:
+            if s.has_video and s.id in by_id:
+                inp.people[s.id] = people_mod.people(ev.conn, ev.root, by_id[s.id], a - 0.5, b + 0.5,
+                                                     offset_s=s.offset_s, step=PLAN_STEP_S)
+    except EditError:
+        raise
+    except Exception as exc:  # noqa: BLE001  no people: centred crops, the edit goes on
+        _note(ev, f"Oamenii din imagine nu s-au putut detecta ({type(exc).__name__}: {exc}); "
+                  "decupajul rămâne centrat.")
+        inp.people = None
+        return plan(inp)
+    planner = Planner(inp)
+    edit = planner.plan()
+    try:
+        edit = refine(ev, edit, planner.hints, inp, by_id)
+    except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
+        _note(ev, f"Traiectoria decupajului la 5 cadre pe secundă nu s-a putut face "
+                  f"({type(exc).__name__}: {exc}); rămâne cea de la 1 cadru pe secundă.")
+    took = round(time.monotonic() - t0, 2)
+    LAST_TIMINGS["reframe"] = took
+    if timings is not None:
+        timings["reframe"] = took
+    return edit
 
 
-def save_edit(ev: Evening, edit: c.Edit) -> None:
-    """Store the edit and mark its moment `edited` (the brain keeps that status)."""
+def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
+           by_id: dict[str, c.Source]) -> c.Edit:
+    """Every cut's crop drawn again from the people at 5 frames per second (card
+    A9, step 1: 5 per second on the clip's window), on the cut's own picture."""
+    from engine.edit.plan import crop_keys, load_config
+    from engine.edit import reframe as rf
+    cfg = load_config().get("reframe")
+    info = {s.id: s for s in inp.sources}
+    cuts = []
+    for x, hint in zip(edit.cuts, hints):
+        s = info[x.source_id]
+        shift = hint.get("shift", 0.0)
+        ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
+                                x.end_t + shift + 0.2, offset_s=s.offset_s)
+        fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
+                            cfg, hint.get("subject_cx"), shift)
+        vis = round(fr.visibility, 3) if fr.visibility is not None else x.visibility
+        cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
+    return edit.model_copy(update={"cuts": cuts})
+
+
+def _note(ev: Evening, text: str) -> None:
+    with db.write(ev.conn):
+        ev.journal(text)
+
+
+def save_edit(ev: Evening, edit: c.Edit, reframe_s: float | None = None) -> None:
+    """Store the edit and mark its moment `edited` (the brain keeps that status).
+    A9: the seconds the reframing took go to the evening's meta `reframe_s`, from
+    which the clip's `timings_s.reframe` is read by the render."""
     conn = ev.conn
     with db.write(conn):
+        if reframe_s is not None:
+            took = db.get_meta(conn, "reframe_s") or {}
+            took[edit.id] = reframe_s
+            db.set_meta(conn, "reframe_s", took)
         seq = conn.execute("SELECT COALESCE(MAX(created_seq), 0) + 1 FROM edits").fetchone()[0]
         conn.execute("INSERT OR REPLACE INTO edits(id, moment_id, created_seq, data) VALUES (?,?,?,?)",
                      (edit.id, edit.moment_id, seq, edit.model_dump_json()))

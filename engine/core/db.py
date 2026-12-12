@@ -119,6 +119,12 @@ CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq
 );
+CREATE TABLE IF NOT EXISTS people (     -- A9: people detected on a source's small copy
+    source_id TEXT NOT NULL,
+    source_ms INTEGER NOT NULL,          -- source time of the frame, ms, on the 0.2 s grid
+    data TEXT NOT NULL,                  -- JSON list of [x0, y0, x1, y1, score], normalised
+    PRIMARY KEY (source_id, source_ms)
+);
 """
 
 

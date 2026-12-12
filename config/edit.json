@@ -1,17 +1,64 @@
 {
   "_": "Ponderile montajului pe bătăi (fișa A7, pasul 3). Costul unei variante e suma termenilor de mai jos; montajul ales e cel cu costul cel mai mic. Se schimbă aici, fără cod. A8U: `after_stage` e rândul de după vârf când printre candidați nu e niciun cadru de public (publicul e o preferință, nu o cerință). Unghiurile: wide larg, medium mediu, closeup prim-plan, crowd public, aerial aerian.",
-  "role_weight": {"open": 2.0, "peak": 2.0, "after": 2.5, "build": 0.5, "tail": 0.5},
+  "role_weight": {
+    "open": 2.0,
+    "peak": 2.0,
+    "after": 2.5,
+    "build": 0.5,
+    "tail": 0.5
+  },
   "role_angle": {
-    "open":  {"wide": 0.0, "aerial": 0.1, "crowd": 0.5, "medium": 0.4, "closeup": 0.6},
-    "peak":  {"closeup": 0.0, "medium": 0.1, "wide": 0.5, "aerial": 0.7, "crowd": 0.8},
-    "after": {"crowd": 0.0, "aerial": 0.5, "wide": 0.6, "medium": 0.8, "closeup": 0.9},
-    "after_stage": {"wide": 0.0, "aerial": 0.1, "medium": 0.4, "closeup": 0.5},
-    "build": {"closeup": 0.1, "medium": 0.1, "wide": 0.2, "crowd": 0.3, "aerial": 0.3},
-    "tail":  {"wide": 0.1, "crowd": 0.15, "closeup": 0.2, "medium": 0.2, "aerial": 0.2}
+    "open": {
+      "wide": 0.0,
+      "aerial": 0.1,
+      "crowd": 0.5,
+      "medium": 0.4,
+      "closeup": 0.6
+    },
+    "peak": {
+      "closeup": 0.0,
+      "medium": 0.1,
+      "wide": 0.5,
+      "aerial": 0.7,
+      "crowd": 0.8
+    },
+    "after": {
+      "crowd": 0.0,
+      "aerial": 0.5,
+      "wide": 0.6,
+      "medium": 0.8,
+      "closeup": 0.9
+    },
+    "after_stage": {
+      "wide": 0.0,
+      "aerial": 0.1,
+      "medium": 0.4,
+      "closeup": 0.5
+    },
+    "build": {
+      "closeup": 0.1,
+      "medium": 0.1,
+      "wide": 0.2,
+      "crowd": 0.3,
+      "aerial": 0.3
+    },
+    "tail": {
+      "wide": 0.1,
+      "crowd": 0.15,
+      "closeup": 0.2,
+      "medium": 0.2,
+      "aerial": 0.2
+    }
   },
   "open_s": 2.0,
   "after_slots": 2,
-  "visibility": {"closeup": 0.9, "medium": 0.85, "crowd": 0.7, "wide": 0.6, "aerial": 0.5},
+  "visibility": {
+    "closeup": 0.9,
+    "medium": 0.85,
+    "crowd": 0.7,
+    "wide": 0.6,
+    "aerial": 0.5
+  },
   "visibility_weight": 0.4,
   "repeat_angle": 0.6,
   "off_bar_cut": 0.3,
@@ -28,5 +75,26 @@
   "sync_weight": 0.5,
   "sync_good": 8.0,
   "unsynced": 4.0,
-  "regie_gap_s": 0.5
+  "regie_gap_s": 0.5,
+  "_virtual": "A9, camera virtuală: o încadrare mai strânsă a aceluiași cadru, oferită mereu ca un candidat; costul hotărăște. max_extra_zoom = cât se strânge cel mult peste decupajul 9:16 standard; max_magnification = cât poate mări clipul (1920 px) sursa, în pixeli de ieșire pe pixel de sursă (720p: standardul e deja 2,67×, deci cel mult ×1,5 în plus; 1080p: ×2; 2160p: ×2). cut = prețul unei tăieturi spre ea; per_slot + per_magnification × (mărirea ei − mărirea standard) se plătesc la fiecare bătaie. visible_min / hidden: un cadru real în care subiectul se vede sub 60% din timp e trimis înapoi la montaj (fișa A9, pasul 6). subject_fill: cât din înălțimea persoanei intră în decupajul strâns; min_presence: cât din clip trebuie să fie persoana în cadru.",
+  "virtual": {
+    "max_extra_zoom": 2.0,
+    "max_magnification": 4.0,
+    "min_extra_zoom": 1.2,
+    "cut": 1.5,
+    "per_slot": 0.1,
+    "per_magnification": 0.15,
+    "visible_min": 0.6,
+    "hidden": 2.0,
+    "subject_fill": 0.6,
+    "min_presence": 0.6
+  },
+  "reframe": {
+    "dead_zone": 0.04,
+    "max_speed": 0.15,
+    "max_accel": 0.5,
+    "head_at": 0.22,
+    "head_margin": 0.04,
+    "centre_band": 0.6
+  }
 }

@@ -59,7 +59,8 @@ class CutPlan:
     span: Span          # the archive files and the source interval of this cut
     frames: int
     first_frame: int    # k_i
-    crop: tuple[int, int, int, int] | None  # w, h, x, y in source pixels
+    crop: tuple[int, int, int, int] | None  # w, h, x, y in source pixels (the first key)
+    move: tuple[str, str] | None = None     # A9: x and y expressions in t when the crop moves
 
 
 def crop_box(key: c.CropKey | None, width: int | None, height: int | None
@@ -79,6 +80,34 @@ def crop_box(key: c.CropKey | None, width: int | None, height: int | None
     return w, h, x, y
 
 
+def crop_track(keys: list[c.CropKey], width: int | None, height: int | None, show0: float
+               ) -> tuple[tuple[int, int, int, int] | None, tuple[str, str] | None]:
+    """A9: the whole trajectory (block A8 used only the first key). The crop's size
+    is the first key's (constant within a cut); its corner follows the keys,
+    straight lines between them, as expressions of the filter's `t` (0 at the cut's
+    first output frame, show time `show0`): x(t) = x0 + sum of slope_j * clip(t -
+    t_j, 0, d_j), a flat sum, clamped inside the picture. None when it is still."""
+    box = crop_box(keys[0] if keys else None, width, height)
+    if box is None or len(keys) < 2:
+        return box, None
+    w, h, _, _ = box
+    xs = [min(max(k.cx * width - w / 2, 0.0), width - w) for k in keys]
+    ys = [min(max(k.cy * height - h / 2, 0.0), height - h) for k in keys]
+    if max(xs) - min(xs) < 0.5 and max(ys) - min(ys) < 0.5:
+        return (w, h, int(round(xs[0])), int(round(ys[0]))), None
+    ts = [k.t - show0 for k in keys]
+
+    def expr(vals: list[float], hi: float) -> str:
+        terms = [f"{vals[0]:.2f}"]
+        for j in range(len(vals) - 1):
+            d = ts[j + 1] - ts[j]
+            if d <= 1e-6 or abs(vals[j + 1] - vals[j]) < 1e-3:
+                continue
+            terms.append(f"{(vals[j + 1] - vals[j]) / d:+.4f}*clip(t-{ts[j]:.4f},0,{d:.4f})")
+        return f"clip({''.join(terms)},0,{hi:.0f})"
+    return box, (expr(xs, width - w), expr(ys, height - h))
+
+
 def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
               sources: dict[str, c.Source]) -> tuple[list[CutPlan], Span, list[int]]:
     ks = frame_bounds(edit)
@@ -95,8 +124,8 @@ def plan_cuts(conn: sqlite3.Connection, root: Path, edit: c.Edit,
         move = (x.picture_start_t if x.picture_start_t is not None else x.start_t) - x.start_t
         span = covered_span(conn, root, src, show + move, show + move + n / OUT_FPS,
                             x.start_t + move, x.end_t + move)
-        cuts.append(CutPlan(src, span, n, ks[i], crop_box(x.crop[0] if x.crop else None,
-                                                          src.width, src.height)))
+        box, motion = crop_track(x.crop, src.width, src.height, show)
+        cuts.append(CutPlan(src, span, n, ks[i], box, motion))
     audio = sources.get(edit.audio_source_id)
     if audio is None:
         raise ClipError(f"Sursa de sunet „{edit.audio_source_id}” nu e în seară.")
@@ -120,6 +149,13 @@ def covered_span(conn: sqlite3.Connection, root: Path, src: c.Source, a: float, 
     return Span(span.files, span.src_start - (lo - a), span.src_end + (b - hi))
 
 
+def _scaler(cp: CutPlan) -> str:
+    """A9: a virtual framing (crop shorter than the picture) is enlarged with
+    lanczos, a little sharper than bicubic at 4x; the standard crop keeps bicubic."""
+    height = getattr(cp.source, "height", None)
+    return "lanczos" if cp.crop and height and cp.crop[1] < 0.9 * height else "bicubic"
+
+
 def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
                        ass_name: str = "overlay.ass") -> list[str]:
     """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 and final.mp4."""
@@ -127,13 +163,17 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
     inputs, parts = [], []
     for i, cp in enumerate(cuts):
         s, e = cp.span.src_start, cp.span.src_end
-        crop = (f"crop={cp.crop[0]}:{cp.crop[1]}:{cp.crop[2]}:{cp.crop[3]}" if cp.crop
-                else "crop=trunc(ih*9/16/2)*2:ih")
+        if cp.crop and cp.move:  # A9: the crop follows the trajectory, frame by frame
+            crop = f"crop=w={cp.crop[0]}:h={cp.crop[1]}:x='{cp.move[0]}':y='{cp.move[1]}':exact=1"
+        else:
+            crop = (f"crop={cp.crop[0]}:{cp.crop[1]}:{cp.crop[2]}:{cp.crop[3]}" if cp.crop
+                    else "crop=trunc(ih*9/16/2)*2:ih")
         parts.append(
             f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
             f"fps={OUT_FPS}:start_time=0,tpad=stop_mode=clone:stop=2,"
             f"trim=end_frame={cp.frames},{crop},"
-            f"scale={OUT_W}:{OUT_H}:flags=bicubic,setsar=1,format=yuv420p[v{i}]")
+            f"scale={OUT_W}:{OUT_H}:flags={_scaler(cp)},"
+            f"setsar=1,format=yuv420p[v{i}]")
         inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
     a = len(cuts)
     inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in sound.files)]
@@ -232,6 +272,10 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         renamed = True
         total = time.monotonic() - t0
         timings = {"cut": round(t_cut, 2), "verify": round(t_verify, 2), "total": round(total, 2)}
+        from engine.core import db as _db
+        reframe = (_db.get_meta(conn, "reframe_s") or {}).get(edit.id)
+        if reframe is not None:  # A9: people and trajectories, at edit time (in the brain)
+            timings["reframe"] = round(float(reframe), 2)
         if now_t is not None:  # card A8, step 5: from the moment's end to the queue (show clock)
             timings["latency"] = round(now_t() - moment["end_t"], 2)
         clip = c.Clip(
