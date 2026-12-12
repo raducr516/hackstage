@@ -11,7 +11,7 @@
   profile --id CLIP --profile ugc [--new-id clip-0009]
                                             A10: the clip's moment edited again with
                                             another profile, rendered into a new clip
-The data directory is GREFIER_DATA (default data/evening). The server starts
+The data directory is GREFFIER_DATA (default data/evening). The server starts
 `clip` as a separate process; SIGTERM stops it and leaves nothing behind.
 """
 from __future__ import annotations

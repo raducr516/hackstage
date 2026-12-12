@@ -27,7 +27,7 @@ După despachetare trebuie să existe:
 ~/hackstage-date/cinestudy/Before You Accuse Me (Mix).wav
 ```
 
-Numele fișierelor nu se schimbă: presetele le caută exact așa. Pentru alt dosar, pune `export GREFIER_MEDIA=/calea/ta` înainte de comenzi; în el trebuie să fie tot dosarul `cinestudy/`.
+Numele fișierelor nu se schimbă: presetele le caută exact așa. Pentru alt dosar, pune `export GREFFIER_MEDIA=/calea/ta` înainte de comenzi; în el trebuie să fie tot dosarul `cinestudy/`.
 
 ## 2. Verifică instalarea
 
@@ -63,7 +63,7 @@ Pentru varianta completă, pune în rădăcina depozitului un fișier `.env` (e 
 
 ```
 ANTHROPIC_API_KEY=cheia-ta
-GREFIER_D8=da
+GREFFIER_D8=da
 ```
 
 Modelul folosit e Claude Opus 5.5. O seară de patru minute cu patru camere a costat la măsurătoare 1,14 $ (31 de cereri). Pleacă de pe laptop doar cadre mici din clipuri, fără sunet și fără fișierele sursă. Testele și `./smoke` nu fac niciodată apeluri, cu sau fără cheie.
@@ -86,7 +86,7 @@ Pe pagina de telefon (butonul „Telefon” din bara de sus, apoi codul QR) se p
 ## 7. O seară lungă
 
 ```sh
-GREFIER_DATA=$PWD/data/proba-lunga ./run presets/proba-lunga.json
+GREFFIER_DATA=$PWD/data/proba-lunga ./run presets/proba-lunga.json
 ```
 
 Înlănțuie cele două piese și le reia până trec 62 de minute, la viteză reală. Cere ambele arhive. Cifrele serii se scot cu `.venv/bin/python -m tools.figures --data data/proba-lunga`.

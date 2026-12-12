@@ -17,7 +17,7 @@ import {
   type EditableCue, type StyleVariant,
 } from "@/lib/subtitles";
 import { cn } from "@/lib/utils";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 
 type PreviewScale = "screen" | "phone";
 
@@ -446,11 +446,11 @@ function clipMatchesOp(c: Clip, op: PendingOp): boolean {
 }
 
 export function Subtitrari() {
-  const state = useGrefier((s) => s.state);
-  const selectedClipId = useGrefier((s) => s.selectedClipId);
-  const selectClip = useGrefier((s) => s.selectClip);
-  const lockSelection = useGrefier((s) => s.lockSelection);
-  const apply = useGrefier((s) => s.apply);
+  const state = useGreffier((s) => s.state);
+  const selectedClipId = useGreffier((s) => s.selectedClipId);
+  const selectClip = useGreffier((s) => s.selectClip);
+  const lockSelection = useGreffier((s) => s.lockSelection);
+  const apply = useGreffier((s) => s.apply);
 
   const clips = useMemo(() => (state ? [...state.clips].reverse() : []), [state]);
   const clip = useMemo(() => programClip(state, selectedClipId), [state, selectedClipId]);
@@ -808,7 +808,7 @@ export function Subtitrari() {
 
   /** Schimbă clipul doar în stare, peste versiunea lui cea mai nouă (mod exemplu sau rută lipsă). */
   const applyLocal = (clipId: string, patch: (c: Clip) => Clip) => {
-    const st = useGrefier.getState().state;
+    const st = useGreffier.getState().state;
     const c = st?.clips.find((x) => x.id === clipId);
     if (!st || !c) return;
     apply({ type: "clip.updated", seq: -1, t: st.clock.now_t ?? 0, data: patch(c) });

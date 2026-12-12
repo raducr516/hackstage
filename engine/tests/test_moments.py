@@ -205,12 +205,12 @@ def test_the_stop_reason_is_checked_before_the_content():
 
 def test_no_call_leaves_without_decision_d8(monkeypatch):
     monkeypatch.delenv(editor.NO_CALLS_ENV, raising=False)  # D8 alone must stop it too
-    monkeypatch.delenv("GREFIER_D8", raising=False)
+    monkeypatch.delenv("GREFFIER_D8", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-a-real-key")
     with pytest.raises(editor.EditorError, match="D8"):
         editor.call_live({"model": editor.MODEL})
     from engine.moments.live import resolve_mode
-    monkeypatch.setenv("GREFIER_EDITOR", "live")
+    monkeypatch.setenv("GREFFIER_EDITOR", "live")
     assert resolve_mode()[0] == "recorded"
 
 
@@ -269,7 +269,7 @@ def test_without_network_the_moment_comes_out_local(tmp_path, monkeypatch):
 
 def test_an_answer_with_a_time_in_the_future_is_refused_and_nothing_is_cut(tmp_path, monkeypatch):
     from engine.moments import live as brain_live
-    monkeypatch.setenv("GREFIER_LAST_RESORT", "0")  # A12: this ended evening has no moment on purpose
+    monkeypatch.setenv("GREFFIER_LAST_RESORT", "0")  # A12: this ended evening has no moment on purpose
     ev = _evening(tmp_path, crowd=lambda t: 0.0, now=100.0)
     b = brain_live.Brain(ev, mode="recorded")
     b.step()
@@ -361,8 +361,8 @@ def test_asta_through_the_server_gives_a_marker_moment_within_ten_seconds(tmp_pa
     from engine.moments import live as brain_live
     from engine.server.app import create_app
     ev = _evening(tmp_path, crowd=lambda t: 0.0, now=100.0)
-    monkeypatch.setenv("GREFIER_DATA", str(ev.root))
-    monkeypatch.setenv("GREFIER_LAST_RESORT", "0")  # A12: only the marker's moment here
+    monkeypatch.setenv("GREFFIER_DATA", str(ev.root))
+    monkeypatch.setenv("GREFFIER_LAST_RESORT", "0")  # A12: only the marker's moment here
     cl = TestClient(create_app("live"))
     b = brain_live.Brain(ev, mode="recorded")
     b.step()

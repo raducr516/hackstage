@@ -337,7 +337,7 @@ def capture_file(ev, src: c.Source, path: Path) -> None:
     for t in TRACKS:
         (out / t).mkdir(parents=True, exist_ok=True)
     cmd = build_command(ffmpeg_bin(), "file", str(path), 0.0, CAPTURE_RATE, out, "av",
-                        os.environ.get("GREFIER_PROXY_ENCODER", "libx264"))
+                        os.environ.get("GREFFIER_PROXY_ENCODER", "libx264"))
     (out / "command.txt").write_text(shlex.join(cmd) + "\n")
     with open(out / "ffmpeg.log", "ab") as log:
         code = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -353,7 +353,7 @@ def analyse_shots(ev, source_id: str) -> None:
     """The added camera's shots and angle (card A4), so the planner has it among
     its candidates. While the evening's shots process runs, it takes the new
     source itself; once it has ended, this process does it for this source only."""
-    if ev.worker_pid("shots") or os.environ.get("GREFIER_SHOTS", "1") == "0":
+    if ev.worker_pid("shots") or os.environ.get("GREFFIER_SHOTS", "1") == "0":
         return
     from engine.shots.live import ShotsWatcher
     w = ShotsWatcher(ev)
@@ -464,7 +464,7 @@ def spawn(root: Path, upload_id: str) -> int:
         proc = subprocess.Popen([sys.executable, "-m", "engine.capture.uploads", "process", upload_id],
                                 stdin=subprocess.DEVNULL, stdout=fh, stderr=fh,
                                 start_new_session=True,
-                                env={**os.environ, "GREFIER_DATA": str(root)})
+                                env={**os.environ, "GREFFIER_DATA": str(root)})
     return proc.pid
 
 

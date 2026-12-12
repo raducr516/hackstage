@@ -113,7 +113,7 @@ def seeing(tmp_path, monkeypatch):
     """A connection, sources and pictures without files; the API replaced by a fake."""
     import anthropic
     monkeypatch.setattr(anthropic, "Anthropic", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no real client")))
-    monkeypatch.delenv("GREFIER_NO_CALLS", raising=False)
+    monkeypatch.delenv("GREFFIER_NO_CALLS", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-for-tests")
     conn = db.connect(tmp_path / "g.db")
     srcs = [_source().model_copy(update={"id": k, "name": k}) for k in ("cam1", "cam3", "cam4")]
@@ -127,8 +127,8 @@ def seeing(tmp_path, monkeypatch):
     monkeypatch.setattr(vision, "instants", lambda a, b, every, most: [90.0, 92.0, 94.0])
     fake = _FakeClient()
     from engine.core import claude
-    monkeypatch.setenv("GREFIER_D8", "da")
-    monkeypatch.setenv("GREFIER_LEDGER", str(tmp_path / "ledger.db"))
+    monkeypatch.setenv("GREFFIER_D8", "da")
+    monkeypatch.setenv("GREFFIER_LEDGER", str(tmp_path / "ledger.db"))
     monkeypatch.setattr(claude, "make_client", lambda: fake)
     monkeypatch.setattr(claude, "_BLOCKED", None)
     claude.reset_client()
@@ -154,14 +154,14 @@ def test_vision_one_request_per_moment_stored_and_reused(seeing):
 
 def test_vision_never_calls_without_permission(seeing, monkeypatch):
     conn, srcs, fake, root = seeing
-    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFFIER_NO_CALLS", "1")
     assert vision.look(conn, root, "moment-0001", srcs, 0, 10) is None
-    monkeypatch.delenv("GREFIER_NO_CALLS")
-    monkeypatch.setenv("GREFIER_VISION", "0")
+    monkeypatch.delenv("GREFFIER_NO_CALLS")
+    monkeypatch.setenv("GREFFIER_VISION", "0")
     assert vision.look(conn, root, "moment-0001", srcs, 0, 10) is None
-    monkeypatch.delenv("GREFIER_VISION")
-    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
-    monkeypatch.setenv("GREFIER_VISION_ALLOWED", "1")  # the measuring tool's switch: never in a test
+    monkeypatch.delenv("GREFFIER_VISION")
+    monkeypatch.setenv("GREFFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFFIER_VISION_ALLOWED", "1")  # the measuring tool's switch: never in a test
     assert vision.look(conn, root, "moment-0001", srcs, 0, 10) is None
     assert fake.calls == []
 
@@ -233,7 +233,7 @@ def test_the_truth_points_on_the_stored_answers_of_an_evening():
     from pathlib import Path
     root = Path(__file__).resolve().parents[2] / "data"
     got = []
-    for d in sorted(root.glob("*/grefier.db")):
+    for d in sorted(root.glob("*/greffier.db")):
         conn = db.connect(d)
         try:
             for mid in ("moment-0001", "moment-0002"):

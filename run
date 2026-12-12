@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Pornește Grefier.
-#   ./run                                  serverul în mod exemplu (GREFIER_MODE=example)
-#   GREFIER_MODE=live ./run                serverul pe seara din GREFIER_DATA (implicit data/evening)
+# Pornește Greffier.
+#   ./run                                  serverul în mod exemplu (GREFFIER_MODE=example)
+#   GREFFIER_MODE=live ./run                serverul pe seara din GREFFIER_DATA (implicit data/evening)
 #   ./run presets/<preset>.json [--speed 4]
 #                                          o seară întreagă (A8): captura din preset, care pornește
 #                                          sincronizarea, analiza, creierul și randarea, plus serverul
 #                                          live, toate sub supraveghetor (A13: un proces căzut sau blocat e repornit);
 #                                          clipurile ajung singure în coadă. Ctrl-C oprește tot.
-# Portul: GREFIER_PORT (implicit 8701 pentru copia A).
+# Portul: GREFFIER_PORT (implicit 8701 pentru copia A).
 set -euo pipefail
 cd "$(dirname "$0")"
-PORT="${GREFIER_PORT:-8701}"
-HOST="${GREFIER_HOST:-127.0.0.1}"
+PORT="${GREFFIER_PORT:-${GREFIER_PORT:-8701}}"
+HOST="${GREFFIER_HOST:-${GREFIER_HOST:-127.0.0.1}}"
 # the environment follows the dependency list (pyproject.toml, uv.lock), offline first
 . tools/ensure_env.sh
 ensure_env
 if [ $# -gt 0 ]; then
   # A13: the supervisor starts the evening, the indexer and the server, restarts a
   # process that dies or hangs, and on Ctrl-C stops everything it started.
-  export GREFIER_MODE=live GREFIER_PORT="$PORT" GREFIER_HOST="$HOST"
+  export GREFFIER_MODE=live GREFFIER_PORT="$PORT" GREFFIER_HOST="$HOST"
   exec .venv/bin/python -m engine.core.supervisor "$@"
 fi
-MODE="${GREFIER_MODE:-example}"
-echo "Grefier: mod $MODE pe http://$HOST:$PORT (sănătate: /api/health)"
+MODE="${GREFFIER_MODE:-${GREFIER_MODE:-example}}"
+echo "Greffier: mod $MODE pe http://$HOST:$PORT (sănătate: /api/health)"
 exec .venv/bin/python -m uvicorn engine.server.app:app --host "$HOST" --port "$PORT"

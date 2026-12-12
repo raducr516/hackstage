@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
-import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
+import { getProgramPlayback, subscribeProgramPlayback, useGreffier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { createMarker, mediaUrl } from "@/lib/api";
 import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle, playbackOffsetS, programTarget } from "@/lib/derive";
@@ -19,25 +19,25 @@ const ASTA_DEBOUNCE_MS = 400;
 export function TimelinePanel() {
   // selectăm doar câmpurile necesare cronologiei, fără `clock.now_t`, `cost`, `processes`, `figures`,
   // ca evenimentele fără relevanță vizuală să nu reconstruiască scena sincron
-  const hasState = useGrefier((s) => s.state != null);
-  const shots = useGrefier((s) => s.state?.shots);
-  const moments = useGrefier((s) => s.state?.moments);
-  const journal = useGrefier((s) => s.state?.journal);
-  const signals = useGrefier((s) => s.state?.signals);
-  const beats = useGrefier((s) => s.state?.beats);
-  const sources = useGrefier((s) => s.state?.sources);
-  const clips = useGrefier((s) => s.state?.clips);
-  const edits = useGrefier((s) => s.state?.edits);
-  const startedAt = useGrefier((s) => s.state?.clock.started_at ?? "");
-  const clockMode = useGrefier((s) => s.state?.clock.mode ?? "example");
+  const hasState = useGreffier((s) => s.state != null);
+  const shots = useGreffier((s) => s.state?.shots);
+  const moments = useGreffier((s) => s.state?.moments);
+  const journal = useGreffier((s) => s.state?.journal);
+  const signals = useGreffier((s) => s.state?.signals);
+  const beats = useGreffier((s) => s.state?.beats);
+  const sources = useGreffier((s) => s.state?.sources);
+  const clips = useGreffier((s) => s.state?.clips);
+  const edits = useGreffier((s) => s.state?.edits);
+  const startedAt = useGreffier((s) => s.state?.clock.started_at ?? "");
+  const clockMode = useGreffier((s) => s.state?.clock.mode ?? "example");
 
-  const selectedClipId = useGrefier((s) => s.selectedClipId);
-  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
-  const localMarkers = useGrefier((s) => s.localMarkers);
-  const programSeek = useGrefier((s) => s.programSeek);
-  const selectMoment = useGrefier((s) => s.selectMoment);
-  const seekProgram = useGrefier((s) => s.seekProgram);
-  const addLocalMarker = useGrefier((s) => s.addLocalMarker);
+  const selectedClipId = useGreffier((s) => s.selectedClipId);
+  const selectedMomentId = useGreffier((s) => s.selectedMomentId);
+  const localMarkers = useGreffier((s) => s.localMarkers);
+  const programSeek = useGreffier((s) => s.programSeek);
+  const selectMoment = useGreffier((s) => s.selectMoment);
+  const seekProgram = useGreffier((s) => s.seekProgram);
+  const addLocalMarker = useGreffier((s) => s.addLocalMarker);
   const [astaNote, setAstaNote] = useState<string | null>(null);
   const [astaBusy, setAstaBusy] = useState(false);
   const astaInFlightRef = useRef(false);
@@ -48,7 +48,7 @@ export function TimelinePanel() {
     const nowMs = Date.now();
     if (astaInFlightRef.current) return;
     if (nowMs - astaLastTriggerRef.current < ASTA_DEBOUNCE_MS) return;
-    const cur = useGrefier.getState().state;
+    const cur = useGreffier.getState().state;
     if (!cur) return;
     astaLastTriggerRef.current = nowMs;
     const t = cur.clock.now_t;
@@ -65,7 +65,7 @@ export function TimelinePanel() {
     try {
       const res = await createMarker({ t, note: "Asta!" }, controller.signal);
       if (controller.signal.aborted) return;
-      if (useGrefier.getState().state?.clock.started_at !== reqStartedAt) return;
+      if (useGreffier.getState().state?.clock.started_at !== reqStartedAt) return;
       if ("fallback" in res) {
         addLocalMarker(t, "Asta!");
         setAstaNote("Marcaj local (server fără /api/markers)");
@@ -74,7 +74,7 @@ export function TimelinePanel() {
       }
     } catch (e) {
       if (controller.signal.aborted) return;
-      if (useGrefier.getState().state?.clock.started_at !== reqStartedAt) return;
+      if (useGreffier.getState().state?.clock.started_at !== reqStartedAt) return;
       setAstaNote((e as Error).message);
     } finally {
       if (astaAbortRef.current === controller) {
@@ -208,7 +208,7 @@ export function TimelinePanel() {
     const canvas = canvasRef.current;
     if (!canvas || !scene || !hasState || size.w <= 0 || canvasH <= 0) return;
 
-    const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
+    const nowT = useGreffier.getState().state?.clock.now_t ?? 0;
     const effectiveEnd = effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end;
     if (autoFitRef.current) {
       viewRef.current = fitView(scene.start, effectiveEnd, size.w, effectiveMode === "clip" ? 0.08 : 0.02);
@@ -310,8 +310,8 @@ export function TimelinePanel() {
 
   // redesenăm în rAF când avansează ceasul serii (`clock.now_t`), fără să reconstruim scena
   useEffect(() => {
-    let lastNow = useGrefier.getState().state?.clock.now_t;
-    return useGrefier.subscribe((s) => {
+    let lastNow = useGreffier.getState().state?.clock.now_t;
+    return useGreffier.subscribe((s) => {
       const nextNow = s.state?.clock.now_t;
       if (nextNow !== lastNow) {
         lastNow = nextNow;
@@ -505,7 +505,7 @@ export function TimelinePanel() {
 
   const fitAll = () => {
     if (!scene || size.w <= 0) return;
-    const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
+    const nowT = useGreffier.getState().state?.clock.now_t ?? 0;
     const effectiveEnd = effectiveMode === "evening" ? Math.max(scene.end, nowT) : scene.end;
     autoFitRef.current = true;
     viewRef.current = fitView(scene.start, effectiveEnd, size.w, effectiveMode === "clip" ? 0.08 : 0.02);
@@ -517,7 +517,7 @@ export function TimelinePanel() {
     if (!import.meta.env.DEV) return;
     (window as unknown as { __timeline?: unknown }).__timeline = {
       getState: () => {
-        const nowT = useGrefier.getState().state?.clock.now_t ?? 0;
+        const nowT = useGreffier.getState().state?.clock.now_t ?? 0;
         const pbOffset = playbackOffsetS(getProgramPlayback(), clip, edit);
         const playhead = scene
           ? (effectiveMode === "clip"

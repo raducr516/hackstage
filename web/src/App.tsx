@@ -15,10 +15,10 @@ import { programTarget } from "@/lib/derive";
 import { useProjectorFullscreen } from "@/lib/fullscreen";
 import { hasOpenModal, isEditableTarget, TAB_BY_KEY } from "@/lib/hotkeys";
 import { connect } from "@/lib/live";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 
 function stepSelectedClip(delta: 1 | -1): void {
-  const store = useGrefier.getState();
+  const store = useGreffier.getState();
   const state = store.state;
   if (!state || state.clips.length === 0) return;
   // Ordinea din panoul „Clipurile serii”: cel mai nou sus.

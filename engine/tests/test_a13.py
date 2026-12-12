@@ -24,7 +24,7 @@ def _sleeper(seconds: float) -> subprocess.Popen:
 def test_a_new_evening_waits_for_the_clip_being_rendered(tmp_path, monkeypatch):
     """A new evening used to move the render's temporary folder away and empty the
     tables while the clip was being made; now it waits for that render."""
-    monkeypatch.setenv("GREFIER_RENDER_WAIT_S", "5")
+    monkeypatch.setenv("GREFFIER_RENDER_WAIT_S", "5")
     ev = Evening(tmp_path / "ev")
     worker = _sleeper(1.0)
     tmp = store.clips_dir(ev.root) / (store.TMP_PREFIX + "clip-0001")
@@ -40,7 +40,7 @@ def test_a_new_evening_waits_for_the_clip_being_rendered(tmp_path, monkeypatch):
 
 
 def test_a_new_evening_is_refused_while_a_render_does_not_end(tmp_path, monkeypatch):
-    monkeypatch.setenv("GREFIER_RENDER_WAIT_S", "0.5")
+    monkeypatch.setenv("GREFFIER_RENDER_WAIT_S", "0.5")
     ev = Evening(tmp_path / "ev")
     worker = _sleeper(30)
     try:

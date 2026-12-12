@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPLAYED = ROOT / "docs" / "adevar" / "exemplu.reluate.json"
 RESOLUTIONS = [(1920, 1080), (1440, 900)]
 
-READY_JS = ("() => { const s = window.__grefier?.getState().state; return !!s && s.moments.length === 2"
+READY_JS = ("() => { const s = window.__greffier?.getState().state; return !!s && s.moments.length === 2"
             " && s.clips.length === 3 && s.clock.now_t >= 170; }")
 
 
@@ -99,7 +99,7 @@ def _no_jargon(page):
 
 PUSH_JS = r"""
 (o) => {
-  const g = window.__grefier.getState();
+  const g = window.__greffier.getState();
   const b = g.state;
   const st = { ...b, ...o.state, clock: { ...b.clock, ...(o.clock || {}) } };
   g.apply({ type: 'hello', seq: 0, t: st.clock.now_t, data: st });
@@ -115,7 +115,7 @@ def _moment(mid: str, start: float, peak: float, end: float, status: str) -> dic
 
 def _write_map(tmp_path, name: str, duration: float, intervals: list[tuple[float, float, float]], note: str = "") -> Path:
     f = tmp_path / name
-    f.write_text(json.dumps({"format": "grefier-replayed/1", "video": "x.mp4", "duration_s": duration,
+    f.write_text(json.dumps({"format": "greffier-replayed/1", "video": "x.mp4", "duration_s": duration,
                              "url": "https://example.org/v", "accessed": "2026-12-12", "note": note,
                              "intervals": [{"start_s": a, "end_s": b, "intensity": v} for a, b, v in intervals]}))
     return f
@@ -220,11 +220,11 @@ def test_overlap_with_example_map(app_url):  # noqa: F811
 def test_rejected_file_and_real_map(app_url, tmp_path):  # noqa: F811
     pw = pytest.importorskip("playwright.sync_api")
     bad = tmp_path / "rau.reluate.json"
-    bad.write_text(json.dumps({"format": "grefier-replayed/1", "duration_s": 100,
+    bad.write_text(json.dumps({"format": "greffier-replayed/1", "duration_s": 100,
                                "intervals": [{"start_s": 10, "end_s": 30, "intensity": 0.5},
                                              {"start_s": 20, "end_s": 40, "intensity": 0.9}]}))
     real = tmp_path / "real.reluate.json"  # formă de fișier real: fără „exemplu” în notă sau adresă
-    real.write_text(json.dumps({"format": "grefier-replayed/1", "video": "x.mp4", "duration_s": 180,
+    real.write_text(json.dumps({"format": "greffier-replayed/1", "video": "x.mp4", "duration_s": 180,
                                 "url": "https://example.org/v", "accessed": "2026-12-12", "note": "",
                                 "intervals": [{"start_s": 85, "end_s": 95, "intensity": 1.0}]}))
     with pw.sync_playwright() as p:
@@ -250,7 +250,7 @@ def test_rejected_file_and_real_map(app_url, tmp_path):  # noqa: F811
 
 EMPTY_LIVE_JS = r"""
 () => {
-  const g = window.__grefier.getState();
+  const g = window.__greffier.getState();
   const b = g.state;
   const st = { ...b, clock: { ...b.clock, mode: 'live', now_t: 12 }, moments: [], clips: [], edits: [], journal: [],
     figures: { sources: 0, shots: 0, journal_lines: 0, moments: 0, clips_ready: 0, clips_review: 0, clips_approved: 0,
@@ -278,7 +278,7 @@ def test_states_without_data(app_url):  # noqa: F811
             page.screenshot(path=str(SHOTS / f"cifre-gol-live-{width}x{height}.png"))
             assert not bad, bad
             # fără stare deloc
-            page.evaluate("() => window.__grefier.setState({ state: null })")
+            page.evaluate("() => window.__greffier.setState({ state: null })")
             page.wait_for_selector("[data-testid=figures-missing]")
             assert page.get_by_test_id("figures-origin").get_attribute("title") == "none"
             assert page.locator("[data-testid=fig-tile]").count() == 0
@@ -412,6 +412,6 @@ def test_regression_map_belongs_to_one_evening(app_url, tmp_path):  # noqa: F811
         page.evaluate(PUSH_JS, {"clock": {"started_at": "2026-12-12T23:30:00+02:00"}})
         page.wait_for_function("document.querySelector('[data-testid=overlap-body]')?.dataset.replayedKind === 'none'")
         assert page.get_by_test_id("replayed-offset").input_value() == "0"
-        assert page.evaluate("() => sessionStorage.getItem('grefier.cifre.replayed')") is None
+        assert page.evaluate("() => sessionStorage.getItem('greffier.cifre.replayed')") is None
         assert not errors, errors
         browser.close()

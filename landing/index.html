@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greffier · De la concert la clip vertical</title>
+<meta name="description" content="Greffier sincronizează camerele, găsește momentele din concert și montează clipuri verticale. Tu alegi ce publici.">
+<link rel="preload" href="assets/news.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script defer src="page.js"></script>
+<script defer src="motion.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="brand" viewBox="0 0 64 64"><path fill="#f3c625" d="M3 9h23L3 48zm0 46L30 9h16L19 55zm21 0L51 9h10v46z"/></symbol>
+<radialGradient id="sun" cx="25%" cy="102%" r="110%"><stop stop-color="#ffd850"/><stop offset=".34" stop-color="#ff6826"/><stop offset=".7" stop-color="#f51f71"/><stop offset="1" stop-color="#843ce5"/></radialGradient>
+<symbol id="ig" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="17" fill="url(#sun)"/><g stroke="white" fill="none" stroke-width="4"><rect x="12" y="12" width="40" height="40" rx="12"/><circle cx="32" cy="32" r="10"/></g><circle cx="44" cy="20" r="3" fill="white"/></symbol>
+<symbol id="yt" viewBox="0 0 64 64"><rect x="1" y="10" width="62" height="44" rx="12" fill="#f00"/><path fill="white" d="M26 22v20l18-10z"/></symbol>
+<path id="note" d="M34 10h8q1 11 12 12v9q-7 0-12-5v15a15 15 0 1 1-17-15v9a6 6 0 1 0 9 6z"/>
+<symbol id="tt" viewBox="0 0 64 64"><rect x="2" y="2" width="60" height="60" rx="15" fill="#111"/><use href="#note" fill="#ff1656" x="2" y="2"/><use href="#note" fill="#00f5ef" x="-2" y="-1"/><use href="#note" fill="white"/></symbol>
+</defs></svg>
+<button class="theme" aria-label="Schimbă tema" title="Schimbă tema">◐</button>
+<main>
+<section class="hero" id="sus">
+<div class="orbit" aria-hidden="true">
+ <div class="tile shot a"></div><div class="tile icon b"><svg><use href="#tt"/></svg></div>
+ <div class="tile card c"><small><svg><use href="#yt"/></svg> YouTube</small>Cameră scenă <b>Sincronizată</b></div>
+ <div class="tile icon d">♫</div><div class="tile shot e"></div>
+ <div class="tile card f"><small><svg><use href="#ig"/></svg> Instagram</small><strong>Când a picat drop-ul</strong><span>00:32 &nbsp;–&nbsp; 00:52</span><div class="wave"></div></div>
+ <div class="tile card g"><small><svg><use href="#tt"/></svg> TikTok</small>Clip vertical <b>Gata de aprobat</b></div>
+ <div class="tile icon h"><svg><use href="#yt"/></svg></div>
+ <div class="tile shot i"></div><div class="tile icon j"><svg><use href="#ig"/></svg></div>
+ <div class="tile card k">Publicul cântă <b>Scor &nbsp; 84/100</b></div>
+ <div class="tile card l">● &nbsp; Montaj <b>3 cadre · 20 secunde</b><div class="wave"></div></div>
+ <div class="tile icon m"><svg><use href="#brand"/></svg></div>
+ <div class="tile card n">Format <b>9:16 &nbsp; ↗</b></div>
+ <div class="tile shot o"></div><div class="tile shot q"></div>
+</div>
+<div class="center">
+<h1 aria-label="Greffier montează. Tu publici pe Instagram, TikTok sau YouTube."><span><svg><use href="#brand"/></svg>Greffier montează.</span><span>Tu publici pe</span><span class="rotate" aria-hidden="true"><span class="type"><span class="logos"><svg><use href="#ig"/></svg></span><span class="word">Instagram.</span></span></span></h1>
+<div class="actions"><a class="pill" href="#demo">Vezi demo <span>→</span></a><a href="#cum"><i></i><i></i>Cum funcționează</a></div>
+</div>
+</section>
+<section id="demo">
+<div class="sticky"><div class="wrap">
+<h2>Patru camere, un singur refren.<br><em>Ce cadru alegi?</em></h2>
+<p>Alege un unghi sau urmărește montajul automat în această simulare.</p>
+<div class="console">
+<div class="monitor"><div class="screen"><small>● &nbsp; CAM 01</small><strong>Toată sala cântă</strong></div><div class="hardware">Greffier <span>◉ ◉ ◉</span></div></div>
+<div class="controls">
+<button data-cam="0">Scenă<img src="assets/stage.jpg" alt=""></button>
+<button data-cam="1">Public<img src="assets/crowd.jpg" alt=""></button>
+<button data-cam="2">Plan larg<img src="assets/live.jpg" alt=""></button>
+<button data-cam="3">Trupă<img src="assets/artist.jpg" alt=""></button>
+<div class="sequence"><button class="play">▶ Pornește montajul</button><div class="wave"></div></div>
+</div></div>
+</div></div>
+</section>
+<section class="wrap space" id="cum">
+<h2>Concertul continuă.<br>Primul clip e deja la montaj.</h2>
+<p>Deschide fiecare captură pentru a vedea interfața Greffier cu date de exemplu.</p>
+<div class="grid">
+<button><b>01 &nbsp; Detectare</b><h3>Unde a explodat sala?</h3><p>Vezi cum se schimbă energia muzicii și reacția publicului. Alege momentul care merită păstrat.</p><img src="assets/02-detectare.png" alt="Detectare"></button>
+<button><b>02 &nbsp; Subtitrări</b><h3>Fiecare vers, la timp.</h3><p>Corectezi textul și îi ajustezi poziția înainte să apară peste imagine.</p><img src="assets/03-subtitrari.png" alt="Subtitrări"></button>
+<button><b>03 &nbsp; Livrare</b><h3>Tu ai ultimul cuvânt.</h3><p>Verifici clipul și drepturile surselor. Alegi ce intră în pachetul serii.</p><img src="assets/04-livrare.png" alt="Livrare"></button>
+<button><b>04 &nbsp; Cifre</b><h3>Cum a mers seara?</h3><p>Vezi câte clipuri ai obținut, cât a durat montajul și cât au costat apelurile AI.</p><img src="assets/06-cifre.png" alt="Cifre"></button>
+</div></section>
+<section class="story"><div class="wrap split"><div class="rail"><h2>De la scenă<br>la telefon.</h2></div>
+<div class="steps">
+<article><b>Înainte de concert</b><h3>Pregătești camerele.</h3><p>Greffier aliniază filmările după sunet. Poți porni și cu o singură transmisie deja montată.</p></article>
+<article><b>În timpul piesei</b><h3>Greffier taie pe ritm.</h3><p>Găsește momentele intense, schimbă unghiul pe bătaie și reîncadrează subiectul pentru ecranul vertical.</p></article>
+<article><b>Înainte de publicare</b><h3>Vezi de ce a ales cadrul.</h3><p>Verifici motivul fiecărei tăieturi, ajustezi montajul și aprobi clipul. Publicarea rămâne la tine.</p></article>
+</div></div></section>
+<section class="wrap space split"><h2>Întrebări<br>frecvente.</h2>
+<div>
+<details><summary>Am nevoie de patru camere?</summary><p>Ajunge și o singură filmare. Cu mai multe camere, Greffier poate alterna prim-planul artistului cu reacția publicului.</p></details>
+<details><summary>Pot lucra fără internet?</summary><p>Detectarea locală și montajul pot rula pe laptop cu modelele deja descărcate. Analiza prin Claude are nevoie de o conexiune.</p></details>
+<details><summary>Cine aprobă clipurile?</summary><p>Editorul decide ce pleacă mai departe. Greffier afișează scorul, observațiile și sursele folosite.</p></details>
+<details><summary>Pot publica direct pe Instagram?</summary><p>Greffier pregătește clipul vertical și textul pentru postare. Tu le publici din contul tău, după verificarea drepturilor.</p></details>
+<details><summary>Ce văd în demo?</summary><p>Selectorul de camere simulează un montaj cu fotografii de concert. Capturile de ecran provin din aplicația Greffier în modul exemplu.</p></details>
+</div></section>
+<section class="closing"><h2>Mai vrei un bis?</h2><a class="pill" href="#demo">Reia demo-ul <span>→</span></a></section>
+</main>
+<footer><canvas aria-label="Greffier"></canvas><div>Greffier © 2026 <a href="#sus">Înapoi sus ↑</a></div></footer>
+<dialog id="start">
+<button aria-label="Închide">×</button>
+<strong><svg><use href="#brand"/></svg> Cu ce unghi începem?</strong>
+<div class="choices"></div>
+<small>Simulare de montaj cu fotografii de concert</small>
+</dialog>
+<dialog id="gallery"><button aria-label="Închide">×</button><img src="assets/02-detectare.png" alt="Detectare"></dialog>
+</body></html>

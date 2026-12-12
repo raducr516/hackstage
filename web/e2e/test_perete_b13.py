@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RESOLUTIONS = [(1920, 1080), (1440, 900)]
 
 READY_JS = (
-    "() => { const s = window.__grefier?.getState().state; return !!s && s.moments.length === 2"
+    "() => { const s = window.__greffier?.getState().state; return !!s && s.moments.length === 2"
     " && s.clips.length === 3 && s.clock.now_t >= 170; }"
 )
 
@@ -64,7 +64,7 @@ def _no_jargon(page, selector="main"):
 def _push_state(page, patch: dict):
     page.evaluate(
         """(patch) => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const base = g.state;
           const next = {
             ...base,
@@ -241,7 +241,7 @@ def test_perete_filter_sort_preview_montaj_and_live_ws(app_url):  # noqa: F811
             }
             page.evaluate(
                 """(clip) => {
-                  window.__grefier.getState().apply({
+                  window.__greffier.getState().apply({
                     type: 'clip.created', seq: 500, t: 185, data: clip
                   });
                 }""",
@@ -253,7 +253,7 @@ def test_perete_filter_sort_preview_montaj_and_live_ws(app_url):  # noqa: F811
 
             page.evaluate(
                 """(clip) => {
-                  window.__grefier.getState().apply({
+                  window.__greffier.getState().apply({
                     type: 'clip.updated', seq: 501, t: 186, data: { ...clip, status: 'approved' }
                   });
                 }""",
@@ -287,7 +287,7 @@ def test_perete_filter_sort_preview_montaj_and_live_ws(app_url):  # noqa: F811
             page.get_by_test_id("wall-tile").first.click()
             page.get_by_test_id("preview-open-montaj-btn").click()
             page.wait_for_url("**/montaj")
-            selected_in_store = page.evaluate("() => window.__grefier.getState().selectedClipId")
+            selected_in_store = page.evaluate("() => window.__greffier.getState().selectedClipId")
             assert selected_in_store == "clip-ws-live"
 
             assert not errors
@@ -395,7 +395,7 @@ def test_perete_empty_and_offline_states(app_url):  # noqa: F811
             # Fără server (state = null)
             page.evaluate(
                 """() => {
-                  window.__grefier.setState({ state: null, link: 'closed', lastError: 'Serverul nu răspunde.' });
+                  window.__greffier.setState({ state: null, link: 'closed', lastError: 'Serverul nu răspunde.' });
                 }""",
             )
             page.wait_for_timeout(100)

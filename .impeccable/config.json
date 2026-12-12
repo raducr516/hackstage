@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "docs/prezentare/greffier-juriu.html"
+        ],
+        "createdAt": "2026-12-12T18:34:31.279Z",
+        "reason": "Full-width horizontal list rules (border-top/bottom on .rows, .stats, .foot) copy the ruled numbered list from the reference image Tudor supplied; not one-sided card accents"
+      }
+    ]
+  }
+}

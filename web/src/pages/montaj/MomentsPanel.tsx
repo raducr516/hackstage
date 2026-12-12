@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Sparkles } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -119,10 +119,10 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
 /** Lista fazelor serii (cele mai noi sus) + Cartonașul fazei active (B5). */
 export function MomentsPanel() {
   const [expanded, setExpanded] = useState(false);
-  const rawMoments = useGrefier((s) => s.state?.moments);
-  const clock = useGrefier((s) => s.state?.clock);
-  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
-  const selectMoment = useGrefier((s) => s.selectMoment);
+  const rawMoments = useGreffier((s) => s.state?.moments);
+  const clock = useGreffier((s) => s.state?.clock);
+  const selectedMomentId = useGreffier((s) => s.selectedMomentId);
+  const selectMoment = useGreffier((s) => s.selectMoment);
 
   const moments = useMemo(() => (rawMoments ? [...rawMoments].reverse() : []), [rawMoments]);
   const current = useMemo(

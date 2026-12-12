@@ -353,7 +353,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     try:  # card A2, step 1: without ffmpeg-full the application stops here
         check_render_tools()
     except RenderToolsError as exc:
-        print(f"Grefier nu pornește: {exc}", file=sys.stderr)
+        print(f"Greffier nu pornește: {exc}", file=sys.stderr)
         raise SystemExit(3) from exc
     view = LiveView()
     store.sweep_temp(view.root)
@@ -456,7 +456,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     def _spawn(args: list[str]) -> int:
         """A render worker; OSError when its log or its process cannot start (the
         log is closed either way)."""
-        env = {**os.environ, "GREFIER_DATA": str(view.root)}
+        env = {**os.environ, "GREFFIER_DATA": str(view.root)}
         with open(view.root / "render.log", "ab") as log:
             proc = subprocess.Popen([sys.executable, "-m", "engine.render", *args], cwd=ROOT,
                                     env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -600,7 +600,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         req, _ = chat_store.add_request(view.ev.conn, text.strip(), clip_id, moment_id,
                                         "Am primit cererea; lucrez la ea.")
         try:
-            env = {**os.environ, "GREFIER_DATA": str(view.root)}
+            env = {**os.environ, "GREFFIER_DATA": str(view.root)}
             log = open(view.root / "chat.log", "ab")
             proc = subprocess.Popen([sys.executable, "-m", "engine.chat", "run", req.id], cwd=ROOT, env=env,
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
@@ -722,7 +722,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         up = up_store.save(view.ev.conn, cur.model_copy(update={
             "status": c.UploadStatus.checking, "bytes_received": got,
             "message": "Primit; se verifică filmarea."}))
-        if os.environ.get("GREFIER_UPLOAD_PROCESS", "1") != "0":
+        if os.environ.get("GREFFIER_UPLOAD_PROCESS", "1") != "0":
             up_store.spawn(view.root, upload_id)
         return JSONResponse(status_code=202, content=up.model_dump(mode="json"))
 

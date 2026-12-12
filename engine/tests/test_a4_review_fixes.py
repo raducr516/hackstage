@@ -114,9 +114,9 @@ def test_sync_worker_clears_its_pid_on_exit(tmp_path):
     from engine.sync.__main__ import main
     ev = evening_with_source(tmp_path / "ev")
     db.set_meta(ev.conn, "sync_pid", {"pid": os.getpid(), "started": "x"})
-    os.environ["GREFIER_DATA"] = str(ev.root)
+    os.environ["GREFFIER_DATA"] = str(ev.root)
     try:
         assert main(["watch"]) == 0  # no evening started: returns at once
     finally:
-        del os.environ["GREFIER_DATA"]
+        del os.environ["GREFFIER_DATA"]
     assert db.get_meta(ev.conn, "sync_pid") is None

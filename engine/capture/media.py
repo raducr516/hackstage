@@ -15,7 +15,7 @@ PREP_HINT = "Pregătiți fișierul cu unealta din tools/ (blocul B0): H.264 cu A
 
 def ffmpeg_bin() -> str:
     """ffmpeg-full is keg-only; never fall back to the ffmpeg on PATH."""
-    return os.environ.get("GREFIER_FFMPEG", DEFAULT_FFMPEG)
+    return os.environ.get("GREFFIER_FFMPEG", DEFAULT_FFMPEG)
 
 
 def ffprobe_bin() -> str:

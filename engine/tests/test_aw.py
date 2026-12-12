@@ -57,10 +57,10 @@ def live(tmp_path, monkeypatch):
     import anthropic
     monkeypatch.setattr(anthropic, "Anthropic",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("no real client")))
-    monkeypatch.delenv("GREFIER_NO_CALLS", raising=False)
-    monkeypatch.setenv("GREFIER_D8", "da")
+    monkeypatch.delenv("GREFFIER_NO_CALLS", raising=False)
+    monkeypatch.setenv("GREFFIER_D8", "da")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key-for-tests")
-    monkeypatch.setenv("GREFIER_LEDGER", str(tmp_path / "ledger.db"))
+    monkeypatch.setenv("GREFFIER_LEDGER", str(tmp_path / "ledger.db"))
     monkeypatch.setattr(claude, "_BLOCKED", None)
     fake = FakeClient()
     monkeypatch.setattr(claude, "make_client", lambda: fake)
@@ -145,15 +145,15 @@ def test_a_failed_ledger_write_blocks_every_further_call(live, monkeypatch):
 
 
 def test_no_call_without_the_switches(live, monkeypatch):
-    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFFIER_NO_CALLS", "1")
     assert not claude.allowed("judge")[0]
     monkeypatch.setenv(claude.OPT_IN_ENV, "1")   # the measuring tool's typed switch: never in pytest
     assert not claude.allowed("judge")[0]
-    monkeypatch.delenv("GREFIER_NO_CALLS")
-    monkeypatch.setenv("GREFIER_D8", "nu")
+    monkeypatch.delenv("GREFFIER_NO_CALLS")
+    monkeypatch.setenv("GREFFIER_D8", "nu")
     assert "D8" in claude.allowed("judge")[1]
-    monkeypatch.setenv("GREFIER_D8", "da")
-    monkeypatch.setenv("GREFIER_JUDGE", "0")
+    monkeypatch.setenv("GREFFIER_D8", "da")
+    monkeypatch.setenv("GREFFIER_JUDGE", "0")
     assert not claude.allowed("judge")[0] and claude.allowed("vision")[0]
     assert live.calls == []
 
@@ -479,7 +479,7 @@ def test_without_calls_every_clip_passes_unchecked_and_nothing_leaves(tmp_path, 
     ev = _evening(tmp_path)
     made = []
     monkeypatch.setattr(render_edit, "render_edit", _fake_render(made))
-    for env in ({"GREFIER_NO_CALLS": "1"}, {"GREFIER_NO_CALLS": "", "GREFIER_D8": "da",
+    for env in ({"GREFFIER_NO_CALLS": "1"}, {"GREFFIER_NO_CALLS": "", "GREFFIER_D8": "da",
                                             "ANTHROPIC_API_KEY": ""}):
         for k, v in env.items():
             monkeypatch.setenv(k, v)

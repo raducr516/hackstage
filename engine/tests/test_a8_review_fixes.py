@@ -21,9 +21,9 @@ def _pytest_real_call_tests(extra_env: dict, args: list[str] = ()) -> str:
     """The two real-call tests, in a pytest whose environment carries D8 "da" and a
     key. The SDK, if installed, would talk to a dead local port, so even a
     broken gate sends nothing out of the laptop."""
-    env = {**os.environ, "GREFIER_D8": "da", "ANTHROPIC_API_KEY": "sk-ant-not-a-real-key",
+    env = {**os.environ, "GREFFIER_D8": "da", "ANTHROPIC_API_KEY": "sk-ant-not-a-real-key",
            "ANTHROPIC_BASE_URL": "http://127.0.0.1:9", **extra_env}
-    env.pop("GREFIER_NO_CALLS", None)  # as a fresh shell would have it
+    env.pop("GREFFIER_NO_CALLS", None)  # as a fresh shell would have it
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rs",
                           "engine/tests/test_moments.py", "-k", "cache or latency", *args],
                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
@@ -44,7 +44,7 @@ def test_the_switch_from_the_environment_does_not_count():
 
 
 def test_smoke_and_measuring_tools_force_recorded_answers():
-    """GREFIER_EDITOR=live with D8 and a key in the shell: the short test and the
+    """GREFFIER_EDITOR=live with D8 and a key in the shell: the short test and the
     measuring tools still run on recorded answers, and so does every process
     they start (the brain inherits the environment)."""
     for tool in ("tools.smoke_c1", "tools.measure_moments", "tools.measure_edit"):
@@ -53,9 +53,9 @@ def test_smoke_and_measuring_tools_force_recorded_answers():
                 "print(resolve_mode()[0], os.environ.get('ANTHROPIC_API_KEY'), "
                 "subprocess.run([sys.executable, '-c', 'from engine.moments.live import resolve_mode; "
                 "print(resolve_mode()[0])'], capture_output=True, text=True).stdout.strip())")
-        env = {**os.environ, "GREFIER_D8": "da", "ANTHROPIC_API_KEY": "sk-ant-not-a-real-key",
-               "GREFIER_EDITOR": "live"}
-        env.pop("GREFIER_NO_CALLS", None)
+        env = {**os.environ, "GREFFIER_D8": "da", "ANTHROPIC_API_KEY": "sk-ant-not-a-real-key",
+               "GREFFIER_EDITOR": "live"}
+        env.pop("GREFFIER_NO_CALLS", None)
         out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True,
                              text=True, timeout=60)
         assert out.stdout.split() == ["recorded", "None", "recorded"], (tool, out.stdout, out.stderr)
@@ -64,7 +64,7 @@ def test_smoke_and_measuring_tools_force_recorded_answers():
 def test_the_test_run_itself_cannot_call():
     from engine.moments import editor
     assert not editor.live_allowed()[0]
-    assert os.environ.get("ANTHROPIC_API_KEY") is None and os.environ.get("GREFIER_NO_CALLS") == "1"
+    assert os.environ.get("ANTHROPIC_API_KEY") is None and os.environ.get("GREFFIER_NO_CALLS") == "1"
 
 
 # ---------------------------------------------------------------- a6 nr. 2: continuous coverage

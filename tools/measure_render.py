@@ -39,6 +39,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 
 # never a paid call from a measurement (review A6, no. 1)
+from engine.core.db import evening_path
 from engine.moments.editor import force_offline  # noqa: E402
 
 force_offline()
@@ -251,7 +252,7 @@ def main(argv=None) -> int:
     if a.vision:  # typed for this run: vision and judge (engine/core/claude.py); D8 "da" for it
         from engine.core import claude
         os.environ[claude.OPT_IN_ENV] = "1"
-        os.environ["GREFIER_D8"] = "da"
+        os.environ["GREFFIER_D8"] = "da"
     if a.preset:
         preset = json.loads(Path(a.preset).read_text(encoding="utf-8"))
         preset["name"] = "măsurare A8 " + preset.get("name", Path(a.preset).stem)
@@ -273,8 +274,8 @@ def main(argv=None) -> int:
     data.parent.mkdir(parents=True, exist_ok=True)
     pf = data.parent / f"{data.name}.preset.json"
     pf.write_text(json.dumps(preset, ensure_ascii=False))
-    env = {**os.environ, "GREFIER_DATA": str(data), "GREFIER_SYNC": "1", "GREFIER_SHOTS": "1",
-           "GREFIER_AUDIO": "1", "GREFIER_BRAIN": "1", "GREFIER_RENDER": "1"}
+    env = {**os.environ, "GREFFIER_DATA": str(data), "GREFFIER_SYNC": "1", "GREFFIER_SHOTS": "1",
+           "GREFFIER_AUDIO": "1", "GREFFIER_BRAIN": "1", "GREFFIER_RENDER": "1"}
     py = str(ROOT / ".venv" / "bin" / "python")
     t_start = time.monotonic()
     if a.again:
@@ -287,11 +288,11 @@ def main(argv=None) -> int:
     port = free_port()
     server = None
     try:
-        while not (data / "grefier.db").exists():
+        while not evening_path(data).exists():
             time.sleep(0.2)
         time.sleep(0.5)
         server = subprocess.Popen([str(ROOT / "run")], cwd=ROOT,
-                                  env={**env, "GREFIER_MODE": "live", "GREFIER_PORT": str(port)},
+                                  env={**env, "GREFFIER_MODE": "live", "GREFFIER_PORT": str(port)},
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             try:

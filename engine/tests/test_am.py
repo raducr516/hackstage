@@ -238,7 +238,7 @@ def test_a_render_failing_after_the_judgement_reads_the_stored_answers(tmp_path,
     import shutil
     from engine.judge.frames import clip_rate
     from engine.tests.test_judge import Fake
-    monkeypatch.setenv("GREFIER_JUDGE_ANSWERS", str(tmp_path / "answers.db"))
+    monkeypatch.setenv("GREFFIER_JUDGE_ANSWERS", str(tmp_path / "answers.db"))
     state = {"fail": True}
 
     def render(made):

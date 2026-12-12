@@ -55,8 +55,8 @@ def wait_http(url: str, timeout: float = 15) -> None:
 
 def chrome_path() -> str | None:
     """Playwright's headless Chrome (Chrome for Testing: has H.264 and native HLS)."""
-    if os.environ.get("GREFIER_CHROME"):
-        return os.environ["GREFIER_CHROME"]
+    if os.environ.get("GREFFIER_CHROME"):
+        return os.environ["GREFFIER_CHROME"]
     found = sorted(glob.glob(os.path.expanduser(
         "~/Library/Caches/ms-playwright/chromium_headless_shell-*/"
         "chrome-headless-shell-mac-arm64/chrome-headless-shell")))
@@ -110,7 +110,7 @@ def test_three_sources_x4_restart_and_chrome(tmp_path):
          "angle": a, "start_position_s": 120 * i}
         for i, a in enumerate(["wide", "medium", "closeup"])]}))
     data = tmp_path / "ev"
-    env = {**os.environ, "GREFIER_DATA": str(data), "GREFIER_MODE": "live"}
+    env = {**os.environ, "GREFFIER_DATA": str(data), "GREFFIER_MODE": "live"}
     port = free_port()
     base = f"http://127.0.0.1:{port}"
 

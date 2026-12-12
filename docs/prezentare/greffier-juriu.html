@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Greffier · HACKSTAGE 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* ===========================================
+   THEME
+   Paper white, ink navy, electric blue, marker yellow.
+   =========================================== */
+:root {
+  --ink: #12163f;
+  --blue: #2234d8;
+  --marker: #fbe75c;
+  --paper: #ffffff;
+  --muted: #4a4f6e;
+  --stage-bg: #e9eaf0;
+  --slide-bg: var(--paper);
+  --font: 'Archivo', sans-serif;
+  --pad-x: 112px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ===========================================
+   FIXED 16:9 STAGE (viewport-base.css, full)
+   =========================================== */
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-viewport { position: fixed; inset: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; background: var(--slide-bg, #fff); }
+.slide { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; display: block; visibility: hidden; opacity: 0; pointer-events: none; background: var(--slide-bg, #fff); }
+.slide.active, .slide.visible { visibility: visible; opacity: 1; pointer-events: auto; z-index: 1; }
+img, video, canvas, svg { max-width: 100%; max-height: 100%; }
+.deck-controls { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1000; }
+@media print {
+  html, body { width: 1920px; height: auto; overflow: visible; background: #fff; }
+  .deck-viewport { position: static; overflow: visible; background: #fff; }
+  .deck-stage { position: static; width: auto; height: auto; transform: none !important; background: none; }
+  .slide { position: relative; display: block !important; visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; width: 1920px; height: 1080px; break-after: page; page-break-after: always; }
+  .slide:last-child { break-after: auto; page-break-after: auto; }
+  .deck-controls { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.2s !important; }
+}
+
+/* ===========================================
+   BASE TYPE
+   =========================================== */
+body { font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.inner {
+  position: absolute; inset: 0; padding: 96px var(--pad-x) 64px;
+  display: grid; grid-template-rows: 1fr auto;
+}
+.display { font-weight: 900; letter-spacing: -0.045em; line-height: 0.92; }
+.display > span { display: block; }
+.blue { color: var(--blue); }
+.lede { font-size: 34px; font-weight: 500; line-height: 1.35; max-width: 30ch; }
+
+/* ===========================================
+   MARKER + HIGHLIGHT
+   .mark: rough yellow band behind headline word, sweeps in.
+   .hl: flat highlighter on a phrase inside body text.
+   =========================================== */
+.mark { position: relative; display: inline-block; white-space: nowrap; z-index: 0; padding: 0 0.12em; margin: 0 -0.06em; }
+.mark::before {
+  content: ""; position: absolute; z-index: -1;
+  left: -0.04em; right: -0.04em; top: 0.08em; bottom: -0.02em;
+  background: var(--marker);
+  clip-path: polygon(0.6% 8%, 98% 0%, 100% 88%, 97.5% 100%, 1.5% 96%, 0% 40%);
+  transform: rotate(-0.6deg) scaleX(0); transform-origin: left center;
+  transition: transform 0.7s var(--ease) 0.45s;
+}
+.slide.visible .mark::before { transform: rotate(-0.6deg) scaleX(1); }
+.hl { color: var(--ink); background: var(--marker); padding: 0 0.18em; font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* ===========================================
+   REVEAL ANIMATION (staggered on slide enter)
+   =========================================== */
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .6s var(--ease), transform .6s var(--ease); }
+.slide.visible .reveal { opacity: 1; transform: none; }
+.d1 { transition-delay: .05s } .d2 { transition-delay: .15s } .d3 { transition-delay: .25s }
+.d4 { transition-delay: .35s } .d5 { transition-delay: .45s } .d6 { transition-delay: .55s } .d7 { transition-delay: .65s }
+
+/* ===========================================
+   FOOTER: heavy rule + three short lines
+   =========================================== */
+.foot { border-top: 6px solid var(--ink); padding-top: 24px; display: grid; grid-template-columns: 1fr auto 1fr; gap: 48px; font-size: 24px; font-weight: 600; }
+.foot span:nth-child(2) { text-align: center; }
+.foot span:last-child { text-align: right; }
+
+/* ===========================================
+   RULED ROWS (shared by lists)
+   =========================================== */
+.rows > * { border-top: 4px solid var(--ink); }
+.rows > *:last-child { border-bottom: 4px solid var(--ink); }
+
+/* ===========================================
+   SCREEN FRAME: app capture with ink border + yellow offset
+   =========================================== */
+.shot { position: relative; border: 4px solid var(--ink); background: var(--ink); box-shadow: 16px 16px 0 var(--marker); }
+.shot img { display: block; width: 100%; height: auto; max-height: none; }
+.cap { font-size: 22px; font-weight: 600; margin-top: 30px; }
+
+/* === SLIDE 1: PROBLEMA === */
+.s1 .body { display: grid; grid-template-columns: 1.15fr 1fr; column-gap: 96px; align-items: center; }
+.s1 h1 { font-size: 168px; }
+.s1 .row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 30px 0 34px; }
+.s1 .k { font-size: 40px; font-weight: 800; letter-spacing: -0.02em; }
+.s1 .v { font-size: 64px; font-weight: 900; letter-spacing: -0.04em; }
+.s1 .sub { grid-column: 1 / -1; font-size: 26px; font-weight: 500; color: var(--muted); margin-top: 8px; }
+
+/* === SLIDE 2: SOLUȚIA === */
+.s2 .body { display: grid; grid-template-columns: 640px 1fr; column-gap: 88px; align-items: center; }
+.s2 h2 { font-size: 104px; margin-bottom: 44px; }
+.s2 .lede { font-size: 30px; }
+.s2 .lede + .lede { margin-top: 22px; }
+
+/* === SLIDE 3: CUM FUNCȚIONEAZĂ === */
+.s3 .body { display: grid; grid-template-columns: 0.9fr 1.1fr; column-gap: 96px; align-items: center; }
+.s3 h2 { font-size: 116px; }
+.step { display: grid; grid-template-columns: 88px 1fr; align-items: baseline; padding: 13px 0 15px; }
+.step .n { font-size: 56px; font-weight: 900; color: var(--blue); line-height: 1; }
+.step .t { font-size: 36px; font-weight: 900; letter-spacing: -0.025em; }
+.step .d { grid-column: 2; font-size: 25px; font-weight: 500; margin-top: 4px; }
+
+/* === SLIDE 4: OMUL DECIDE === */
+.s4 .body { align-content: center; display: grid; grid-template-columns: 1fr 1300px; grid-template-rows: auto auto; column-gap: 72px; }
+.s4 h2 { font-size: 104px; grid-column: 1 / -1; margin-bottom: 52px; }
+.s4 .lede { font-size: 30px; align-self: start; }
+.s4 .lede + .lede { margin-top: 22px; }
+.s4 .pair { display: grid; grid-template-columns: 1fr 262px; gap: 40px; align-items: start; }
+.s4 .copy { display: flex; flex-direction: column; }
+
+/* === SLIDE 5: DOVADA === */
+.s5 .body { align-content: center; display: grid; grid-template-columns: 1fr; grid-template-rows: auto auto; }
+.s5 h2 { font-size: 112px; grid-column: 1 / -1; margin-bottom: 56px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 96px; align-self: start; }
+.stat { padding: 22px 0 26px; }
+.stats .stat { border-top: 4px solid var(--ink); }
+.stats .stat:nth-last-child(-n+2) { border-bottom: 4px solid var(--ink); }
+.stat .v { font-size: 88px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
+.stat .l { font-size: 28px; font-weight: 500; margin-top: 12px; line-height: 1.3; }
+
+/* === SLIDE 6: APLICABILITATE === */
+.s6 .body { display: grid; grid-template-columns: 0.85fr 1.15fr; column-gap: 96px; align-items: center; }
+.s6 h2 { font-size: 112px; }
+.pill { display: grid; grid-template-columns: 88px 1fr; align-items: baseline; padding: 20px 0 24px; }
+.pill .n { font-size: 56px; font-weight: 900; color: var(--blue); line-height: 1; }
+.pill .t { font-size: 36px; font-weight: 900; letter-spacing: -0.025em; }
+.pill .d { grid-column: 2; font-size: 25px; font-weight: 500; margin-top: 6px; line-height: 1.35; }
+
+/* === SLIDE 7: DEMO === */
+.s7 .body { display: grid; align-content: center; }
+.s7 h2 { font-size: 220px; }
+.s7 .lede { font-size: 40px; max-width: 40ch; margin-top: 56px; }
+
+/* ===========================================
+   DECK CHROME (outside the slide design)
+   =========================================== */
+.deck-controls { left: auto; right: 20px; top: 16px; bottom: auto; transform: none; opacity: .25; transition: opacity .2s; display: flex; gap: 10px; align-items: center; font: 600 14px var(--font); color: var(--ink); background: rgba(255,255,255,.9); padding: 8px 14px; border: 2px solid var(--ink); }
+.deck-controls button { font: inherit; background: none; border: 0; cursor: pointer; color: var(--ink); padding: 2px 6px; }
+.edit-hotzone { position: fixed; top: 0; left: 0; width: 80px; height: 80px; z-index: 10000; }
+.edit-toggle { position: fixed; top: 16px; left: 16px; z-index: 10001; font: 700 14px var(--font); background: var(--marker); color: var(--ink); border: 2px solid var(--ink); padding: 8px 12px; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.edit-toggle.show, .edit-toggle.on { opacity: 1; pointer-events: auto; }
+body.editing [data-edit] { outline: 2px dashed var(--blue); outline-offset: 4px; }
+.deck-controls:hover { opacity: 1; }
+@media print {
+  .edit-toggle, .edit-hotzone { display: none !important; }
+  .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .mark::before { transform: rotate(-0.6deg) scaleX(1) !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="deck-viewport">
+<main class="deck-stage" id="deckStage">
+
+  <!-- ===========================================
+       SLIDE 1: PROBLEMA
+       =========================================== -->
+  <section class="slide s1 active visible" data-slide="1">
+    <div class="inner">
+      <div class="body">
+        <h1 class="display" data-edit>
+          <span class="reveal d1">Momentele</span>
+          <span class="reveal d2">bune sunt</span>
+          <span class="reveal d3"><span class="mark blue">acum.</span></span>
+        </h1>
+        <div class="rows">
+          <div class="row reveal d4" data-edit>
+            <span class="k">Workflow manual</span><span class="v">6–24 ore</span>
+            <span class="sub">Copiere carduri, sync manual, triaj, edit, aprobare. Clipul iese a doua zi.</span>
+          </div>
+          <div class="row reveal d5" data-edit>
+            <span class="k blue">Cu Greffier</span><span class="v blue">31–38 s</span>
+            <span class="sub">Sync pe sunet, <span class="hl">highlight detection</span>, edit 9:16 pe beat, aprobare pe telefon.</span>
+          </div>
+        </div>
+      </div>
+      <div class="foot reveal d6" data-edit>
+        <span>Greffier · regizor automat de concert</span>
+        <span>HACKSTAGE 2026 · Evenimente live și festivaluri</span>
+        <span>01 / 07</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===========================================
+       SLIDE 2: SOLUȚIA (Workspace Edit capture)
+       =========================================== -->
+  <section class="slide s2" data-slide="2">
+    <div class="inner">
+      <div class="body">
+        <div>
+          <h2 class="display" data-edit>
+            <span class="reveal d1">Un regizor</span>
+            <span class="reveal d2">automat,</span>
+            <span class="reveal d3"><span class="mark blue">pe laptop.</span></span>
+          </h2>
+          <p class="lede reveal d4" data-edit>Cadre brute din mai multe unghiuri intră. Iese <span class="hl">un clip 9:16 montat</span>, cu scor și motiv pe fiecare cut.</p>
+          <p class="lede reveal d5" data-edit>De la o singură cameră până la multicam și mix de pupitru.</p>
+        </div>
+        <div class="reveal d4">
+          <div class="shot"><img src="assets/app-montaj.png" alt="Workspace Edit în Greffier: surse sincronizate, clipul 9:16, scorul, De ce așa și cronologia"></div>
+          <p class="cap" data-edit>Workspace Edit: surse sincronizate, clipul, scorul, „De ce așa” și cronologia.</p>
+        </div>
+      </div>
+      <div class="foot reveal d6" data-edit>
+        <span>Captură din aplicație, seara de exemplu</span>
+        <span>Interfața completă în demo-ul live</span>
+        <span>02 / 07</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===========================================
+       SLIDE 3: CUM FUNCȚIONEAZĂ (6 steps)
+       =========================================== -->
+  <section class="slide s3" data-slide="3">
+    <div class="inner">
+      <div class="body">
+        <h2 class="display" data-edit>
+          <span class="reveal d1">De la sursă</span>
+          <span class="reveal d2">la clip</span>
+          <span class="reveal d3"><span class="mark blue">aprobat.</span></span>
+        </h2>
+        <div class="rows">
+          <div class="step reveal d1" data-edit><span class="n">1</span><span class="t">Surse video</span><span class="d">Transmisie montată, camere separate sau <span class="hl">o singură cameră</span>.</span></div>
+          <div class="step reveal d2" data-edit><span class="n">2</span><span class="t">Sync</span><span class="d">Aliniere pe sunet, eroare <span class="hl">≤ 1,4 ms</span>.</span></div>
+          <div class="step reveal d3" data-edit><span class="n">3</span><span class="t">Detect</span><span class="d">Energie, sală, unghiuri. <span class="hl">Scor din 100</span> pe 5 criterii.</span></div>
+          <div class="step reveal d4" data-edit><span class="n">4</span><span class="t">Edit pe beat</span><span class="d">Cut-uri pe măsuri, <span class="hl">virtual camera</span> pe solist.</span></div>
+          <div class="step reveal d5" data-edit><span class="n">5</span><span class="t">Render</span><span class="d">Clip 9:16, subtitrări, <span class="hl">marcaj AI</span> pe fiecare clip.</span></div>
+          <div class="step reveal d6" data-edit><span class="n">6</span><span class="t">Aprobare</span><span class="d">Pe telefon, în 2 secunde. <span class="hl">Decizia rămâne la om.</span></span></div>
+        </div>
+      </div>
+      <div class="foot reveal d7" data-edit>
+        <span>Poate rula 100 % local pe Apple Silicon.</span>
+        <span>Fiecare cut explicat în „De ce așa”.</span>
+        <span>03 / 07</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===========================================
+       SLIDE 4: OMUL DECIDE (Wall + phone captures)
+       =========================================== -->
+  <section class="slide s4" data-slide="4">
+    <div class="inner">
+      <div class="body">
+        <h2 class="display" data-edit>
+          <span class="reveal d1">Aplicația propune. <span class="mark blue">Omul decide.</span></span>
+        </h2>
+        <div class="copy">
+          <p class="lede reveal d2" data-edit>Toate clipurile serii, pe <span class="hl">Wall</span>, cu filtre și projector mode.</p>
+          <p class="lede reveal d3" data-edit>Producătorul aprobă de pe telefon, prin cod QR în rețeaua locală.</p>
+          <p class="lede reveal d4" data-edit>Butonul <span class="hl">„Asta!”</span> marchează un moment pe loc.</p>
+        </div>
+        <div class="pair reveal d3">
+          <div class="shot"><img src="assets/app-perete.png" alt="Wall-ul de clipuri din Greffier, grilă 9:16 cu stări și drepturi"></div>
+          <div class="shot"><img src="assets/app-telefon.png" alt="Ecranul de telefon al producătorului cu Aprobă, Respinge și Asta!"></div>
+        </div>
+      </div>
+      <div class="foot reveal d6" data-edit>
+        <span>Wall: toate clipurile serii</span>
+        <span>Telefonul producătorului</span>
+        <span>04 / 07</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===========================================
+       SLIDE 5: DOVADA (measured numbers)
+       =========================================== -->
+  <section class="slide s5" data-slide="5">
+    <div class="inner">
+      <div class="body">
+        <h2 class="display" data-edit>
+          <span class="reveal d1">Cifre <span class="mark blue">măsurate real.</span></span>
+        </h2>
+        <div class="stats">
+          <div class="stat reveal d2" data-edit><div class="v">≤ 1,4 ms</div><div class="l">eroare sync pe sunet, camere cu același mix audio</div></div>
+          <div class="stat reveal d3" data-edit><div class="v">2,6–4,9 s</div><div class="l">render clip 9:16 (1080×1920)</div></div>
+          <div class="stat reveal d4" data-edit><div class="v blue">31–38 s</div><div class="l">latency real-time, de la moment la clip (A9, ×1, 3 camere)</div></div>
+          <div class="stat reveal d5" data-edit><div class="v">0 $ / 1,87 $</div><div class="l">local mode / 48 de request-uri Claude în proba AJ</div></div>
+        </div>
+      </div>
+      <div class="foot reveal d6" data-edit>
+        <span>Nu prezentăm date sintetice drept rezultate reale.</span>
+        <span>243 teste engine + 137 teste UI</span>
+        <span>05 / 07</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===========================================
+       SLIDE 6: APLICABILITATE
+       =========================================== -->
+  <section class="slide s6" data-slide="6">
+    <div class="inner">
+      <div class="body">
+        <h2 class="display" data-edit>
+          <span class="reveal d1">Gata pentru</span>
+          <span class="reveal d2">festivaluri și</span>
+          <span class="reveal d3"><span class="mark blue">Global Records.</span></span>
+        </h2>
+        <div class="rows">
+          <div class="pill reveal d2" data-edit><span class="n">1</span><span class="t">Fără frecare în regie</span><span class="d">Un cablu și un laptop în backstage. <span class="hl">Nu schimbă fluxul</span> echipei tehnice.</span></div>
+          <div class="pill reveal d3" data-edit><span class="n">2</span><span class="t">Control uman, nu black box</span><span class="d">Fiecare cut are un motiv scris. <span class="hl">Omul aprobă</span> fiecare clip.</span></div>
+          <div class="pill reveal d4" data-edit><span class="n">3</span><span class="t">Drepturi și transparență AI</span><span class="d">Etichetă de drepturi pe fiecare sursă. <span class="hl">Marcaj AI</span> pe fiecare clip.</span></div>
+          <div class="pill reveal d5" data-edit><span class="n">4</span><span class="t">Kitul serii</span><span class="d">Clipuri aprobate și texte de postare, <span class="hl">cât publicul e încă în sală</span>.</span></div>
+        </div>
+      </div>
+      <div class="foot reveal d6" data-edit>
+        <span>Profiluri Label (oficial) și UGC (festival)</span>
+        <span>Mai multe clipuri, cu aceeași echipă</span>
+        <span>06 / 07</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===========================================
+       SLIDE 7: DEMO
+       =========================================== -->
+  <section class="slide s7" data-slide="7">
+    <div class="inner">
+      <div class="body">
+        <h2 class="display" data-edit>
+          <span class="reveal d1">Urmează</span>
+          <span class="reveal d2">demo-ul <span class="mark blue">live.</span></span>
+        </h2>
+        <p class="lede reveal d4" data-edit>Cadre brute din mai multe unghiuri, aceiași oameni pe scenă. Greffier le sincronizează și le montează <span class="hl">într-un clip gata de postat</span>.</p>
+      </div>
+      <div class="foot reveal d6" data-edit>
+        <span>Greffier</span>
+        <span>HACKSTAGE 2026</span>
+        <span>07 / 07</span>
+      </div>
+    </div>
+  </section>
+
+</main>
+</div>
+
+<div class="deck-controls" aria-label="Navigare">
+  <button id="prevBtn" aria-label="Slide-ul anterior">←</button>
+  <span id="counter">1 / 7</span>
+  <button id="nextBtn" aria-label="Slide-ul următor">→</button>
+</div>
+<div class="edit-hotzone" id="editHotzone"></div>
+<button class="edit-toggle" id="editToggle" title="Editare (E)">Editează</button>
+
+<script>
+/* ===========================================
+   SLIDE PRESENTATION CONTROLLER
+   Stage scale, keyboard / wheel / touch nav, counter.
+   =========================================== */
+class SlidePresentation {
+  constructor() {
+    this.slides = [...document.querySelectorAll('.slide')];
+    this.stage = document.getElementById('deckStage');
+    this.counter = document.getElementById('counter');
+    this.cur = 0;
+    this.wheelLock = false;
+    this.scale();
+    addEventListener('resize', () => this.scale());
+    addEventListener('keydown', e => this.onKey(e));
+    addEventListener('wheel', e => this.onWheel(e), { passive: true });
+    let x0 = null;
+    addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    addEventListener('touchend', e => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0;
+      if (Math.abs(dx) > 40) this.go(this.cur + (dx < 0 ? 1 : -1));
+      x0 = null;
+    });
+    document.getElementById('prevBtn').onclick = () => this.go(this.cur - 1);
+    document.getElementById('nextBtn').onclick = () => this.go(this.cur + 1);
+    const start = parseInt(location.hash.slice(1), 10);
+    this.go(Number.isFinite(start) ? start - 1 : 0);
+  }
+  scale() {
+    const f = Math.min(innerWidth / 1920, innerHeight / 1080);
+    this.stage.style.transform = `translate(${(innerWidth - 1920 * f) / 2}px, ${(innerHeight - 1080 * f) / 2}px) scale(${f})`;
+  }
+  go(i) {
+    this.cur = Math.max(0, Math.min(i, this.slides.length - 1));
+    this.slides.forEach((s, j) => {
+      s.classList.toggle('active', j === this.cur);
+      s.classList.toggle('visible', j === this.cur);
+    });
+    this.counter.textContent = `${this.cur + 1} / ${this.slides.length}`;
+    history.replaceState(null, '', '#' + (this.cur + 1));
+  }
+  onKey(e) {
+    if (document.body.classList.contains('editing')) return;
+    if (['ArrowRight', 'ArrowDown', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); this.go(this.cur + 1); }
+    if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); this.go(this.cur - 1); }
+    if (e.key === 'Home') this.go(0);
+    if (e.key === 'End') this.go(this.slides.length - 1);
+  }
+  onWheel(e) {
+    if (this.wheelLock || Math.abs(e.deltaY) < 30) return;
+    this.wheelLock = true;
+    this.go(this.cur + (e.deltaY > 0 ? 1 : -1));
+    setTimeout(() => { this.wheelLock = false; }, 700);
+  }
+}
+const deck = new SlidePresentation();
+
+/* ===========================================
+   INLINE EDITING
+   Hover top-left corner or press E. Ctrl/Cmd+S saves a copy.
+   =========================================== */
+(() => {
+  const toggle = document.getElementById('editToggle');
+  const zone = document.getElementById('editHotzone');
+  const KEY = 'greffier-juriu-edits-v2';
+  const nodes = [...document.querySelectorAll('[data-edit]')];
+  let hideTimer = null;
+  const show = () => { clearTimeout(hideTimer); toggle.classList.add('show'); };
+  const hide = () => { hideTimer = setTimeout(() => toggle.classList.remove('show'), 400); };
+  zone.addEventListener('mouseenter', show); zone.addEventListener('mouseleave', hide);
+  toggle.addEventListener('mouseenter', show); toggle.addEventListener('mouseleave', hide);
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && saved.length === nodes.length) nodes.forEach((n, i) => { n.innerHTML = saved[i]; });
+  } catch (_) {}
+
+  const setEditing = on => {
+    document.body.classList.toggle('editing', on);
+    toggle.classList.toggle('on', on);
+    toggle.textContent = on ? 'Gata' : 'Editează';
+    nodes.forEach(n => { n.contentEditable = on ? 'true' : 'false'; });
+    if (!on) localStorage.setItem(KEY, JSON.stringify(nodes.map(n => n.innerHTML)));
+  };
+  toggle.addEventListener('click', () => setEditing(!document.body.classList.contains('editing')));
+  addEventListener('keydown', e => {
+    const editing = document.body.classList.contains('editing');
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+      e.preventDefault();
+      if (editing) setEditing(false);
+      nodes.forEach(n => n.removeAttribute('contenteditable'));
+      const blob = new Blob(['<!DOCTYPE html>\n' + document.documentElement.outerHTML], { type: 'text/html' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'greffier-juriu.html' });
+      a.click();
+      return;
+    }
+    if (!editing && (e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey) setEditing(true);
+    if (editing && e.key === 'Escape') setEditing(false);
+  });
+})();
+</script>
+</body>
+</html>

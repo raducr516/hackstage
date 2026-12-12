@@ -14,7 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DEMO_DIR = ROOT / "docs" / "demo"
-DEFAULT_MP4 = Path.home() / "Movies" / "Grefier-B15" / "grefier-demo-rezerva-b15.mp4"
+DEFAULT_MP4 = Path.home() / "Movies" / "Greffier-B15" / "greffier-demo-rezerva-b15.mp4"
 
 EXPECTED_SHOTS = {
     "01-montaj.png": (1920, 1080),
@@ -53,7 +53,7 @@ def test_demo_instructions_present_and_clear():
     assert "simulare" in text
     assert "sintetic" in text
     assert "record_demo_b15.py" in text
-    assert "movies/grefier-b15" in text
+    assert "movies/greffier-b15" in text
 
 
 def test_no_video_or_audio_in_docs_demo():

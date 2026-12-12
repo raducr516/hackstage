@@ -167,8 +167,8 @@ def test_server_serves_shots_signals_and_thumbnails(tmp_path, monkeypatch):
     for t0, vals in ((10.0, [0.1, 0.2]), (11.0, [0.3])):
         ev.conn.execute("INSERT INTO signal_chunks(source_id, source_t0, dt, data) VALUES "
                         "(?,?,?,?)", ("cam2", t0, 0.25, json.dumps({"light": vals})))
-    monkeypatch.setenv("GREFIER_DATA", str(ev.root))
-    monkeypatch.setenv("GREFIER_MODE", "live")
+    monkeypatch.setenv("GREFFIER_DATA", str(ev.root))
+    monkeypatch.setenv("GREFFIER_MODE", "live")
     from engine.server.app import create_app
     client = TestClient(create_app(mode="live"))
     shots = client.get("/api/shots").json()

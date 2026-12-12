@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, CheckCircle2, RotateCcw, ShieldCheck, Sliders, Sparkles, Wallet, XCircle,
 } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { applyCostSettings, applyProfileSettings } from "@/lib/api";
 import { JUDGE_VERDICT_LABEL, type Clip, type CostMode, type JudgeVerdict, type Profile, type ProfileRules, type ScoreParts } from "@/lib/contract";
 import { CLIP_STATUS_LABEL, SCORE_PARTS } from "@/lib/derive";
@@ -138,7 +138,7 @@ function ClipJudgePanel({ clips }: { clips: Clip[] }) {
                         </ul>
                       </div>
                     )}
-                    <div className="tabular flex flex-wrap items-center gap-3 text-[12px] text-ink-muted">
+                    <div className="tabular flex flex-wrap items-center gap-3 text-[13px] text-ink-muted">
                       <span>{wallClock(j.checked_at)}</span>
                       {j.elapsed_s != null && <span>{num(j.elapsed_s, 1)} s</span>}
                       {j.cost_usd != null && j.cost_usd > 0 && <span>{usd(j.cost_usd)}</span>}
@@ -198,7 +198,7 @@ function styleIdOfProfile(profile: Profile | null): string {
 
 /** Spațiul Setări (B11): profil și stil, plafon și moduri de cost, starea surselor și „Adaugă o cameră”. */
 export function Setari() {
-  const state = useGrefier((s) => s.state);
+  const state = useGreffier((s) => s.state);
   const profiles = useMemo(() => state?.profiles ?? [], [state?.profiles]);
   const cost = state?.cost ?? null;
 
@@ -750,7 +750,7 @@ export function Setari() {
                       <div className="h-full bg-accent" style={{ width: `${totalPct}%` }} />
                     </div>
                     {cost.evening_spent_usd != null && (
-                      <div data-testid="cost-evening-breakdown" className="mt-2 text-[12px] text-ink-muted">
+                      <div data-testid="cost-evening-breakdown" className="mt-2 text-[13px] text-ink-muted">
                         Seara curentă: <span className="font-semibold text-ink-soft">{usd(cost.evening_spent_usd)}</span>
                         {cost.evening_by_use && Object.keys(cost.evening_by_use).length > 0 && (
                           <>

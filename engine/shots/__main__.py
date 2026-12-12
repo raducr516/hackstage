@@ -1,8 +1,8 @@
 """Shots process: `python -m engine.shots <watch|file> ...`.
 
-  watch          the live process (the capture starts it; GREFIER_SHOTS=0 leaves it out)
+  watch          the live process (the capture starts it; GREFFIER_SHOTS=0 leaves it out)
   file VIDEO     shots and angles of one video file, printed as JSON
-The data directory is GREFIER_DATA (default data/evening).
+The data directory is GREFFIER_DATA (default data/evening).
 """
 from __future__ import annotations
 

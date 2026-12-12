@@ -165,7 +165,7 @@ def profile_for(ev: Evening) -> c.Profile:
 
 def resolve_mode() -> tuple[str, str]:
     """(mode, why): `live` only when D8 says yes and the key is there."""
-    want = os.environ.get("GREFIER_EDITOR", "recorded")
+    want = os.environ.get("GREFFIER_EDITOR", "recorded")
     if want == "live":
         ok, why = editor.live_allowed()
         if not ok:
@@ -252,7 +252,7 @@ class Brain:
         """A12: every source has ended and no automatic clip was queued (no edit, no
         clip of a moment, no moment ready or still open): the strongest window of the
         curve becomes one moment, with a line in the journal. Once per evening."""
-        if not snap.ended or os.environ.get("GREFIER_LAST_RESORT", "1") == "0" or \
+        if not snap.ended or os.environ.get("GREFFIER_LAST_RESORT", "1") == "0" or \
                 db.get_meta(self.ev.conn, "last_resort"):
             return
         conn = self.ev.conn
@@ -524,7 +524,7 @@ class Brain:
         people already there. The journal says how many people a camera shows when
         that changes and holds for two seconds."""
         from engine.edit import data as edit_data
-        if not edit_data.people_enabled() or os.environ.get("GREFIER_PEOPLE_TICK", "1") == "0":
+        if not edit_data.people_enabled() or os.environ.get("GREFFIER_PEOPLE_TICK", "1") == "0":
             return
         from engine.signals import people
         conn = self.ev.conn
@@ -652,7 +652,7 @@ def cost_state(conn, mode: str | None = None) -> c.Cost:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_BRAIN", "1") != "0"
+    return os.environ.get("GREFFIER_BRAIN", "1") != "0"
 
 
 def main_watch() -> None:

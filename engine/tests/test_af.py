@@ -140,7 +140,7 @@ def _rendering_clip(tmp_path, monkeypatch):
     from engine.core import contract as c
     from engine.queue import store
     root = tmp_path / "ev"
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     ev = Evening(root)
     clip = c.Clip(id="clip-0001", moment_id=None, edit_id=None, profile_id="label", style_id="label",
                   files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
@@ -184,9 +184,9 @@ def test_two_writers_never_get_the_same_edit_id(tmp_path, monkeypatch):
     from engine.core import db
     from engine.edit import data as edit_data
     root = tmp_path / "ev"
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     ev = Evening(root)
-    other = db.connect(root / "grefier.db") if (root / "grefier.db").exists() else None
+    other = db.connect(root / "greffier.db") if (root / "greffier.db").exists() else None
     if other is None:
         other = db.connect(next(root.glob("*.db")))
     a = edit_data.next_edit_id(ev.conn)

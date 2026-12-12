@@ -1,6 +1,6 @@
 # Declarații (regulament, art. 5.2)
 
-Adus la zi în blocul B16 (12 decembrie 2026, pe ramura `work-b` la baza `8744b00`, contract `0.12.0`), din istoricul git, metadatele pachetelor instalate în `.venv`, `uv.lock`, `web/package-lock.json`, `web/node_modules`, metadatele publice ale modelelor și evidența firelor Cloudroom. Ce nu s-a putut demonstra sau verifica este consemnat explicit la „Necunoscute”.
+Inventar inițial în blocul B16 (12 decembrie 2026, pe ramura `work-b` la baza `8744b00`, contract `0.12.0`), din istoricul git, metadatele pachetelor instalate în `.venv`, `uv.lock`, `web/package-lock.json`, `web/node_modules`, metadatele publice ale modelelor și evidența firelor Cloudroom. Ce nu s-a putut demonstra sau verifica este consemnat explicit la „Necunoscute”.
 
 ## Munca făcută în timpul concursului
 
@@ -27,12 +27,12 @@ Pentru B, sursele sunt evidența firelor din Cloudroom (proiectul „HACKSTAGE B
 | Recenziile de design ale capturilor B | Gemini 4 Neon, doar citire | evidența Cloudroom, `STATE-B.md` |
 | Planurile de dinainte de concurs (`docs/continuare aplicatie plan *.md`) | Claude, Codex și Gemini, doar text (fără cod) | planul de lucru, secțiunea Surse |
 
-Autorul git al commiturilor este membrul echipei pe al cărui laptop a rulat sesiunea (Tudor Gavriliu sau Radu Cristian), nu agentul. În checkout-ul local al lui Tudor există modificări necomise din firele Codex „fix phone qr login” și „enable dev server” (pagina de telefon, `Program.tsx`, `state.ts`, `vite.config.ts`, `phoneServer.ts`), aflate în afara commiturilor și a acestui bloc.
+Autorul git al commiturilor este membrul echipei pe al cărui laptop a rulat sesiunea (Tudor Gavriliu sau Radu Cristian), nu agentul. Modificările pentru telefon și QR sunt în `598a8f4`. La integrarea din 13 decembrie, Codex a actualizat numele Greffier, materialele de prezentare, compatibilitatea cu datele existente și testele interfeței.
 
 ### AI în aplicație (art. 9.2, 9.4, 9.5)
 
-- **Pe ramura `work-b` (`8744b00`)**: pachetul `anthropic` nu este în `pyproject.toml`, `uv.lock` sau `.venv`. Clientul Redactorului (`engine/moments/editor.py`, `claude-opus-5-5`) este prezent în cod, dar refuză apelurile fără `GREFIER_D8=da` și `ANTHROPIC_API_KEY`; pe această ramură, aplicația funcționează local sau pe răspunsuri înregistrate (`~/hackstage-date/redactor/`, în afara git), fără să trimită imagini sau sunet către servicii externe.
-- **Decizia D8 și diferența de pe `origin/work-a` (`e9f5c6d`, tag `aw`, contract `0.13.0`, încă neunit în `work-b`)**: în `STATE-A.md` (12 decembrie, 16:38–16:43), echipa a aprobat D8 = „da” (Claude Opus 5.5 prin API, cheia doar în `.env` ignorat de git, plafon 60 $ total și 6 $ pe oră). Pe `origin/work-a` (`e9f5c6d`), s-a adăugat `anthropic>=2.20.0` (versiunea `2.20.0` în `uv.lock`) pentru analiza camerelor și verificarea de ultim cuvânt pe cadre mici ale clipului (A9T/AV/AW). **Testele și `./smoke` nu apelează niciodată API-ul** (`GREFIER_NO_CALLS=1`, `GREFIER_EDITOR=recorded`).
+- **Mod local.** Motorul poate folosi măsurători locale sau răspunsuri înregistrate în afara Git. Testele obișnuite și `./smoke` rulează fără apeluri plătite.
+- **Mod cu Claude.** Versiunea integrată include clientul `anthropic` 2.20.0. Cu `GREFFIER_D8=da` și `ANTHROPIC_API_KEY` configurate, Claude poate analiza jurnalul și cadre mici din filmări și poate verifica clipurile. Cheia se păstrează în afara Git. Vezi [instrucțiunile de rulare](docs/filmari-de-test.md) și decizia D8 din [STATE-A.md](STATE-A.md).
 - **Transparență și marcaj AI (art. 9.2, Regulamentul UE 2024/1689)**: fiecare clip randat și fiecare text de postare poartă mențiunea „Montat automat cu AI”. Aplicația nu generează voci, fețe sau asemănări ale unor persoane reale (fără deepfake).
 - **Date personale (art. 9.5)**: nu introducem date personale ale unor persoane reale în instrumente AI; exemplele din `fixtures/` și `docs/adevar/exemplu.*.json` sunt fictive, iar capturile de verificare evită fețele din public în prim-plan.
 
@@ -46,7 +46,7 @@ Nu antrenăm modele. Ponderile publicate se încarcă exclusiv din cache-ul loca
 | AST pe AudioSet, `MIT/ast-finetuned-audioset-10-10-0.4593` (revizia `f826b80`) | muzică, vorbire, urale/aplauze, cântat (A5) | BSD-3-Clause | metadatele Hugging Face (`license: bsd-3-clause`) |
 | `beat_this`, punctul de control `final0` | bătăi și începuturi de măsură (A5) | MIT (cod și ponderi) | `github.com/CPJKU/beat_this` (MIT); ponderile vin de la `cloud.cp.jku.at` prin încărcătorul pachetului |
 | RT-DETRv2 R18, `PekingU/rtdetr_v2_r18vd` (revizia `5650961`) | detecția persoanelor (`engine/signals/people.py`, A9) | Apache-2.0 | metadatele Hugging Face (`license: apache-2.0`) |
-| YuNet, `face_detection_yunet_2023mar.onnx` | detecția fețelor și gurii (`engine/signals/people.py`, A9) | MIT (Shiqi Yu) | `opencv/opencv_zoo` (`models/face_detection_yunet/LICENSE`); fișier local în `~/.cache/grefier/models/` |
+| YuNet, `face_detection_yunet_2023mar.onnx` | detecția fețelor și gurii (`engine/signals/people.py`, A9) | MIT (Shiqi Yu) | `opencv/opencv_zoo` (`models/face_detection_yunet/LICENSE`); fișier local în `~/.cache/greffier/models/` |
 
 Din blocul A10 (tag `am`, unit în `main` la punctul de control C6) se adaugă al șaselea model: Whisper large-v3-turbo (`mlx-community/whisper-large-v3-turbo`, MIT), pentru subtitrările pe porțiunile vorbite, încărcat tot doar din cache-ul local și doar când clipul are vorbire.
 
@@ -56,13 +56,13 @@ Nu folosim niciun model local de limbaj sau imagine-text (renunțat la 16:38, `S
 
 | Program | Licența | Observații |
 |---|---|---|
-| FFmpeg (`ffmpeg-full` din Homebrew) | GPL-3.0-or-later (formula Homebrew) | captură, tăiere, randare; chemat ca proces separat, nu legat în cod. Pe laptopul lui Tudor este instalat doar `ffmpeg` 9.0.2 (GPL-3.0-or-later); versiunea și opțiunile de pe laptopul lui Cristi nu sunt verificate de aici |
+| FFmpeg (`ffmpeg-full` din Homebrew) | GPL-3.0-or-later (formula Homebrew) | captură, tăiere, randare; chemat ca proces separat, nu legat în cod. Pe laptopul lui Tudor este instalat `ffmpeg-full` 9.1 (GPL-3.0-or-later); versiunea și opțiunile de pe laptopul lui Cristi nu sunt verificate de aici |
 | Chrome headless (prin Playwright) | BSD-3-Clause (Chromium) | doar pentru teste și capturi; nu intră în aplicație |
 | LibreOffice (`soffice`) | MPL-2.0 | folosit doar local în B13 pentru verificarea exportului PPTX; nu intră în aplicație |
 
 ## Pachetele Python (`work-b`, `8744b00`)
 
-Din metadatele pachetelor instalate în `.venv` (67 de pachete, Python 3.11), în concordanță exactă cu `uv.lock` (88 de intrări: 67 instalate pe Mac, 20 doar pentru Linux/Windows și intrarea virtuală `grefier`). Licența provine din `License-Expression`, apoi `License`, apoi clasificatori.
+Din metadatele pachetelor instalate în `.venv` (67 de pachete, Python 3.11), în concordanță exactă cu `uv.lock` (88 de intrări: 67 instalate pe Mac, 20 doar pentru Linux/Windows și intrarea virtuală `greffier`). Licența provine din `License-Expression`, apoi `License`, apoi clasificatori.
 
 Directe (`pyproject.toml`):
 
@@ -98,7 +98,6 @@ Licențe cu obligații (folosite nemodificate, ca biblioteci separate):
 
 Nicio licență GPL, AGPL sau „doar necomercial” printre pachetele Python instalate. Cele 20 de pachete din `uv.lock` neinstalate pe Mac sunt doar pentru Linux/Windows (`triton`, `cuda-*`, `nvidia-*` proprietar NVIDIA, `colorama`) și nu se folosesc.
 
-**Diferență de integrat de pe `origin/work-a` (`e9f5c6d`, tag `aw`)**: adaugă dependența directă `anthropic>=2.20.0` (versiunea `2.20.0` în `uv.lock`, încă neunită și neinstalată pe `work-b`). După unire, metadatele și dependențele tranzitive ale `anthropic` se verifică în `.venv` și se adaugă în tabelul de mai sus.
 
 **Adăugate de motor și unite în `main` la punctele de control C4–C6 (tag `am`, 12 decembrie, 19:41)**, după metadatele din `.venv`: `anthropic` 2.20.0 (Apache-2.0), acum instalat; `mlx-whisper` 0.4.3 (MIT) cu `mlx` 0.32.5 (MIT), `numba` 0.68.1 (BSD), `llvmlite` 0.50.0 (BSD-2-Clause și Apache-2.0 cu excepția LLVM) și `tiktoken` 0.14.0 (MIT), pentru subtitrări. Fonturile stratului de text de pe clip: Archivo (SemiBold, ExtraBold) și Archivo Black, SIL Open Font License 1.1, cu textele licenței în `assets/fonts/OFL.txt` și `assets/fonts/OFL-ArchivoBlack.txt`. Dependențele tranzitive ale acestor pachete nu sunt încă trecute în tabelul de mai sus.
 
@@ -145,6 +144,6 @@ Filmările de lucru, probele și etichetele lor de drepturi sunt documentate în
 2. **`ffmpeg-full` pe laptopul lui Cristi**: versiunea și opțiunile de compilare (`--enable-nonfree`) nu sunt verificate de pe acest laptop (de verificat cu `ffmpeg -version`; nu distribuim binarul).
 3. **Sursa filmărilor `cinestudy`**: cinestudy permite oricui să le folosească, cu menționarea sursei dacă sunt publicate (spus de Cristi pe 12 dec; trecut în [`docs/date.md`](docs/date.md)). Durata exactă și frecvența mixului rămân de completat acolo.
 4. **Atribuire AI parțial neconfirmabilă**: B0 (model nenotat), firul Codex „B10 detectare înaintea orarului” (neverificat dacă a produs cod în commiturile B10) și B11 (`b3cf792`, fără `Co-Authored-By`; titlul menționează „Opus”, dar configurarea curentă a firului în Cloudroom este Gemini 4 Neon).
-5. **Integrarea `origin/work-a` (`e9f5c6d`)**: adaugă `anthropic>=2.20.0` (neinstalat pe `work-b`); licența și dependențele tranzitive se verifică în `.venv` după unire.
+5. **Dependențe tranzitive.** Pachetele adăugate în C4–C6 sunt instalate pe Mac. Inventarul inițial nu detaliază încă toate dependențele lor tranzitive.
 6. **Harta „cele mai reluate momente”**: nu a venit cu filmările; comparația din pagina Cifre nu are încă date reale.
 7. **Mediu Cristi**: lista pachetelor Python este verificată din `.venv` și `uv.lock` de pe laptopul lui Tudor; pe laptopul lui Cristi `uv sync` din același `uv.lock` produce aceleași versiuni, dar nu a fost verificat direct acolo.

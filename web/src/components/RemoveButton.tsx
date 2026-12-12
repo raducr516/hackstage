@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { removeSource, removeUpload } from "@/lib/api";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 
 type Target = { source: { id: string; name: string } } | { uploadId: string };
 
@@ -15,12 +15,12 @@ export function RemoveButton(props: Target) {
     if (source && !window.confirm(`Scoți camera „${source.name}” din montaj? Clipurile deja făcute rămân.`)) return;
     setPending(true);
     setError("");
-    const start = useGrefier.getState().state?.clock.started_at;
+    const start = useGreffier.getState().state?.clock.started_at;
     try {
       const event = "source" in props
         ? { type: "source.removed", data: await removeSource(props.source.id) }
         : { type: "upload.removed", data: await removeUpload(props.uploadId) };
-      const { state, apply } = useGrefier.getState();
+      const { state, apply } = useGreffier.getState();
       if (state && state.clock.started_at === start) {
         apply({ ...event, seq: -1, t: state.clock.now_t });
       }

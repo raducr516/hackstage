@@ -265,4 +265,4 @@ def spawn_args() -> list[str]:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_SYNC", "1") != "0"
+    return os.environ.get("GREFFIER_SYNC", "1") != "0"

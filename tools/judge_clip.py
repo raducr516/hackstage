@@ -1,7 +1,7 @@
 """Judge one clip folder and print the verdict table (block AV).
 
     .venv/bin/python -m tools.judge_clip data/evening/clips/clip-0001 [--edit edit.json]
-        [--db data/evening/grefier.db] [--store DIR] [--json]
+        [--db data/evening/greffier.db] [--store DIR] [--json]
 
 The edit comes from --edit, or from the evening's database next to the clips
 folder (read from a copy, never written). Without --store the verdict is kept
@@ -16,6 +16,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from engine.core.db import evening_path
 from engine.judge import judge_clip, voice_from_signals
 from engine.judge.config import load_config
 
@@ -73,7 +74,7 @@ def main() -> None:
     if a.edit:
         edit = json.loads(Path(a.edit).read_text())
     else:
-        db = Path(a.db) if a.db else clip.parent.parent / "grefier.db"
+        db = Path(a.db) if a.db else evening_path(clip.parent.parent)
         edit, voice = edit_from_db(db, clip.name)
     v = judge_clip(clip, edit, voice=voice, store_dir=a.store)
     if a.json:

@@ -27,7 +27,7 @@ def load_edit(arg: str, data: Path) -> c.Edit:
         return c.Edit.model_validate(d.get("edit", d))
     from engine.core import db
     from engine.edit.data import edits
-    conn = db.connect(data / "grefier.db")
+    conn = db.connect(db.evening_path(data))
     found = [e for e in edits(conn) if e.id == arg]
     if not found:
         raise SystemExit(f"montajul {arg} nu e în {data}")

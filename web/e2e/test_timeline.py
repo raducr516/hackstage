@@ -102,12 +102,12 @@ def test_timeline_positions_interactions_and_clip_mode(app_url):  # noqa: F811
         y_shot6 = (shot6["y0"] + shot6["y1"]) / 2
         page.mouse.click(box["x"] + x_at_90, box["y"] + y_shot6)
         page.wait_for_timeout(80)
-        assert page.evaluate("window.__grefier.getState().programSeek") is None
+        assert page.evaluate("window.__greffier.getState().programSeek") is None
 
         x_at_83 = (83.0 - v["t0"]) * v["pps"]
         page.mouse.click(box["x"] + x_at_83, box["y"] + y_shot6)
         page.wait_for_timeout(80)
-        seek_after = page.evaluate("window.__grefier.getState().programSeek")
+        seek_after = page.evaluate("window.__greffier.getState().programSeek")
         assert seek_after is not None and seek_after["cutIndex"] == 1
 
         # 3. Zoom + și Tot schimbă scara și păstrează poziția exactă față de timp
@@ -127,11 +127,11 @@ def test_timeline_positions_interactions_and_clip_mode(app_url):  # noqa: F811
         st = page.evaluate("window.__timeline.getState()")
         phase2 = next(h for h in st["hits"] if h["kind"] == "phase" and h["id"] == "mom-0002")
         page.mouse.click(box["x"] + (phase2["x0"] + phase2["x1"]) / 2, box["y"] + (phase2["y0"] + phase2["y1"]) / 2)
-        assert page.evaluate("window.__grefier.getState().selectedMomentId") == "mom-0002"
+        assert page.evaluate("window.__greffier.getState().selectedMomentId") == "mom-0002"
 
         phase1 = next(h for h in st["hits"] if h["kind"] == "phase" and h["id"] == "mom-0001")
         page.mouse.click(box["x"] + (phase1["x0"] + phase1["x1"]) / 2, box["y"] + (phase1["y0"] + phase1["y1"]) / 2)
-        assert page.evaluate("window.__grefier.getState().selectedMomentId") == "mom-0001"
+        assert page.evaluate("window.__greffier.getState().selectedMomentId") == "mom-0001"
 
         # 5. Modul „clipul”: arată montajul de exemplu (8 cadre) cu poziția exactă pe măsuri
         page.get_by_test_id("timeline-mode-clip").click()
@@ -181,7 +181,7 @@ def test_timeline_positions_interactions_and_clip_mode(app_url):  # noqa: F811
         # 9. State: signals.appended (cu gol și suprapunere) și selectClip pe clip la comandă golește faza
         store_check = page.evaluate(r"""
         () => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           // signals.appended: serie nouă, apoi continuare cu gol, apoi suprapunere
           g.apply({ type: 'signals.appended', seq: 91001, t: 0, data: {
             series: [{ name: 'test_sig', unit: 'u', t0: 10, dt: 0.5, values: [1, 2, 3], source_id: 'src-wide' }]
@@ -192,11 +192,11 @@ def test_timeline_positions_interactions_and_clip_mode(app_url):  # noqa: F811
           g.apply({ type: 'signals.appended', seq: 91003, t: 0, data: {
             series: [{ name: 'test_sig', unit: 'u', t0: 10.5, dt: 0.5, values: [20, 30], source_id: 'src-wide' }]
           }});
-          const sig = window.__grefier.getState().state.signals.series.find(x => x.name === 'test_sig');
+          const sig = window.__greffier.getState().state.signals.series.find(x => x.name === 'test_sig');
           // selectClip pe un clip fără moment_id golește selectedMomentId
-          const customClip = window.__grefier.getState().state.clips.find(c => !c.moment_id);
+          const customClip = window.__greffier.getState().state.clips.find(c => !c.moment_id);
           g.selectClip(customClip ? customClip.id : null);
-          const afterCustomMoment = window.__grefier.getState().selectedMomentId;
+          const afterCustomMoment = window.__greffier.getState().selectedMomentId;
           return {
             t0: sig.t0,
             len: sig.values.length,
@@ -276,19 +276,19 @@ def test_timeline_canvas_geometry_dpr(app_url, dpr):  # noqa: F811
     assert px_check["dpr"] == dpr
     assert px_check["cw"] == px_check["expW"]
     assert px_check["ch"] == px_check["expH"]
-    # wide = #338ced (51, 140, 237), closeup = #00a888 (0, 168, 136)
-    assert all(abs(a - b) <= 12 for a, b in zip(px_check["wideRgb"][:3], (51, 140, 237))), px_check["wideRgb"]
-    assert all(abs(a - b) <= 12 for a, b in zip(px_check["closeRgb"][:3], (0, 168, 136))), px_check["closeRgb"]
-    # linia de măsură din riglă: #3f3f44 (63, 63, 68), fundalul panoului: #1a1a1c (26, 26, 28)
-    assert all(abs(a - b) <= 12 for a, b in zip(px_check["barTickRgb"][:3], (63, 63, 68))), px_check["barTickRgb"]
-    assert all(abs(a - b) <= 12 for a, b in zip(px_check["barBgRgb"][:3], (26, 26, 28))), px_check["barBgRgb"]
+    # Interiorul blocului are un strat negru de 24% peste culoarea unghiului.
+    for key, base in (("wideRgb", (101, 153, 196)), ("closeRgb", (86, 172, 157))):
+        assert all(abs(a - round(b * 0.76)) <= 3 for a, b in zip(px_check[key][:3], base)), px_check[key]
+    # Riglă: linia măsurii (#313337) pe fundalul panoului (#161719).
+    assert all(abs(a - b) <= 3 for a, b in zip(px_check["barTickRgb"][:3], (49, 51, 55))), px_check["barTickRgb"]
+    assert all(abs(a - b) <= 3 for a, b in zip(px_check["barBgRgb"][:3], (22, 23, 25))), px_check["barBgRgb"]
 
 
 def test_timeline_video_seek_and_live_playhead(app_url, tmp_path):  # noqa: F811
     """Seek real pe un MP4 mic generat cu ffmpeg (în tmp_path): verifică seeked, video.currentTime,
     mișcarea capului de redare în timpul redării și indexul exact al rândului activ din „De ce așa”."""
     pw = pytest.importorskip("playwright.sync_api")
-    ffmpeg = os.environ.get("GREFIER_FFMPEG") or shutil.which("ffmpeg")
+    ffmpeg = os.environ.get("GREFFIER_FFMPEG") or shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("ffmpeg lipsește")
 
@@ -318,7 +318,7 @@ def test_timeline_video_seek_and_live_playhead(app_url, tmp_path):  # noqa: F811
             # atașăm MP4-ul local la clipul din Program
             page.evaluate(
                 """(url) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   const clip = g.state.clips.find(c => c.edit_id === 'edit-0001');
                   g.apply({ type: 'clip.updated', seq: 95001, t: 0, data: { ...clip, files: { ...clip.files, final: url } } });
                   g.selectClip(clip.id);
@@ -392,7 +392,7 @@ def test_timeline_video_seek_and_live_playhead(app_url, tmp_path):  # noqa: F811
 
 TEN_MIN_BENCH_JS = r"""
 () => {
-  const g = window.__grefier.getState();
+  const g = window.__greffier.getState();
   const base = g.state;
   const angles = ['wide', 'closeup', 'crowd', 'aerial'];
   const shots = [];

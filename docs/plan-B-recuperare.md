@@ -17,7 +17,7 @@ A rulează pe laptopul lui Cristi, B pe laptopul lui Tudor. Planul presupunea un
 **Legătura dintre ele.** Singurul drum comun e git, prin GitHub. Pachetele sunt mici, deci merge și pe internetul slab. B aduce `origin/work-a` la începutul fiecărui bloc, ca în plan.
 
 **Serverul lui A.** B nu se poate lega la `127.0.0.1:8701`, fiindcă acel server e pe alt laptop. Până la C1, B lucrează pe un server pornit pe laptopul lui, din codul lui A, în mod exemplu. Modul exemplu redă `fixtures/events.json` pe `/ws`, deci interfața vede date care se mișcă. Pentru B2 pe date vii sunt două căi:
-1. Ambele laptopuri pe hotspotul nostru. Cristi pornește serverul lui A cu `GREFIER_HOST=0.0.0.0 ./run` (variabila există deja în `run`, nu trebuie schimbat nimic în `engine/`) și spune adresa IP a laptopului lui. B se leagă la `http://<ip-cristi>:8701`. Adresa serverului e o setare a interfeței (variabilă de mediu Vite), cu `127.0.0.1:8701` implicit.
+1. Ambele laptopuri pe hotspotul nostru. Cristi pornește serverul lui A cu `GREFFIER_HOST=0.0.0.0 ./run` (variabila există deja în `run`, nu trebuie schimbat nimic în `engine/`) și spune adresa IP a laptopului lui. B se leagă la `http://<ip-cristi>:8701`. Adresa serverului e o setare a interfeței (variabilă de mediu Vite), cu `127.0.0.1:8701` implicit.
 2. Dacă prima cale nu merge, B2 se verifică la C1 pe laptopul lui Cristi: acolo se aduce `work-b` și se pornește interfața lângă serverul lui A.
 
 **Filmările.** Sunt doar pe laptopul lui Cristi. Nu se copiază prin internet. Unealta de pregătire și probele se rulează acolo, după ce Cristi aduce `work-b`. Dacă B are nevoie de o filmare pentru testul uneltei, o primește prin AirDrop sau stick, în `~/hackstage-date/` pe laptopul lui Tudor. Testul uneltei se poate face și pe o filmare generată cu ffmpeg.
@@ -26,7 +26,7 @@ A rulează pe laptopul lui Cristi, B pe laptopul lui Tudor. Planul presupunea un
 
 - Node 22, npm, pnpm, uv: există. Cache-ul npm (4,2 GB) și cel uv (3,3 GB) sunt încălzite. Chromium pentru Playwright e în cache.
 - `torch` nu e în cache-ul uv. `./run` face `uv sync --extra ml` dacă lipsește `.venv`, adică descarcă torch pe internetul slab. B face întâi `uv sync` simplu, fără `--extra ml`, ca `.venv` să existe. Modul exemplu nu are nevoie de torch.
-- `ffmpeg-full` lipsește; există ffmpeg-ul obișnuit, cu `libx264`, `h264_videotoolbox` și `aac`. Pentru unealta de pregătire e destul: ea doar convertește, nu scrie text pe imagine. Unealta ia ffmpeg-ul din `GREFIER_FFMPEG`, cu ffmpeg-ul de pe PATH ca rezervă.
+- `ffmpeg-full` lipsește; există ffmpeg-ul obișnuit, cu `libx264`, `h264_videotoolbox` și `aac`. Pentru unealta de pregătire e destul: ea doar convertește, nu scrie text pe imagine. Unealta ia ffmpeg-ul din `GREFFIER_FFMPEG`, cu ffmpeg-ul de pe PATH ca rezervă.
 - Schițele (`model-1-montaj.png`, „Radar”, „Telefonul producătorului”) nu sunt în `docs/`. Cine le are le copiază acolo înainte de B1. Fără ele, B1 urmează doar descrierea din fișă și spec.
 
 ## Pregătirea, 11:20-11:30 (Tudor)

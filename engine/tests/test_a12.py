@@ -150,7 +150,7 @@ def test_the_determinism_check_replays_with_one_explicit_edit_id(monkeypatch):
 @pytest.fixture
 def live(tmp_path, monkeypatch):
     """A live server on an evening with a reference (mix) and two cameras; the
-    upload check process is not started (GREFIER_UPLOAD_PROCESS=0)."""
+    upload check process is not started (GREFFIER_UPLOAD_PROCESS=0)."""
     from fastapi.testclient import TestClient
     from engine.capture.evening import Evening, make_source
     from engine.core import db
@@ -163,8 +163,8 @@ def live(tmp_path, monkeypatch):
         ev.save_source(src)
     db.set_meta(ev.conn, "started_at", "2026-12-12T21:30:00+02:00")
     db.set_meta(ev.conn, "started_epoch", 1.0)
-    monkeypatch.setenv("GREFIER_DATA", str(root))
-    monkeypatch.setenv("GREFIER_UPLOAD_PROCESS", "0")
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_UPLOAD_PROCESS", "0")
     from engine.server.app import create_app
     return TestClient(create_app("live")), ev
 
@@ -453,7 +453,7 @@ def test_the_clip_of_last_resort_stays_where_the_bars_are():
 
 def test_the_brain_cuts_the_clip_of_last_resort_on_an_ended_evening_without_moments(tmp_path):
     """The same quiet ended evening as the moment tests: one moment of last resort,
-    a journal line, once; none with GREFIER_LAST_RESORT=0."""
+    a journal line, once; none with GREFFIER_LAST_RESORT=0."""
     import json as _json
     from engine.core import db
     from engine.moments import live as brain_live

@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   Check, Copy, Download, ExternalLink, Film, FileText, Lock, Package, QrCode, Smartphone, X,
 } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { approveClip, isServerUrl, mediaUrl, rejectClip } from "@/lib/api";
 import { RIGHTS_LABEL, type Clip, type ClipStatus } from "@/lib/contract";
 import { CLIP_STATUS_LABEL, clipMoment, momentTitle, STATUS_TONE } from "@/lib/derive";
@@ -125,9 +125,9 @@ function DeliveryQrCard({ onOpenDialog }: { onOpenDialog: () => void }) {
 
 /** Spațiul Livrare (B11): coada pe stări, drepturi, kitul serii (doar aprobate și permise + texte), QR. */
 export function Livrare() {
-  const state = useGrefier((s) => s.state);
-  const apply = useGrefier((s) => s.apply);
-  const selectClip = useGrefier((s) => s.selectClip);
+  const state = useGreffier((s) => s.state);
+  const apply = useGreffier((s) => s.apply);
+  const selectClip = useGreffier((s) => s.selectClip);
   const navigate = useNavigate();
 
   const [filter, setFilter] = useState<FilterStatus>("all");
@@ -175,7 +175,7 @@ export function Livrare() {
     const startedAt = state.clock.started_at;
     try {
       const updated = await (action === "approve" ? approveClip(clip.id) : rejectClip(clip.id));
-      const cur = useGrefier.getState().state;
+      const cur = useGreffier.getState().state;
       if (cur?.clock.started_at !== startedAt) return;
       apply({ type: "clip.updated", seq: -1, t: cur.clock.now_t, data: updated });
     } catch (err) {
@@ -207,7 +207,7 @@ export function Livrare() {
     }
     try {
       const key = getActivePhoneKey();
-      const headers = key && isServerUrl(url) ? { "X-Grefier-Key": key } : undefined;
+      const headers = key && isServerUrl(url) ? { "X-Greffier-Key": key } : undefined;
       const res = await fetch(url, headers ? { headers } : undefined);
       if (!res.ok) throw new Error("Fișierul nu a putut fi descărcat de pe server.");
       const blob = await res.blob();

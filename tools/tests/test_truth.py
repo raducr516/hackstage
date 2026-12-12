@@ -171,7 +171,7 @@ def test_from_sheet_never_overwrites_with_a_bad_file(tmp_path, capsys):
 
 def test_cli_check_refuses_nan_in_json(tmp_path, capsys):
     f = tmp_path / "nan.json"
-    f.write_text('{"format": "grefier-truth/1", "video": "v.mp4", "duration_s": NaN, '
+    f.write_text('{"format": "greffier-truth/1", "video": "v.mp4", "duration_s": NaN, '
                  '"shots": [{"start_s": 0, "angle": "wide"}]}', encoding="utf-8")
     assert truth.main(["check", str(f)]) == 1
     assert "NaN" in capsys.readouterr().out
@@ -185,6 +185,6 @@ def test_cli_check_and_from_sheet(tmp_path, capsys):
                        "-o", str(out)]) == 0
     assert truth.main(["check", str(out)]) == 0
     bad = tmp_path / "bad.json"
-    bad.write_text('{"format": "grefier-truth/1"}', encoding="utf-8")
+    bad.write_text('{"format": "greffier-truth/1"}', encoding="utf-8")
     assert truth.main(["check", str(bad)]) == 1
     assert "probleme" in capsys.readouterr().out

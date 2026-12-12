@@ -25,7 +25,7 @@ from engine.journal import store as journal_store
 from engine.shots import analyze as an
 from engine.shots.frames import FPS, FrameReadError, read_frames
 
-JUMP_S = float(os.environ.get("GREFIER_JUMP_S", "15"))  # A13: further behind: jump to the present
+JUMP_S = float(os.environ.get("GREFFIER_JUMP_S", "15"))  # A13: further behind: jump to the present
 KEEP_S = 2.0            # A13: what is analysed before the present after a jump
 BATCH_SEGMENTS = 8      # at most this many proxy segments (1 s each) per read
 MAX_READ_FAILURES = 3   # review A4, no. 2: then the first segment of the batch is given up
@@ -290,4 +290,4 @@ class ShotsWatcher:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_SHOTS", "1") != "0"
+    return os.environ.get("GREFFIER_SHOTS", "1") != "0"

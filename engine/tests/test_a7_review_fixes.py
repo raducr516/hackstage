@@ -22,12 +22,12 @@ def _foreign(tmp_path, name: str):
 
 @pytest.mark.parametrize("name", ["sources", "shots", "clips"])
 def test_two_starts_in_a_row_leave_an_unmarked_folder_untouched(tmp_path, name):
-    """The first start used to make a Grefier database there, so the second one
+    """The first start used to make a Greffier database there, so the second one
     adopted the folder and wiped it. Ownership is decided before anything is
     written: both starts refuse, and nothing of ours appears in the folder."""
     root = _foreign(tmp_path, name)
     for _ in range(2):
-        with pytest.raises(RuntimeError, match="nu e un dosar de date Grefier"):
+        with pytest.raises(RuntimeError, match="nu e un dosar de date Greffier"):
             Evening(root).start(preset_file(tmp_path))
     assert (root / name / "poza.jpg").read_bytes() == b"a omului"
     assert sorted(x.name for x in root.iterdir()) == [name]
@@ -43,9 +43,9 @@ def test_two_server_starts_leave_an_unmarked_folder_untouched(tmp_path, monkeypa
     (tmp / "film.mp4").write_bytes(b"a omului")
     old = time.time() - 3600
     os.utime(tmp, (old, old))
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     for _ in range(2):
-        with pytest.raises(RuntimeError, match="nu e un dosar de date Grefier"):
+        with pytest.raises(RuntimeError, match="nu e un dosar de date Greffier"):
             create_app("live")
     assert (tmp / "film.mp4").read_bytes() == b"a omului"
     assert sorted(x.name for x in root.iterdir()) == ["clips"]

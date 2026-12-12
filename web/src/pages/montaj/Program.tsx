@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, Clock, Film, Loader2, Smartphone, X } from "lucide-react";
-import { setProgramPlayback, useGrefier } from "@/store/state";
+import { setProgramPlayback, useGreffier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { SafeZones } from "@/components/SafeZones";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
@@ -167,11 +167,11 @@ function ClipMonitor({ clip, guides, seek, videoSeek, cutLabel, work }: {
 
 export function ProgramPanel() {
   const phoneCode = useSyncExternalStore(subscribePhoneCode, getConfiguredPhoneCode);
-  const state = useGrefier((s) => s.state);
-  const selectedId = useGrefier((s) => s.selectedClipId);
-  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
-  const programSeek = useGrefier((s) => s.programSeek);
-  const apply = useGrefier((s) => s.apply);
+  const state = useGreffier((s) => s.state);
+  const selectedId = useGreffier((s) => s.selectedClipId);
+  const selectedMomentId = useGreffier((s) => s.selectedMomentId);
+  const programSeek = useGreffier((s) => s.programSeek);
+  const apply = useGreffier((s) => s.apply);
   const target = programTarget(state, selectedId, selectedMomentId);
   const clip = target.clip;
   const edit = target.edit;
@@ -227,14 +227,14 @@ export function ProgramPanel() {
     });
     try {
       const updated = await (kind === "approve" ? approveClip(reqClip.id) : rejectClip(reqClip.id));
-      const curState = useGrefier.getState().state;
+      const curState = useGreffier.getState().state;
       if (!curState || curState.clock.started_at !== reqStartedAt) return;
       // WebSocket-ul e autoritar: dacă un clip.updated a venit cât a durat cererea,
       // răspunsul HTTP (mai vechi) nu îl mai suprascrie
       const now = curState.clips.find((c) => c.id === reqClip.id);
       if (now === reqClip) apply({ type: "clip.updated", seq: -1, t: curState.clock.now_t ?? reqNowT, data: updated });
     } catch (e) {
-      const curState = useGrefier.getState().state;
+      const curState = useGreffier.getState().state;
       if (curState?.clock.started_at === reqStartedAt) {
         setNoteState({ key: reqKey, text: (e as Error).message });
       }

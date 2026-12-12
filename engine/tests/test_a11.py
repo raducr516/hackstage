@@ -83,7 +83,7 @@ def _evening(tmp_path, monkeypatch):
     root = tmp_path / "ev"
     ev = Evening(root)
     db.set_meta(ev.conn, "started_at", "2026-12-12T23:00:00+02:00")
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     return ev
 
 
@@ -130,7 +130,7 @@ def test_a_request_left_working_by_a_restart_ends_failed(tmp_path, monkeypatch):
 def test_not_understood_without_a_key_lists_what_can_be_asked(tmp_path, monkeypatch):
     from engine.chat.__main__ import run
     ev = _evening(tmp_path, monkeypatch)
-    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFFIER_NO_CALLS", "1")
     req, _ = chat_store.add_request(ev.conn, "fă-l mai frumos", None, None, "lucrez")
     assert run(ev, req.id) == 0
     last = chat_store.chat(ev.conn).replies[-1]
@@ -260,19 +260,19 @@ def test_the_cost_mode_says_live_when_calls_are_real(tmp_path, monkeypatch):
     monkeypatch.setattr(claude, "spent", lambda evening=None: (1.0, 0.5, 3, {"vision": 1.0}))
     assert brain.cost_state(ev.conn, mode="recorded").mode == "live"
     monkeypatch.setattr(claude, "spent", lambda evening=None: (0.0, 0.0, 0, {}))
-    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFFIER_NO_CALLS", "1")
     assert brain.cost_state(ev.conn, mode="recorded").mode == "recorded"
 
 
 # ---------------------------------------------------------------- on a stored four-camera evening
 
 def _stored(tmp_path) -> Path:
-    if not (STORED / "grefier.db").is_file():
+    if not (STORED / "greffier.db").is_file():
         pytest.skip("seara păstrată data/ac-four-b lipsește")
     root = tmp_path / "four"
     root.mkdir()
-    src = sqlite3.connect(STORED / "grefier.db")
-    dst = sqlite3.connect(root / "grefier.db")
+    src = sqlite3.connect(STORED / "greffier.db")
+    dst = sqlite3.connect(root / "greffier.db")
     src.backup(dst)
     src.close()
     dst.close()
@@ -280,7 +280,7 @@ def _stored(tmp_path) -> Path:
         (root / name).symlink_to(STORED / name)
     (root / "clips").mkdir()
     shutil.copytree(STORED / "clips" / "clip-0002", root / "clips" / "clip-0002")
-    (root / ".grefier-data").write_text((STORED / ".grefier-data").read_text())
+    (root / ".greffier-data").write_text((STORED / ".greffier-data").read_text())
     return root
 
 
@@ -288,10 +288,10 @@ def _stored(tmp_path) -> Path:
 def test_recuts_on_the_stored_evening_are_new_clips_and_repeatable(tmp_path, monkeypatch):
     from engine.capture.evening import Evening
     from engine.queue import store as queue
-    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
-    monkeypatch.setenv("GREFIER_PEOPLE", "1")
+    monkeypatch.setenv("GREFFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFFIER_PEOPLE", "1")
     root = _stored(tmp_path)
-    monkeypatch.setenv("GREFIER_DATA", str(root))
+    monkeypatch.setenv("GREFFIER_DATA", str(root))
     ev = Evening(root)
     old = queue.get_clip(ev.conn, "clip-0002")
     sha = hashlib.sha256((root / "clips" / "clip-0002" / "final.mp4").read_bytes()).hexdigest()

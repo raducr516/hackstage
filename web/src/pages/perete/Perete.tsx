@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   ArrowDownUp, Film, Grid2x2, Grid3x3, LayoutGrid, Maximize2, Minimize2, WifiOff,
 } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import {
   buildWallItems, computeWallCounts, filterAndSortWallItems,
   WALL_FILTER_LABELS, WALL_FILTER_ORDER, WALL_SORT_LABELS,
@@ -51,9 +51,9 @@ const WALL_SCOPED_CSS = `
 
 export function Perete() {
   const navigate = useNavigate();
-  const state = useGrefier((s) => s.state);
-  const link = useGrefier((s) => s.link);
-  const selectClip = useGrefier((s) => s.selectClip);
+  const state = useGreffier((s) => s.state);
+  const link = useGreffier((s) => s.link);
+  const selectClip = useGreffier((s) => s.selectClip);
 
   const [statusFilter, setStatusFilter] = useState<WallStatusFilter>("all");
   const [sortKey, setSortKey] = useState<WallSortKey>("newest");
@@ -143,7 +143,7 @@ export function Perete() {
   );
 
   const handleLocalStatusChange = useCallback((clipId: string, status: "approved" | "rejected") => {
-    useGrefier.setState((cur) => {
+    useGreffier.setState((cur) => {
       if (!cur.state) return cur;
       return {
         state: {
@@ -356,7 +356,7 @@ export function Perete() {
           >
             <WifiOff className="size-9 text-warn" />
             <h2 className="text-base font-bold text-ink">
-              {link === "connecting" ? "Se conectează la serverul Grefier…" : "Serverul Grefier nu răspunde"}
+              {link === "connecting" ? "Se conectează la serverul Greffier…" : "Serverul Greffier nu răspunde"}
             </h2>
             <p className="max-w-md text-sm text-ink-muted">
               Peretele de clipuri se actualizează automat imediat ce conexiunea revine.
@@ -370,7 +370,7 @@ export function Perete() {
             <Film className="size-9 text-ink-muted" />
             <h2 className="text-base font-bold text-ink">Nu există clipuri generate încă</h2>
             <p className="max-w-md text-sm text-ink-muted">
-              Pe măsură ce Grefier detectează și montează momente din seară, fiecare clip vertical 9:16 va apărea aici în timp real.
+              Pe măsură ce Greffier detectează și montează momente din seară, fiecare clip vertical 9:16 va apărea aici în timp real.
             </p>
           </div>
         ) : visibleItems.length === 0 ? (

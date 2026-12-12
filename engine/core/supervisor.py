@@ -26,7 +26,7 @@ from engine.capture.evening import Evening, capture_over
 from engine.core import db
 from engine.core import heartbeat as hb
 
-STUCK_S = float(os.environ.get("GREFIER_STUCK_S", "120"))  # no beat for this long: stuck
+STUCK_S = float(os.environ.get("GREFFIER_STUCK_S", "120"))  # no beat for this long: stuck
 POLL_S = 0.5
 MIN_GAP_S = 2.0       # between two restarts of the same process
 MAX_RESTARTS = 30     # then the process stays down, marked failed
@@ -52,8 +52,8 @@ def worker_args(name: str) -> list[str]:
         return [py, "-m", "engine.render", "watch"]
     if name == "server":
         return [py, "-m", "uvicorn", "engine.server.app:app",
-                "--host", os.environ.get("GREFIER_HOST", "127.0.0.1"),
-                "--port", os.environ.get("GREFIER_PORT", "8701")]
+                "--host", os.environ.get("GREFFIER_HOST", "127.0.0.1"),
+                "--port", os.environ.get("GREFFIER_PORT", "8701")]
     raise ValueError(name)
 
 
@@ -61,9 +61,9 @@ def enabled_workers(with_server: bool = True) -> list[str]:
     from engine.signals.live import enabled as audio_on
     from engine.sync.live import enabled as sync_on
     flags = {"capture": True, "sync": sync_on(),
-             "shots": os.environ.get("GREFIER_SHOTS", "1") != "0", "audio": audio_on(),
-             "brain": os.environ.get("GREFIER_BRAIN", "1") != "0",
-             "render": os.environ.get("GREFIER_RENDER", "1") != "0", "server": with_server}
+             "shots": os.environ.get("GREFFIER_SHOTS", "1") != "0", "audio": audio_on(),
+             "brain": os.environ.get("GREFFIER_BRAIN", "1") != "0",
+             "render": os.environ.get("GREFFIER_RENDER", "1") != "0", "server": with_server}
     return [n for n, on in flags.items() if on]
 
 
@@ -77,7 +77,7 @@ class Supervisor:
         self.stopping = False
 
     def spawn(self, name: str) -> int:
-        env = {"GREFIER_MODE": "live"} if name == "server" else None
+        env = {"GREFFIER_MODE": "live"} if name == "server" else None
         return self.ev._spawn_worker(name, worker_args(name), force=True, extra_env=env)
 
     def start_missing(self) -> None:
@@ -131,7 +131,7 @@ class Supervisor:
         return out
 
     # -------------------------------------------------------- A13: reduction steps
-    UP_LAG_S = float(os.environ.get("GREFIER_REDUCE_LAG_S", "8"))   # analysis this far behind...
+    UP_LAG_S = float(os.environ.get("GREFFIER_REDUCE_LAG_S", "8"))   # analysis this far behind...
     UP_HOLD_S = 5.0      # ...for this long: one more step
     DOWN_LAG_S = 3.0     # below this...
     DOWN_HOLD_S = 60.0   # ...for this long: one step back
@@ -217,7 +217,7 @@ class Supervisor:
                 print(f"supraveghetorul: treptele de reducere: {exc}", file=sys.stderr)
             if not said_done and self.finished():
                 said_done = True
-                print("Grefier: seara s-a încheiat; serverul rămâne pornit (Ctrl-C oprește).",
+                print("Greffier: seara s-a încheiat; serverul rămâne pornit (Ctrl-C oprește).",
                       flush=True)
             time.sleep(POLL_S)
 
@@ -249,8 +249,8 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
     sup.start_missing()
-    host, port = os.environ.get("GREFIER_HOST", "127.0.0.1"), os.environ.get("GREFIER_PORT", "8701")
-    print(f"Grefier: seara din {args.preset} pe http://{host}:{port} (supravegheată; "
+    host, port = os.environ.get("GREFFIER_HOST", "127.0.0.1"), os.environ.get("GREFFIER_PORT", "8701")
+    print(f"Greffier: seara din {args.preset} pe http://{host}:{port} (supravegheată; "
           f"date: {ev.root})", flush=True)
     sup.run()
     return 0

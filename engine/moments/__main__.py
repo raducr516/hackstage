@@ -1,5 +1,5 @@
 """Brain process: `python -m engine.moments watch` (the capture starts it;
-GREFIER_BRAIN=0 leaves it out). The data directory is GREFIER_DATA."""
+GREFFIER_BRAIN=0 leaves it out). The data directory is GREFFIER_DATA."""
 from __future__ import annotations
 
 import argparse

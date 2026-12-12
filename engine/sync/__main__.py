@@ -4,7 +4,7 @@
   status                offset, confidence and state of every source
   align <file>          where a given file sounds in the reference's archive
   pair <ref> <file>...  offsets of whole files against the first (no evening needed)
-The data directory is GREFIER_DATA (default data/evening).
+The data directory is GREFFIER_DATA (default data/evening).
 """
 from __future__ import annotations
 

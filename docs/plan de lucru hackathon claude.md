@@ -11,7 +11,7 @@ Cuvinte folosite. *Seara* este o rulare a aplicației pe un concert. *Sursa* est
 ## 1. Pe scurt
 
 1. Regulamentul s-a schimbat din nou față de copia din 10 decembrie. Predarea se face până duminică la 10:00 fix, deci noi trimitem la 09:15. Echipele pentru demo le alege o echipă de evaluare care trece pe la mese, iar juriul notează doar demo-ul live, inclusiv funcționalitatea. Programul de pe Discord cere o primă versiune gata între 20:00 și 22:00 sâmbătă. Detalii în secțiunea 2.
-2. Construim o aplicație de montaj automat pentru concerte, cu nume de lucru „Grefier”. Sursele intră ca și cum concertul ar fi în desfășurare. Aplicația le aliniază pe sunet, împarte transmisia pe unghiuri, urmărește sala și scena, găsește fazele, le dă un scor cu motiv și montează singură clipul vertical, tăiat pe bătăi între unghiuri. Omul aprobă de pe laptop sau de pe telefon și poate cere schimbări în cuvinte.
+2. Construim o aplicație de montaj automat pentru concerte, cu nume de lucru „Greffier”. Sursele intră ca și cum concertul ar fi în desfășurare. Aplicația le aliniază pe sunet, împarte transmisia pe unghiuri, urmărește sala și scena, găsește fazele, le dă un scor cu motiv și montează singură clipul vertical, tăiat pe bătăi între unghiuri. Omul aprobă de pe laptop sau de pe telefon și poate cere schimbări în cuvinte.
 3. Lucrul e împărțit în 18 blocuri pentru agentul A și 17 pentru agentul B, cu șase puncte de control. La fiecare punct de control există ceva care merge și se poate arăta. Prima versiune completă, de la sursă la clip, e gata la 20:00.
 4. Aplicația se construiește în trei trepte: drumul complet până la 20:00, clipul bun și telefonul până la 02:00, dovezile și finisajul până la 05:00. După 05:00 nu mai intră funcții noi. La 08:00 codul îngheață.
 5. De la voi am nevoie, până sâmbătă la 09:00, de deciziile din secțiunea 3 și de pregătirile din secțiunea 4. Cea mai importantă pregătire e instalarea lui `ffmpeg-full`: varianta de ffmpeg de pe laptop nu poate scrie text pe imagine.
@@ -48,7 +48,7 @@ Am ales o variantă pentru fiecare, ca planul să nu aștepte un răspuns. Dacă
 | Nr. | Decizia | Varianta din plan | Dacă alegeți altfel |
 |---|---|---|---|
 | D1 | Limbajul | motorul în Python, interfața în TypeScript; Rust doar ca strat opțional de aplicație de desktop (blocul B14) | nucleul în Rust costă, după estimarea mea, 3-4 ore din timpul lui A; cad chatul prin Redactor, unghiul adăugat și cadrele împrumutate |
-| D2 | Numele | „Grefier”, ca în schițe | se schimbă un text în interfață și în README |
+| D2 | Numele | „Greffier”, ca în schițe | se schimbă un text în interfață și în README |
 | D3 | Modelul Redactorului și banii | `claude-opus-5-5` la evaluare, la repetiții și la demo; răspunsuri înregistrate la dezvoltare; plafon de 60 $ în consola Anthropic și 6 $ pe oră în aplicație | pentru orele în care copia stabilă doar rulează la masă puteți alege Haiku 5.5, mult mai ieftin (0,10 $ față de 4 $ pe milionul de tokeni de intrare), sau răspunsuri înregistrate |
 | D4 | Filmările | nu se hotărăsc aici: le aduce echipa de research, iar aplicația le primește prin preseturi | nimic de schimbat în plan |
 | D5 | Interfața | schița „Montaj” în stil Premiere; componente shadcn și Watermelon UI, plus un efect sau două din Magic UI | B1 și B4 urmează altă schiță, dacă alegeți alta până la 10:00 |
@@ -164,7 +164,7 @@ flowchart LR
 
 ### 6.2 Dosarele proiectului de concurs
 
-Proiectul se face într-un dosar nou, de exemplu `~/hackstage/grefier`, în afara lui `~/auto-director`. Numele din cod sunt în engleză, textele din interfață și documentele în română.
+Proiectul se face într-un dosar nou, de exemplu `~/hackstage/greffier`, în afara lui `~/auto-director`. Numele din cod sunt în engleză, textele din interfață și documentele în română.
 
 | Cale | Ce conține | Cine scrie |
 |---|---|---|

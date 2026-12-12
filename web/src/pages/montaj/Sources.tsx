@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Scissors, VideoOff } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { HlsVideo } from "@/components/HlsVideo";
@@ -48,7 +48,7 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
   /** o singură coloană (≤ 3 surse): monitorul se micșorează ca toate trei să încapă pe înălțime */
   single: boolean; selected: boolean; toggle: () => void; position: number;
 }) {
-  const shots = useGrefier((s) => s.state?.shots);
+  const shots = useGreffier((s) => s.state?.shots);
   const preview = useMemo(() => {
     let angle = src.angle;
     let thumbnail: string | null = null;
@@ -162,11 +162,11 @@ const CUT_TIMEOUT_MS = 60_000;
  *  Cererea se încheie la `clip.created`, la linia de eșec din jurnal (randarea a căzut după 202)
  *  sau după 60 s; butonul nu rămâne blocat. */
 function CutButton() {
-  const example = useGrefier((s) => s.state?.clock.mode === "example");
-  const clips = useGrefier((s) => s.state?.clips);
-  const journal = useGrefier((s) => s.state?.journal);
-  const startedAt = useGrefier((s) => s.state?.clock.started_at);
-  const selectClip = useGrefier((s) => s.selectClip);
+  const example = useGreffier((s) => s.state?.clock.mode === "example");
+  const clips = useGreffier((s) => s.state?.clips);
+  const journal = useGreffier((s) => s.state?.journal);
+  const startedAt = useGreffier((s) => s.state?.clock.started_at);
+  const selectClip = useGreffier((s) => s.selectClip);
   // since: ultimul seq din jurnal la cerere; doar liniile de după privesc cererea asta
   const [pending, setPending] = useState<{ id: string | null; since: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -225,10 +225,10 @@ function CutButton() {
 
 export function SourcesPanel() {
   const [addAngleOpen, setAddAngleOpen] = useState(false);
-  const sources = useGrefier((s) => s.state?.sources) ?? NO_SOURCES;
-  const segments = useGrefier((s) => s.state?.segments) ?? NO_SEGMENTS;
-  const startedAt = useGrefier((s) => s.state?.clock.started_at) ?? null;
-  const example = useGrefier((s) => s.state?.clock.mode === "example");
+  const sources = useGreffier((s) => s.state?.sources) ?? NO_SOURCES;
+  const segments = useGreffier((s) => s.state?.segments) ?? NO_SEGMENTS;
+  const startedAt = useGreffier((s) => s.state?.clock.started_at) ?? null;
+  const example = useGreffier((s) => s.state?.clock.mode === "example");
   const spans = useMemo(() => new Map(sources.map((s) => [s.id, proxySpan(segments, s.id)])), [sources, segments]);
   const locked = sources.filter((s) => s.sync_state === "locked").length;
   const single = sources.length <= 3;

@@ -25,7 +25,7 @@ from engine.journal import store as journal_store
 from engine.signals import analyze as an
 from engine.signals import potential as pot
 
-JUMP_S = float(os.environ.get("GREFIER_JUMP_S", "15"))  # A13: further behind: jump to the present
+JUMP_S = float(os.environ.get("GREFFIER_JUMP_S", "15"))  # A13: further behind: jump to the present
 KEEP_S = 2.0
 BATCH_SEGMENTS = 8  # 2 s audio segments per pass
 READ_TRIES = 3      # passes a segment may fail to read before it is skipped (review A5, no. 4)
@@ -313,4 +313,4 @@ class AudioWatcher:
 
 
 def enabled() -> bool:
-    return os.environ.get("GREFIER_AUDIO", "1") != "0"
+    return os.environ.get("GREFFIER_AUDIO", "1") != "0"

@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 from engine.core import db  # noqa: E402
 from engine.core.figures import compute  # noqa: E402
+from engine.core.db import evening_path
 
 
 def _n(v, unit: str = "", digits: int = 1) -> str:
@@ -56,10 +57,10 @@ def table(f: dict, preset: str, started: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m tools.figures")
-    ap.add_argument("--data", required=True, help="the evening's data folder (GREFIER_DATA)")
+    ap.add_argument("--data", required=True, help="the evening's data folder (GREFFIER_DATA)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
-    path = Path(args.data) / "grefier.db"
+    path = evening_path(Path(args.data))  # also opens evenings made before the rename
     if not path.is_file():
         print(f"nu există {path}", file=sys.stderr)
         return 2

@@ -17,7 +17,7 @@ ENCODER = "h264_videotoolbox"
 FILTERS = ("subtitles",)
 INSTALL_HINT = ("Instalați ffmpeg-full din Homebrew (`brew install ffmpeg-full`); "
                 "aplicația îl ia din /opt/homebrew/opt/ffmpeg-full/bin/ffmpeg "
-                "sau din variabila GREFIER_FFMPEG.")
+                "sau din variabila GREFFIER_FFMPEG.")
 
 
 class RenderToolsError(RuntimeError):

@@ -21,7 +21,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from test_montaj import ROOT, SHOTS, WEB, app_url, chrome_path, fixture, free_port, wait_http  # noqa: F401
 
@@ -88,7 +88,7 @@ PHONE_OVERLAP_JS = r"""
 
 def _find_ffmpeg() -> str:
     for cand in (
-        os.environ.get("GREFIER_FFMPEG"),
+        os.environ.get("GREFFIER_FFMPEG"),
         "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
         "/opt/homebrew/bin/ffmpeg",
         shutil.which("ffmpeg"),
@@ -248,7 +248,7 @@ def _start_live_sync_server():
 
     @app.post("/api/clips/{clip_id}/approve")
     async def approve(clip_id: str, request: Request):
-        recorded["api_keys"].append(request.headers.get("x-grefier-key"))
+        recorded["api_keys"].append(request.headers.get("x-greffier-key"))
         recorded["approvals"].append(clip_id)
         target = next((c for c in live_state["clips"] if c["id"] == clip_id), None)
         assert target is not None
@@ -264,7 +264,7 @@ def _start_live_sync_server():
 
     @app.post("/api/markers", status_code=202)
     async def create_marker(request: Request):
-        recorded["api_keys"].append(request.headers.get("x-grefier-key"))
+        recorded["api_keys"].append(request.headers.get("x-greffier-key"))
         body = await request.json()
         recorded["markers"].append(body)
         seq_box["seq"] += 1
@@ -310,7 +310,7 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
         # Deep-link ?clip=clip-0001 sare direct pe clip-0001
         page.goto(f"{app_url}/telefon?clip=clip-0001", wait_until="networkidle")
         page.wait_for_function(
-            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            "() => (window.__greffier?.getState().state?.clips.length ?? 0) >= 3",
             timeout=15000,
         )
 
@@ -326,7 +326,7 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
         # Deep-link ?clip=clip-0002 deschide direct pe clip-0002
         page.goto(f"{app_url}/telefon?clip=clip-0002", wait_until="networkidle")
         page.wait_for_function(
-            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            "() => (window.__greffier?.getState().state?.clips.length ?? 0) >= 3",
             timeout=15000,
         )
         page.wait_for_function(
@@ -362,7 +362,7 @@ def test_phone_vertical_feed_rights_and_screens(app_url):
         # Verificăm drepturile + că inserarea unui clip nou la început NU schimbă brusc clipul activ (ID, nu index!)
         page.evaluate(
             """() => {
-              const store = window.__grefier.getState();
+              const store = window.__greffier.getState();
               const base = store.state.clips[0];
               store.apply({
                 type: 'clip.created',
@@ -441,7 +441,7 @@ def test_phone_live_video_blob_download_play_rejection_and_chat(app_url, tmp_pat
                 approve_calls.append(route.request.url)
                 clip_id = route.request.url.split("/api/clips/")[1].split("/")[0]
                 body = page.evaluate(
-                    "(id) => window.__grefier.getState().state.clips.find(c => c.id === id)",
+                    "(id) => window.__greffier.getState().state.clips.find(c => c.id === id)",
                     clip_id,
                 )
                 route.fulfill(
@@ -499,7 +499,7 @@ def test_phone_live_video_blob_download_play_rejection_and_chat(app_url, tmp_pat
             page.goto(f"{app_url}/telefon", wait_until="networkidle")
             page.wait_for_function(
                 """() => {
-                  const st = window.__grefier?.getState().state;
+                  const st = window.__greffier?.getState().state;
                   return st && st.clips.length >= 3 && st.journal.length >= 40 && st.chat.replies.length >= 1 && st.clock.now_t >= 179;
                 }""",
                 timeout=15000,
@@ -510,7 +510,7 @@ def test_phone_live_video_blob_download_play_rejection_and_chat(app_url, tmp_pat
             org_url = f"{media_base}/clip-org.mp4"
             page.evaluate(
                 """([ownUrl, orgUrl]) => {
-                  const store = window.__grefier.getState();
+                  const store = window.__greffier.getState();
                   const cur = store.state;
                   store.apply({
                     type: 'clock',
@@ -685,8 +685,8 @@ def test_phone_live_video_blob_download_play_rejection_and_chat(app_url, tmp_pat
             # Simulăm reconectare WS (hello cu același started_at) -> cererea din localChatRequests rămâne!
             page.evaluate(
                 """() => {
-                  const st = window.__grefier.getState().state;
-                  window.__grefier.getState().apply({ type: 'hello', seq: 920, t: 144, data: st });
+                  const st = window.__greffier.getState().state;
+                  window.__greffier.getState().apply({ type: 'hello', seq: 920, t: 144, data: st });
                 }"""
             )
             assert any(
@@ -715,7 +715,7 @@ def test_two_contexts_real_ws_sync():
     vite = subprocess.Popen(
         ["npx", "vite", "--port", str(ui_port), "--strictPort", "--host", "127.0.0.1"],
         cwd=WEB,
-        env={**os.environ, "VITE_GREFIER_URL": api_base},
+        env={**os.environ, "VITE_GREFFIER_URL": api_base},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -735,11 +735,11 @@ def test_two_contexts_real_ws_sync():
             phone_page.goto(f"{ui_url}/telefon?clip=clip-0002", wait_until="networkidle")
 
             laptop_page.wait_for_function(
-                "() => window.__grefier?.getState().link === 'open' && (window.__grefier.getState().state?.clips.length ?? 0) >= 3",
+                "() => window.__greffier?.getState().link === 'open' && (window.__greffier.getState().state?.clips.length ?? 0) >= 3",
                 timeout=10000,
             )
             phone_page.wait_for_function(
-                "() => window.__grefier?.getState().link === 'open' && (window.__grefier.getState().state?.clips.length ?? 0) >= 3",
+                "() => window.__greffier?.getState().link === 'open' && (window.__greffier.getState().state?.clips.length ?? 0) >= 3",
                 timeout=10000,
             )
 
@@ -750,7 +750,7 @@ def test_two_contexts_real_ws_sync():
 
             laptop_page.wait_for_function(
                 """() => {
-                  const st = window.__grefier?.getState().state;
+                  const st = window.__greffier?.getState().state;
                   return st?.clips.find(c => c.id === 'clip-0002')?.status === 'approved';
                 }""",
                 timeout=1000,
@@ -761,12 +761,12 @@ def test_two_contexts_real_ws_sync():
 
             # Apasă „Asta!” pe telefon -> ajunge ca marcaj în jurnalul laptopului prin WS real în < 1 s
             journal_before = laptop_page.evaluate(
-                "() => window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length"
+                "() => window.__greffier.getState().state.journal.filter(j => j.kind === 'marker').length"
             )
             t1 = time.monotonic()
             phone_page.locator('[data-testid="phone-asta-btn"]').click()
             laptop_page.wait_for_function(
-                f"() => window.__grefier.getState().state.journal.filter(j => j.kind === 'marker').length > {journal_before}",
+                f"() => window.__greffier.getState().state.journal.filter(j => j.kind === 'marker').length > {journal_before}",
                 timeout=1000,
             )
             assert (time.monotonic() - t1) < 1.0
@@ -797,7 +797,7 @@ def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path)
         page_1440 = ctx_1440.new_page()
         page_1440.goto(f"{app_url}/montaj", wait_until="networkidle")
         page_1440.wait_for_function(
-            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            "() => (window.__greffier?.getState().state?.clips.length ?? 0) >= 3",
             timeout=15000,
         )
         assert page_1440.locator('[data-testid="topbar-qr-btn"]').inner_text().strip() == "Telefon"
@@ -819,7 +819,7 @@ def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path)
         page = ctx.new_page()
         page.goto(f"{app_url}/montaj", wait_until="networkidle")
         page.wait_for_function(
-            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            "() => (window.__greffier?.getState().state?.clips.length ?? 0) >= 3",
             timeout=15000,
         )
 
@@ -889,7 +889,7 @@ def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path)
         #     - /telefon?clip=clip-0001 (fără ?k=) cere codul și NU pornește WS înainte de deblocare
         #     - după deblocare, WS pornește (cu ?k=HACK88) și deep-linkul ?clip=clip-0001 se aplică!
         env_ctx = browser.new_context(viewport={"width": 1920, "height": 1080})
-        env_ctx.add_init_script("window.__grefierEnvPhoneCode = 'HACK88';")
+        env_ctx.add_init_script("window.__greffierEnvPhoneCode = 'HACK88';")
         env_desktop = env_ctx.new_page()
         env_desktop.goto(f"{app_url}/montaj", wait_until="networkidle")
         env_desktop.locator('[data-testid="topbar-qr-btn"]').click()
@@ -905,7 +905,7 @@ def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path)
             has_touch=True,
             is_mobile=True,
         )
-        phone_ctx.add_init_script("window.__grefierEnvPhoneCode = 'HACK88';")
+        phone_ctx.add_init_script("window.__greffierEnvPhoneCode = 'HACK88';")
         phone_page = phone_ctx.new_page()
 
         ws_urls: list[str] = []
@@ -929,7 +929,7 @@ def test_qr_dialog_code_gate_separate_context_and_1440_topbar(app_url, tmp_path)
         gate.locator('[data-testid="phone-gate-submit"]').click()
         phone_page.locator('[data-testid="phone-feed"]').wait_for(state="visible", timeout=3000)
         phone_page.wait_for_function(
-            "() => (window.__grefier?.getState().state?.clips.length ?? 0) >= 3",
+            "() => (window.__greffier?.getState().state?.clips.length ?? 0) >= 3",
             timeout=15000,
         )
         assert len(ws_urls) >= 1 and "k=HACK88" in ws_urls[0]
@@ -950,12 +950,12 @@ def test_qr_versions_eci26_utf8_and_overflow(app_url, tmp_path):
         ctx = browser.new_context(viewport={"width": 600, "height": 600})
         page = ctx.new_page()
         page.goto(f"{app_url}/montaj", wait_until="networkidle")
-        page.wait_for_function("() => !!window.__grefierQr", timeout=10000)
+        page.wait_for_function("() => !!window.__greffierQr", timeout=10000)
 
         # Limitele versiunilor 1–7 (ASCII: dataCodewords - 2 = 14, 26, 42, 62, 84, 106, 122)
         boundaries = page.evaluate(
             """() => {
-              const { generateQr } = window.__grefierQr;
+              const { generateQr } = window.__greffierQr;
               const cases = [
                 [14, 1], [15, 2],
                 [26, 2], [27, 3],
@@ -978,7 +978,7 @@ def test_qr_versions_eci26_utf8_and_overflow(app_url, tmp_path):
         # Overflow (> 122 octeți ASCII și > 121 octeți UTF-8 cu ECI 26)
         overflows = page.evaluate(
             """() => {
-              const { generateQr } = window.__grefierQr;
+              const { generateQr } = window.__greffierQr;
               const check = (text) => {
                 try { generateQr(text); return false; } catch { return true; }
               };
@@ -995,7 +995,7 @@ def test_qr_versions_eci26_utf8_and_overflow(app_url, tmp_path):
         utf8_payload = "http://172.20.10.2:5173/telefon?k=HACK88&nota=fază-țâșăî"
         page.evaluate(
             """(payload) => {
-              const { generateQr, qrSvgPath } = window.__grefierQr;
+              const { generateQr, qrSvgPath } = window.__greffierQr;
               const m = generateQr(payload);
               const s = qrSvgPath(m, 4);
               document.body.innerHTML = `<div style="background:#fff;padding:16px;display:inline-block"><svg id="test-qr-utf8" viewBox="${s.viewBox}" width="320" height="320" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/><path d="${s.path}" fill="#000000"/></svg></div>`;
@@ -1036,9 +1036,10 @@ def test_qr_sync_between_topbar_and_livrare_b8(app_url):
         # 1. Deschide din TopBar, schimbă adresa manuală și codul, închide
         page.get_by_test_id("topbar-qr-btn").click()
         page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
+        expect(page.get_by_test_id("phone-origin-input")).to_have_value("http://10.0.0.42:55555")
         page.get_by_test_id("phone-origin-input").fill("http://192.168.1.23:8080")
         page.get_by_test_id("phone-code-input").fill("ABCDE2")
-        assert page.get_by_test_id("phone-full-url").inner_text().strip() == "http://192.168.1.23:8080/telefon?k=ABCDE2"
+        expect(page.get_by_test_id("phone-full-url")).to_have_text("http://192.168.1.23:8080/telefon?k=ABCDE2")
         page.get_by_test_id("phone-qr-close").click()
         assert page.get_by_test_id("phone-qr-dialog").count() == 0
 
@@ -1055,15 +1056,15 @@ def test_qr_sync_between_topbar_and_livrare_b8(app_url):
         page.wait_for_selector('[data-testid="phone-qr-dialog"]', timeout=5000)
         assert page.get_by_test_id("phone-origin-input").input_value() == "http://192.168.1.23:8080"
         assert page.get_by_test_id("phone-code-input").input_value() == "ABCDE2"
-        assert page.get_by_test_id("phone-full-url").inner_text().strip() == "http://192.168.1.23:8080/telefon?k=ABCDE2"
+        expect(page.get_by_test_id("phone-full-url")).to_have_text("http://192.168.1.23:8080/telefon?k=ABCDE2")
         assert (page.get_by_test_id("phone-open-link").get_attribute("href") or "").endswith("/telefon?k=ABCDE2")
 
         # 4. Rerandarea părintelui NU resetează textul editat în dialog
         page.get_by_test_id("phone-code-input").fill("")
         page.evaluate(
             """() => {
-              const s = window.__grefier.getState().state;
-              if (s) window.__grefier.setState({ state: { ...s, clock: { ...s.clock, now_t: s.clock.now_t + 1 } } });
+              const s = window.__greffier.getState().state;
+              if (s) window.__greffier.setState({ state: { ...s, clock: { ...s.clock, now_t: s.clock.now_t + 1 } } });
             }"""
         )
         page.wait_for_timeout(120)
@@ -1084,7 +1085,7 @@ def test_qr_sync_between_topbar_and_livrare_b8(app_url):
         assert phone_req_codes and all(c == "ZZZZZ9" for c in phone_req_codes), phone_req_codes
         assert page.get_by_test_id("phone-code-input").input_value() == "ZZZZZ9"
         # Adresa automată temporară NU este persistată în localStorage
-        assert page.evaluate("() => localStorage.getItem('grefier.phone.origin')") is None
+        assert page.evaluate("() => localStorage.getItem('greffier.phone.origin')") is None
 
         browser.close()
     assert not errors, errors

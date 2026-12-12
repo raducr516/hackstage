@@ -263,7 +263,7 @@ def _evening_with_coverage(tmp_path, monkeypatch):
                             [(x, int(k % 4 == 0)) for k, x in enumerate(beats)])
         ev.conn.execute("INSERT INTO beat_windows(source_id, source_start, source_end, tempo, rhythm) "
                         "VALUES ('proba', 0, 180, 120.0, 1)")
-    monkeypatch.setenv("GREFIER_DATA", str(ev.root))
+    monkeypatch.setenv("GREFFIER_DATA", str(ev.root))
     return ev
 
 

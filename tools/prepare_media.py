@@ -10,7 +10,7 @@ O sursă doar de sunet (mixul de la pupitru) iese WAV. Tot cu ea se taie probele
         [--preset presets/seara.json] [--name "Seara"] [--rights own]
         [--start 60 --length 180 --out-name proba-3min] [--add-silence]
 
-ffmpeg: GREFIER_FFMPEG, altfel ffmpeg de pe PATH (unealta doar convertește,
+ffmpeg: GREFFIER_FFMPEG, altfel ffmpeg de pe PATH (unealta doar convertește,
 nu are nevoie de libass).
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-MEDIA_ROOT = Path(os.environ.get("GREFIER_MEDIA", str(Path.home() / "hackstage-date")))
+MEDIA_ROOT = Path(os.environ.get("GREFFIER_MEDIA") or os.environ.get("GREFIER_MEDIA") or Path.home() / "hackstage-date")
 DEFAULT_OUT = MEDIA_ROOT / "pregatite"
 STANDARD_FPS = [Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001),
                 Fraction(30), Fraction(50), Fraction(60000, 1001), Fraction(60)]
@@ -37,7 +37,7 @@ ANGLES = ("wide", "medium", "closeup", "crowd", "broadcast", "unknown")
 
 
 def ffmpeg_bin() -> str:
-    env = os.environ.get("GREFIER_FFMPEG")
+    env = os.environ.get("GREFFIER_FFMPEG") or os.environ.get("GREFIER_FFMPEG")
     if env and Path(env).is_file():
         return env
     return shutil.which("ffmpeg") or "ffmpeg"
@@ -50,7 +50,7 @@ def ffprobe_bin() -> str:
 
 def _engine_probe(path: Path):
     """The exact start-up check of A1, run with our ffmpeg."""
-    os.environ["GREFIER_FFMPEG"] = ffmpeg_bin()
+    os.environ["GREFFIER_FFMPEG"] = ffmpeg_bin()
     from engine.capture.media import probe
     return probe(str(path))
 
@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--angle", choices=ANGLES, default="unknown")
     ap.add_argument("--speed", type=float, default=1.0, choices=[1.0, 4.0])
     ap.add_argument("--media-root", type=Path, default=MEDIA_ROOT,
-                    help="căile din preset se scriu relativ la acest dosar (GREFIER_MEDIA)")
+                    help="căile din preset se scriu relativ la acest dosar (GREFFIER_MEDIA)")
     ap.add_argument("--start", type=float, default=0.0, help="de la ce secundă se taie (probe)")
     ap.add_argument("--length", type=float, help="câte secunde se păstrează (probe)")
     ap.add_argument("--out-name", help="numele fișierului de ieșire, fără extensie (doar cu un fișier)")

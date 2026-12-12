@@ -110,8 +110,12 @@ def detect(frames: list[np.ndarray], threshold: float = THRESHOLD) -> list[list[
     return out
 
 
-FACE_MODEL = Path(os.environ.get("GREFIER_FACE_MODEL", str(
-    Path.home() / ".cache" / "grefier" / "models" / "face_detection_yunet_2023mar.onnx")))
+_face_file = Path("models/face_detection_yunet_2023mar.onnx")
+_face_cache = Path.home() / ".cache"
+FACE_MODEL = _face_cache / "greffier" / _face_file
+if not FACE_MODEL.is_file() and (_face_cache / "grefier" / _face_file).is_file():
+    FACE_MODEL = _face_cache / "grefier" / _face_file
+FACE_MODEL = Path(os.environ.get("GREFFIER_FACE_MODEL", FACE_MODEL))
 FACE_SCALE = 2          # faces are looked for on the small copy enlarged twice (small faces of a wide shot)
 _faces = None
 

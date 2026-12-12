@@ -28,7 +28,7 @@ def main() -> int:
     from websockets.sync.client import connect
 
     port = free_port()
-    env = {**os.environ, "GREFIER_PORT": str(port), "GREFIER_REPLAY_INTERVAL_S": "0"}
+    env = {**os.environ, "GREFFIER_PORT": str(port), "GREFFIER_REPLAY_INTERVAL_S": "0"}
     proc = subprocess.Popen([str(ROOT / "run")], env=env, stdout=subprocess.DEVNULL,
                             stderr=subprocess.STDOUT)
     t0 = time.monotonic()

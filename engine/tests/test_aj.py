@@ -58,7 +58,7 @@ def test_hands_on_a_short_cut_make_no_redo(clip_dir, tmp_path):
 
 
 def test_the_same_picture_is_asked_once(clip_dir, tmp_path, monkeypatch):
-    monkeypatch.setenv("GREFIER_JUDGE_ANSWERS", str(tmp_path / "answers.db"))
+    monkeypatch.setenv("GREFFIER_JUDGE_ANSWERS", str(tmp_path / "answers.db"))
     fb = Fake({1: CLOSE_UP})
     fb.name = "claude"  # the answer book is used for the real backend only
     v1 = judge_clip(clip_dir, EDIT, cfg=load_config(), backend=fb, store_dir=tmp_path / "a")

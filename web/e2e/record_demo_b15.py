@@ -1,19 +1,19 @@
 """B15: Demo de rezervă local (<= 2 min) și capturi pentru README.
 
-Rulează o repetiție automată a interfeței reale Grefier folosind exclusiv
-date sintetice (`GREFIER_MODE=example` + clipuri sintetice pentru Perete),
+Rulează o repetiție automată a interfeței reale Greffier folosind exclusiv
+date sintetice (`GREFFIER_MODE=example` + clipuri sintetice pentru Perete),
 fără media reale și fără secrete.
 
 Caracteristici de izolare:
-- Pornește propriul server FastAPI (`GREFIER_MODE=example`) pe un port liber.
+- Pornește propriul server FastAPI (`GREFFIER_MODE=example`) pe un port liber.
 - Pornește propriul Vite dev server pe un port liber.
 - Folosește un browser Chromium izolat cu `--user-data-dir` temporar.
-- Salvează MP4-ul exclusiv în afara repository-ului (`~/Movies/Grefier-B15/`).
+- Salvează MP4-ul exclusiv în afara repository-ului (`~/Movies/Greffier-B15/`).
 - Salvează capturile PNG curate pentru README în `docs/demo/`.
 
 Utilizare:
     .venv/bin/python web/e2e/record_demo_b15.py
-    .venv/bin/python web/e2e/record_demo_b15.py --out ~/Movies/Grefier-B15/custom.mp4
+    .venv/bin/python web/e2e/record_demo_b15.py --out ~/Movies/Greffier-B15/custom.mp4
     .venv/bin/python web/e2e/record_demo_b15.py --shots-only
 """
 from __future__ import annotations
@@ -37,13 +37,13 @@ from playwright.sync_api import Page, sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "web"
 DEMO_DOCS = ROOT / "docs" / "demo"
-DEFAULT_OUT = Path.home() / "Movies" / "Grefier-B15" / "grefier-demo-rezerva-b15.mp4"
+DEFAULT_OUT = Path.home() / "Movies" / "Greffier-B15" / "greffier-demo-rezerva-b15.mp4"
 MAX_DURATION_S = 120.0
 VIEWPORT = {"width": 1920, "height": 1080}
 PHONE_VIEWPORT = {"width": 390, "height": 844}
 
 READY_JS = (
-    "() => { const s = window.__grefier?.getState()?.state;"
+    "() => { const s = window.__greffier?.getState()?.state;"
     " return !!s && s.moments.length >= 2 && s.clips.length >= 3 && s.clock.now_t >= 170; }"
 )
 
@@ -69,8 +69,8 @@ def wait_http(url: str, timeout: float = 35.0) -> None:
 
 
 def chrome_path() -> str | None:
-    if os.environ.get("GREFIER_CHROME"):
-        return os.environ["GREFIER_CHROME"]
+    if os.environ.get("GREFFIER_CHROME"):
+        return os.environ["GREFFIER_CHROME"]
     found = sorted(
         glob.glob(
             os.path.expanduser(
@@ -162,7 +162,7 @@ def inject_synthetic_wall(page: Page) -> None:
     patch = make_synthetic_wall_state(base_clip, base_moment, count=12)
     page.evaluate(
         """(patch) => {
-          const g = window.__grefier?.getState?.();
+          const g = window.__greffier?.getState?.();
           if (!g || !g.state) return;
           const next = {
             ...g.state,
@@ -483,7 +483,7 @@ def record_rehearsal_webm(ui_url: str, tmp_dir: Path) -> Path:
             show_card(
                 page,
                 "DEMO DE REZERVĂ · SIMULARE AUTOMATĂ",
-                "Grefier — Regizor automat pentru concerte",
+                "Greffier — Regizor automat pentru concerte",
                 "Repetiție automată a interfeței reale pe date sintetice, fără media reale și fără secrete.",
                 "HACKSTAGE 2026 · Bloc B15 · Durată maximă 2 minute",
                 hold_ms=4500,
@@ -605,7 +605,7 @@ def record_rehearsal_webm(ui_url: str, tmp_dir: Path) -> Path:
             show_card(
                 page,
                 "FINAL SIMULARE · FĂRĂ MEDIA REALE",
-                "Grefier · HACKSTAGE 2026",
+                "Greffier · HACKSTAGE 2026",
                 "Demo de rezervă generat automat din interfața reală pe date sintetice.",
                 "Reproducibil local cu web/e2e/record_demo_b15.py",
                 hold_ms=4000,
@@ -685,13 +685,13 @@ def main() -> int:
     ui_port = free_port()
     api_env = {
         **os.environ,
-        "GREFIER_MODE": "example",
-        "GREFIER_NO_CALLS": "1",
-        "GREFIER_REPLAY_INTERVAL_S": "0.005",
+        "GREFFIER_MODE": "example",
+        "GREFFIER_NO_CALLS": "1",
+        "GREFFIER_REPLAY_INTERVAL_S": "0.005",
     }
     ui_env = {
         **os.environ,
-        "VITE_GREFIER_URL": f"http://127.0.0.1:{api_port}",
+        "VITE_GREFFIER_URL": f"http://127.0.0.1:{api_port}",
     }
 
     api_proc = subprocess.Popen(
@@ -723,7 +723,7 @@ def main() -> int:
         wait_http(f"http://127.0.0.1:{ui_port}/")
         ui_url = f"http://127.0.0.1:{ui_port}"
 
-        with tempfile.TemporaryDirectory(prefix="grefier-b15-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="greffier-b15-") as tmp:
             tmp_path = Path(tmp)
             shots = capture_readme_screenshots(ui_url, tmp_path)
             result: dict = {"screenshots": [str(s.relative_to(ROOT)) for s in shots]}

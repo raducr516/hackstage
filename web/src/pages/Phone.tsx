@@ -4,7 +4,7 @@ import {
   ArrowLeft, Check, ChevronDown, ChevronUp, Download, Film, Flame, Loader2, Lock,
   MessageSquare, Play, Send, Sparkles, Upload, Volume2, VolumeX, X,
 } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { approveClip, createMarker, isServerUrl, mediaUrl, rejectClip, sendChat } from "@/lib/api";
 import { connect } from "@/lib/live";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -100,7 +100,7 @@ function PhoneCodeGate({
       <div className="w-full rounded-xl border border-rule bg-panel p-6 shadow-xl">
         <div className="flex items-center gap-2.5 text-accent">
           <Lock className="size-5" />
-          <span className="text-base font-extrabold tracking-tight">Grefier · Telefon</span>
+          <span className="text-base font-extrabold tracking-tight">Greffier · Telefon</span>
         </div>
         <h1 className="mt-3 text-xl font-extrabold">Introdu codul scurt</h1>
         <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
@@ -160,7 +160,7 @@ function PhoneSlide({
   busy: boolean;
   decisionNote: string | null;
 }) {
-  const state = useGrefier((s) => s.state);
+  const state = useGreffier((s) => s.state);
   const moment = clipMoment(state, clip);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [broken, setBroken] = useState(false);
@@ -268,7 +268,7 @@ function PhoneSlide({
     let objectUrl: string | null = null;
     try {
       const key = getActivePhoneKey();
-      const headers = key && isServerUrl(src) ? { "X-Grefier-Key": key } : undefined;
+      const headers = key && isServerUrl(src) ? { "X-Greffier-Key": key } : undefined;
       const res = await fetch(src, headers ? { headers } : undefined);
       if (!res.ok) {
         throw new Error(`Descărcarea a eșuat (${res.status}).`);
@@ -554,9 +554,9 @@ function PhoneChatDrawer({
   activeClip: Clip | null;
   onJumpToClip: (clipId: string) => void;
 }) {
-  const state = useGrefier((s) => s.state);
-  const localChatRequests = useGrefier((s) => s.localChatRequests);
-  const addChatRequest = useGrefier((s) => s.addChatRequest);
+  const state = useGreffier((s) => s.state);
+  const localChatRequests = useGreffier((s) => s.localChatRequests);
+  const addChatRequest = useGreffier((s) => s.addChatRequest);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -643,7 +643,7 @@ function PhoneChatDrawer({
     chatAbortRef.current = ctrl;
     try {
       const res = await sendChat(payload, ctrl.signal);
-      if (useGrefier.getState().state?.clock.started_at !== eveningAtSend) return;
+      if (useGreffier.getState().state?.clock.started_at !== eveningAtSend) return;
       if ("fallback" in res) {
         const localReq: ChatRequest = {
           id: `chat-local-${Date.now()}`,
@@ -661,7 +661,7 @@ function PhoneChatDrawer({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      if (useGrefier.getState().state?.clock.started_at !== eveningAtSend) return;
+      if (useGreffier.getState().state?.clock.started_at !== eveningAtSend) return;
       setNote(err instanceof Error ? err.message : "Nu pot trimite mesajul.");
     } finally {
       if (chatAbortRef.current === ctrl) {
@@ -692,7 +692,7 @@ function PhoneChatDrawer({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <MessageSquare className="size-5 shrink-0 text-accent" />
-              <h2 className="text-base font-extrabold">Chat cu Grefier</h2>
+              <h2 className="text-base font-extrabold">Chat cu Greffier</h2>
             </div>
             {activeClip && activeTitle && (
               <p
@@ -859,11 +859,11 @@ function PhoneChatDrawer({
 
 /** Pagina de telefon (B8): coada ca flux vertical pe tot ecranul, Aprobă/Respinge, „Asta!” și chat. */
 export function Phone() {
-  const state = useGrefier((s) => s.state);
-  const localChatRequests = useGrefier((s) => s.localChatRequests);
-  const link = useGrefier((s) => s.link);
-  const apply = useGrefier((s) => s.apply);
-  const addLocalMarker = useGrefier((s) => s.addLocalMarker);
+  const state = useGreffier((s) => s.state);
+  const localChatRequests = useGreffier((s) => s.localChatRequests);
+  const link = useGreffier((s) => s.link);
+  const apply = useGreffier((s) => s.apply);
+  const addLocalMarker = useGreffier((s) => s.addLocalMarker);
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Poartă cod scurt ?k=: când există cod configurat (din VITE_PHONE_CODE sau salvat),
@@ -1087,7 +1087,7 @@ export function Phone() {
 
       try {
         const updated = await (action === "approve" ? approveClip(clip.id) : rejectClip(clip.id));
-        const curState = useGrefier.getState().state;
+        const curState = useGreffier.getState().state;
         if (curState?.clock.started_at !== state.clock.started_at) return;
         const curClip = curState.clips.find((c) => c.id === clip.id);
         // WebSocket-ul e autoritar: aplicăm răspunsul HTTP doar dacă obiectul clipului nu a fost înlocuit de WS.
@@ -1095,7 +1095,7 @@ export function Phone() {
           apply({ type: "clip.updated", seq: -1, t: curState.clock.now_t, data: updated });
         }
       } catch (err) {
-        const curState = useGrefier.getState().state;
+        const curState = useGreffier.getState().state;
         if (curState?.clock.started_at !== state.clock.started_at) return;
         setDecisionNotes((prev) => ({
           ...prev,
@@ -1133,7 +1133,7 @@ export function Phone() {
     astaAbortRef.current = ctrl;
     try {
       const res = await createMarker({ t, note: "Asta!" }, ctrl.signal);
-      if (useGrefier.getState().state?.clock.started_at !== eveningAtClick) return;
+      if (useGreffier.getState().state?.clock.started_at !== eveningAtClick) return;
       if ("fallback" in res) {
         addLocalMarker(t, "Asta!");
         setAstaNote({ text: "Marcat local!", tone: "ok" });
@@ -1142,7 +1142,7 @@ export function Phone() {
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      if (useGrefier.getState().state?.clock.started_at !== eveningAtClick) return;
+      if (useGreffier.getState().state?.clock.started_at !== eveningAtClick) return;
       setAstaNote({
         text: err instanceof Error ? err.message : "Nu pot trimite marcajul.",
         tone: "warn",
@@ -1249,7 +1249,7 @@ export function Phone() {
             data-testid="phone-empty"
             className="flex h-[100dvh] flex-col items-center justify-center gap-3 px-6 pb-20 text-center"
           >
-            <span className="text-xl font-extrabold text-accent">Grefier</span>
+            <span className="text-xl font-extrabold text-accent">Greffier</span>
             <p className="text-base font-bold text-ink">Niciun clip încă</p>
             <p className="max-w-xs text-sm text-ink-soft">
               Apasă „Asta!” când se întâmplă ceva bun pe scenă. Clipurile gata apar aici automat.

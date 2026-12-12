@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import { isLocalHostname } from "@/lib/phoneLink";
 import type {
-  Beats, ChatReply, ChatRequest, Clip, ClipJudged, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
+  Beats, ChatReply, ChatRequest, Clip, ClipJudged, Cost, Edit, Figures, GreffierEvent, JournalLine, Moment, ProcessStatus,
   Segment, Shot, ShowClock, Signals, Source, State, Upload, UploadProgress, UploadStatus,
 } from "@/lib/contract";
 
@@ -18,7 +18,7 @@ export interface ScorePoint { t: number; score: number; confidence: number; stat
 /** Adaugă scorul fazelor din eveniment doar când se schimbă ceva (scor, încredere, stare). */
 export function nextMomentScores(
   cur: Record<string, ScorePoint[]>,
-  ev: GrefierEvent,
+  ev: GreffierEvent,
   state: State | null,
 ): Record<string, ScorePoint[]> {
   let moments: Moment[] = [];
@@ -85,7 +85,7 @@ interface Store {
   addLocalMarker: (t: number, text?: string) => void;
   addChatRequest: (req: ChatRequest) => void;
   setLink: (link: Link, error?: string | null) => void;
-  apply: (ev: GrefierEvent) => void;
+  apply: (ev: GreffierEvent) => void;
 }
 
 function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
@@ -177,7 +177,7 @@ function mergeUpload(existing: Upload | undefined, incoming: Upload, localOptimi
   return incoming;
 }
 
-export function reduce(state: State | null, ev: GrefierEvent): State | null {
+export function reduce(state: State | null, ev: GreffierEvent): State | null {
   if (ev.type === "hello") {
     const incoming = ev.data as State;
     return { ...incoming, uploads: incoming.uploads ?? [] };
@@ -256,9 +256,9 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
 
 export const serverUrl = import.meta.env.DEV && typeof window !== "undefined" && !isLocalHostname(window.location.hostname)
   ? window.location.origin
-  : (import.meta.env.VITE_GREFIER_URL as string | undefined) ?? "http://127.0.0.1:8701";
+  : (import.meta.env.VITE_GREFFIER_URL as string | undefined) ?? "http://127.0.0.1:8701";
 
-export const useGrefier = create<Store>((set) => ({
+export const useGreffier = create<Store>((set) => ({
   state: null,
   activeUploadId: null,
   link: "connecting",
@@ -466,4 +466,4 @@ export function subscribeProgramPlayback(fn: () => void): () => void {
 }
 
 // testele e2e citesc și împing evenimente prin depozit (doar în dev)
-if (import.meta.env.DEV) (window as unknown as { __grefier: typeof useGrefier }).__grefier = useGrefier;
+if (import.meta.env.DEV) (window as unknown as { __greffier: typeof useGreffier }).__greffier = useGreffier;

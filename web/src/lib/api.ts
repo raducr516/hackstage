@@ -8,7 +8,7 @@ import { getActivePhoneKey } from "@/lib/phoneLink";
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   const key = getActivePhoneKey();
   if (!key) return extra ? { ...extra } : {};
-  return { ...(extra ?? {}), "X-Grefier-Key": key };
+  return { ...(extra ?? {}), "X-Greffier-Key": key };
 }
 
 export function isServerUrl(url: string): boolean {
@@ -257,7 +257,7 @@ export function validateUploadPutUrl(putUrl: string, uploadId?: string): string 
     throw new Error("Adresa de încărcare primită de la server nu este validă.");
   }
   if (resolved.origin !== base.origin || resolved.search !== "" || resolved.hash !== "") {
-    throw new Error("Adresa de încărcare nu aparține serverului Grefier și a fost blocată.");
+    throw new Error("Adresa de încărcare nu aparține serverului Greffier și a fost blocată.");
   }
   if (uploadId !== undefined) {
     if (!uploadId || uploadId.includes("/") || uploadId.includes("..")) {

@@ -78,7 +78,7 @@ def test_new_evening_refuses_an_unmarked_folder_holding_only_one_of_our_names(tm
     root = tmp_path / "al-omului"
     (root / name).mkdir(parents=True)
     (root / name / "poza.jpg").write_bytes(b"a omului")
-    with pytest.raises(RuntimeError, match="nu e un dosar de date Grefier"):
+    with pytest.raises(RuntimeError, match="nu e un dosar de date Greffier"):
         Evening(root).start(preset_file(tmp_path))
     assert (root / name / "poza.jpg").read_bytes() == b"a omului"
 
@@ -88,10 +88,10 @@ def test_an_unmarked_folder_from_before_the_marker_is_adopted(tmp_path):
     from engine.tests.test_a3_review_fixes import preset_file
     root = tmp_path / "evening"
     Evening(root).close()
-    (root / ".grefier-data").unlink()
+    (root / ".greffier-data").unlink()
     (root / "sources" / "cam1").mkdir(parents=True)
     Evening(root).start(preset_file(tmp_path))
-    assert not (root / "sources" / "cam1").exists() and (root / ".grefier-data").exists()
+    assert not (root / "sources" / "cam1").exists() and (root / ".greffier-data").exists()
 
 
 # ---------------------------------------------------------------- a3 nr. 5

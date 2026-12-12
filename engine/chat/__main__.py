@@ -2,7 +2,7 @@
 
 The server writes the request with a `working` reply and starts this process; it
 understands the request (rules, then Claude), does the operation and writes the
-final reply (`done` or `failed`). The data directory is GREFIER_DATA.
+final reply (`done` or `failed`). The data directory is GREFFIER_DATA.
 """
 from __future__ import annotations
 

@@ -52,8 +52,8 @@ def wait_http(url: str, timeout: float = 30) -> None:
 
 
 def chrome_path() -> str | None:
-    if os.environ.get("GREFIER_CHROME"):
-        return os.environ["GREFIER_CHROME"]
+    if os.environ.get("GREFFIER_CHROME"):
+        return os.environ["GREFFIER_CHROME"]
     found = sorted(glob.glob(os.path.expanduser(
         "~/Library/Caches/ms-playwright/chromium_headless_shell-*/"
         "chrome-headless-shell-mac-arm64/chrome-headless-shell")))
@@ -64,12 +64,12 @@ def chrome_path() -> str | None:
 @pytest.fixture(scope="module")
 def app_url():
     api, ui = free_port(), free_port()
-    env = {**os.environ, "GREFIER_PORT": str(api), "GREFIER_MODE": "example",
-           "GREFIER_REPLAY_INTERVAL_S": "0.02"}
+    env = {**os.environ, "GREFFIER_PORT": str(api), "GREFFIER_MODE": "example",
+           "GREFFIER_REPLAY_INTERVAL_S": "0.02"}
     server = subprocess.Popen([str(ROOT / "run")], env=env, cwd=ROOT,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     vite = subprocess.Popen(["npx", "vite", "--port", str(ui), "--strictPort", "--host", "127.0.0.1"],
-                            cwd=WEB, env={**os.environ, "VITE_GREFIER_URL": f"http://127.0.0.1:{api}"},
+                            cwd=WEB, env={**os.environ, "VITE_GREFFIER_URL": f"http://127.0.0.1:{api}"},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_http(f"http://127.0.0.1:{api}/api/health")
@@ -213,22 +213,22 @@ def test_montaj_1920(app_url):
 # butonul „Taie ultimele 20 s” (în mod exemplu nu cheamă serverul).
 OFFSET_JS = r"""
 () => {
-  const st = window.__grefier.getState();
+  const st = window.__greffier.getState();
   const src = st.state.sources.find(s => !s.sync_reference && s.sync_state !== 'locked') || st.state.sources[0];
   for (const [i, track] of [[0, 'archive'], [1, 'proxy']])
     st.apply({ type: 'segment.added', seq: 9990 + i, t: 0, data: { source_id: src.id, index: 900 + i,
                start_t: 10 + i, end_t: 12 + i, file: '/media/x.ts', track } });
-  const s1 = window.__grefier.getState().state;
+  const s1 = window.__greffier.getState().state;
   const before = s1.segments.filter(g => g.source_id === src.id).map(g => [g.start_t, g.end_t]);
   const other = s1.segments.filter(g => g.source_id !== src.id).map(g => g.start_t);
   st.apply({ type: 'source.updated', seq: 9999, t: 0,
              data: { ...src, offset_s: src.offset_s + 2.5, sync_state: 'locked', sync_confidence: 12 } });
-  const s2 = window.__grefier.getState().state;
+  const s2 = window.__greffier.getState().state;
   const after = s2.segments.filter(g => g.source_id === src.id).map(g => [g.start_t, g.end_t]);
   // un segment sosit după decalajul nou are deja timpii noi: nu se mai mută
   st.apply({ type: 'segment.added', seq: 9998, t: 0, data: { source_id: src.id, index: 950,
              start_t: 40, end_t: 42, file: '/media/y.ts', track: 'proxy' } });
-  const late = window.__grefier.getState().state.segments.find(g => g.source_id === src.id && g.index === 950);
+  const late = window.__greffier.getState().state.segments.find(g => g.source_id === src.id && g.index === 950);
   const other2 = s2.segments.filter(g => g.source_id !== src.id).map(g => g.start_t);
   return { id: src.id, before, after, late: [late.start_t, late.end_t], same: JSON.stringify(other) === JSON.stringify(other2) };
 }
@@ -269,7 +269,7 @@ def test_live_rules_b2(app_url):
 # 202 + dublu-clic, clip.created înainte și după răspuns, eșecul randării din jurnal, 409, 422.
 CUT_STUB_JS = r"""
 () => {
-  const g = window.__grefier.getState();
+  const g = window.__greffier.getState();
   g.apply({ type: 'clock', seq: 0, t: 0, data: { ...g.state.clock, mode: 'live' } });
   window.__posts = 0; window.__pending = [];
   const orig = window.fetch;
@@ -283,10 +283,10 @@ CUT_STUB_JS = r"""
   window.__reply = (status, body) => window.__pending.shift()(
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
   window.__clip = (id) => {
-    const s = window.__grefier.getState();
+    const s = window.__greffier.getState();
     s.apply({ type: 'clip.created', seq: 0, t: 0, data: { ...s.state.clips[0], id, status: 'ready' } });
   };
-  window.__journal = (seq, text) => window.__grefier.getState().apply({ type: 'journal.appended', seq, t: 0,
+  window.__journal = (seq, text) => window.__greffier.getState().apply({ type: 'journal.appended', seq, t: 0,
     data: { seq, t: 0, kind: 'system', text, values: {}, confidence: 1 } });
 }
 """

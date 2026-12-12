@@ -161,7 +161,7 @@ def test_live_server_reads_the_evening(tmp_path, monkeypatch):
     ev = Evening(tmp_path / "ev")
     ev.start(preset)
     ev.watch(interval_s=0.2)
-    monkeypatch.setenv("GREFIER_DATA", str(tmp_path / "ev"))
+    monkeypatch.setenv("GREFFIER_DATA", str(tmp_path / "ev"))
     cl = TestClient(create_app("live"))
     assert cl.get("/api/health").json()["mode"] == "live"
     state = c.State.model_validate(cl.get("/api/state").json())
@@ -172,9 +172,26 @@ def test_live_server_reads_the_evening(tmp_path, monkeypatch):
     audio = cl.get("/api/segments", params={"track": "audio"}).json()
     r = cl.get(audio[0]["file"])
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav"
-    assert cl.get("/media/sources/desk/audio/..%2F..%2F..%2Fgrefier.db").status_code == 404
+    assert cl.get("/media/sources/desk/audio/..%2F..%2F..%2Fgreffier.db").status_code == 404
     assert any("refuzată" in j.text for j in state.journal)
     with cl.websocket_connect("/ws") as ws:
         hello = c.Event.model_validate(ws.receive_json())
         assert hello.type == "hello"
         c.State.model_validate(hello.data)
+
+
+def test_reopen_evening_before_rename(tmp_path):
+    """Keep reading the original file instead of starting an empty database."""
+    root = tmp_path / "concert"
+    ev = Evening(root)
+    ev.conn.execute("INSERT INTO evening(key,value) VALUES ('before_rename','123')")
+    ev.conn.commit()
+    ev.close()
+    (root / "greffier.db").rename(root / "grefier.db")
+    (root / ".greffier-data").rename(root / ".grefier-data")
+    reopened = Evening(root)
+    try:
+        assert reopened.conn.execute("SELECT value FROM evening WHERE key='before_rename'").fetchone()[0] == "123"
+        assert not (root / "greffier.db").exists()
+    finally:
+        reopened.close()

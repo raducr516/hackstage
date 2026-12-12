@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { AlertTriangle, CheckCircle2, Plus, Radio, ShieldAlert } from "lucide-react";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { RIGHTS_LABEL, type CaptureState, type SyncState } from "@/lib/contract";
 import { ANGLE_LABEL } from "@/lib/derive";
 import { computeSourceHealth, signedMs, signedSeconds } from "@/lib/sourceHealth";
@@ -30,7 +30,7 @@ const INPUT_LABEL = {
 
 /** Panoul „Starea surselor” (B11): decalaj, încredere, derivă și goluri de captură per sursă. */
 export function SourceHealthPanel({ onAddAngle }: { onAddAngle?: () => void }) {
-  const state = useGrefier((s) => s.state);
+  const state = useGreffier((s) => s.state);
 
   const items = useMemo(
     () => computeSourceHealth(state?.sources ?? [], state?.segments ?? [], state?.journal ?? []),

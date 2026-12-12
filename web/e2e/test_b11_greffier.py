@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RESOLUTIONS = [(1920, 1080), (1440, 900)]
 
 READY_JS = (
-    "() => { const s = window.__grefier?.getState().state; return !!s && s.moments.length === 2"
+    "() => { const s = window.__greffier?.getState().state; return !!s && s.moments.length === 2"
     " && s.clips.length === 3 && s.clock.now_t >= 170; }"
 )
 
@@ -58,7 +58,7 @@ def _no_jargon(page, selector="main"):
 def _push_state(page, patch: dict):
     page.evaluate(
         """(patch) => {
-          const g = window.__grefier.getState();
+          const g = window.__greffier.getState();
           const base = g.state;
           const next = {
             ...base,
@@ -90,7 +90,7 @@ def test_topbar_evening_name_and_tabs(app_url):  # noqa: F811
                 # Schimbare live de nume prin eveniment `clock`
                 page.evaluate(
                     """() => {
-                      const g = window.__grefier.getState();
+                      const g = window.__greffier.getState();
                       g.apply({
                         type: 'clock', seq: 99, t: g.state.clock.now_t,
                         data: { ...g.state.clock, name: 'Before You Accuse Me: trei camere și mixul' }
@@ -321,7 +321,7 @@ def test_add_angle_dialog_contract_and_404(app_url, tmp_path):  # noqa: F811
                 # Redăm evenimentele contractuale pentru upload-0001 (aligned -> added) + toate stările din fixtures/uploads.json
                 page.evaluate(
                     """({ events, uploads }) => {
-                      const g = window.__grefier.getState();
+                      const g = window.__greffier.getState();
                       for (const ev of events) g.apply(ev);
                       for (const u of uploads) {
                         if (u.id !== 'upload-0001') {
@@ -342,7 +342,7 @@ def test_add_angle_dialog_contract_and_404(app_url, tmp_path):  # noqa: F811
                 close = dialog.get_by_role("button", name="Închide încărcarea")
                 assert close.count() == 0
                 for item in uploads_fx[2:4]:
-                    page.evaluate("""u => window.__grefier.getState().apply({
+                    page.evaluate("""u => window.__greffier.getState().apply({
                         type: 'upload.updated', seq: 202, t: 170, data: {...u, id: 'upload-0001'}
                     })""", item)
                     if item["status"] == "same_picture":
@@ -429,7 +429,7 @@ def test_phone_upload_flow_mobile(app_url, tmp_path):  # noqa: F811
             # Empingem stările de telefon din contract (refused, aligned, uploading)
             page.evaluate(
                 """({ events, uploads }) => {
-                  const g = window.__grefier.getState();
+                  const g = window.__greffier.getState();
                   for (const ev of events) {
                     if (ev.data.id === 'upload-0004' || ev.data.upload_id === 'upload-0004') g.apply(ev);
                   }
@@ -468,7 +468,7 @@ def test_remove_camera_and_ended_thumbnail(app_url):
                 content_type="image/svg+xml",
                 body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="green"/></svg>'))
             camera = page.evaluate("""() => {
-              const g = window.__grefier.getState(), s = g.state.sources[1];
+              const g = window.__greffier.getState(), s = g.state.sources[1];
               g.apply({type:'source.updated',seq:400,t:170,data:{...s,angle:'unknown',capture_state:'ended'}});
               g.apply({type:'shot.added',seq:401,t:170,data:{...g.state.shots[0],source_id:s.id,
                 id:'test-shot',angle:'wide',end_t:999,thumbnail:'/camera.svg'}});
@@ -500,7 +500,7 @@ def test_remove_camera_and_ended_thumbnail(app_url):
             monitor.wait_for(state="detached", timeout=3000)
             assert requests == ["DELETE", "DELETE"]
             page.evaluate("""id => {
-              const g = window.__grefier.getState();
+              const g = window.__greffier.getState();
               for (const source_id of [id,g.state.sources[0].id])
                 g.apply({type:'source.removed',seq:410,t:171,data:{source_id}});
             }""", camera)
@@ -530,7 +530,7 @@ def test_upload_removed_during_put(app_url):
                 page.get_by_test_id("add-angle-submit").click()
             close = page.get_by_role("button", name="Închide încărcarea")
             close.wait_for(timeout=3000)
-            page.evaluate("""() => window.__grefier.getState().apply({
+            page.evaluate("""() => window.__greffier.getState().apply({
                 type: 'upload.removed', seq: 450, t: 170, data: {upload_id: 'upload-0042'}
             })""")
             close.wait_for(state="detached", timeout=3000)

@@ -51,28 +51,28 @@ Verdictul (în afară de „necontrolat”) se scrie lângă clip, în `judge-<p
 
 ### Configurația
 
-`config/judge.json` (sau `GREFIER_JUDGE_CONFIG`): `backend`, `model` (`claude-opus-5-5`), `effort` (`low`), `max_tokens`, mărimea imaginii, bugetul și estimările, `max_frames` (16), marginile, `long_cut_s`, `max_frames_per_cut`, greutățile defectelor, `redo_min_weight`, `voice_min_singing` și pragurile de sunet.
+`config/judge.json` (sau `GREFFIER_JUDGE_CONFIG`): `backend`, `model` (`claude-opus-5-5`), `effort` (`low`), `max_tokens`, mărimea imaginii, bugetul și estimările, `max_frames` (16), marginile, `long_cut_s`, `max_frames_per_cut`, greutățile defectelor, `redo_min_weight`, `voice_min_singing` și pragurile de sunet.
 
 ### Cheia, întrerupătoarele, plafonul
 
 Pachetul le ia prin import de la Redactor (A6), fără un mecanism al lui:
 
-- `engine.moments.editor.live_allowed()`: `GREFIER_NO_CALLS=1` oprește orice apel (îl pun `./smoke` și testele, prin `force_offline`). Fără `GREFIER_D8=da` sau fără `ANTHROPIC_API_KEY`, nu pleacă nicio cerere și verdictul e „necontrolat”;
-- cheia se citește din mediu. Dacă lipsește acolo, se ia din `.env`, din rădăcina copiei (ignorat de git), doar `ANTHROPIC_API_KEY` și `GREFIER_D8`, și niciodată când `GREFIER_NO_CALLS` e pus. Cheia nu se afișează și nu se scrie nicăieri;
+- `engine.moments.editor.live_allowed()`: `GREFFIER_NO_CALLS=1` oprește orice apel (îl pun `./smoke` și testele, prin `force_offline`). Fără `GREFFIER_D8=da` sau fără `ANTHROPIC_API_KEY`, nu pleacă nicio cerere și verdictul e „necontrolat”;
+- cheia se citește din mediu. Dacă lipsește acolo, se ia din `.env`, din rădăcina copiei (ignorat de git), doar `ANTHROPIC_API_KEY` și `GREFFIER_D8`, și niciodată când `GREFFIER_NO_CALLS` e pus. Cheia nu se afișează și nu se scrie nicăieri;
 - prețurile (`editor.cost_usd`), plafonul (`editor.CAP_TOTAL_USD` 60 $, `CAP_HOUR_USD` 6 $), verificarea răspunsului (`editor.parse_response`: întâi `stop_reason`, apoi refuzul, iar orice altceva decât `end_turn` e respins) și beta-ul de rezervă la refuz (`server-side-fallback-2026-07-01`, `fallbacks: "default"`);
-- costul (`engine/judge/ledger.py`): cu baza serii, fiecare cerere e un rând în `editor_calls`, cu `made_by = 'judge'` și `n` negativ. Așa, `spent()` al Redactorului adună și costul acestor cereri sub același plafon, iar numerotarea Redactorului (`MAX(n)`) și numărul apelurilor lui nu se schimbă. Fără bază (uneltele), cererile se trec în `data/judge/ledger.jsonl`. `GREFIER_JUDGE_MAX_REQUESTS` limitează numărul de cereri din fișier; așa am ținut limita de 60 a blocului.
+- costul (`engine/judge/ledger.py`): cu baza serii, fiecare cerere e un rând în `editor_calls`, cu `made_by = 'judge'` și `n` negativ. Așa, `spent()` al Redactorului adună și costul acestor cereri sub același plafon, iar numerotarea Redactorului (`MAX(n)`) și numărul apelurilor lui nu se schimbă. Fără bază (uneltele), cererile se trec în `data/judge/ledger.jsonl`. `GREFFIER_JUDGE_MAX_REQUESTS` limitează numărul de cereri din fișier; așa am ținut limita de 60 a blocului.
 
 Cererea urmează skillul `claude-api` (citit la 16:45): `client.beta.messages.create`, `output_config.effort` pus explicit, fără parametrul `thinking` (pe acest model gândirea e mereu pornită), fără `temperature`/`top_p`/`top_k`, fără unelte, `output_config.format` cu schemă JSON, `stop_reason` verificat înainte de conținut.
 
 ## Uneltele
 
-- `.venv/bin/python -m tools.judge_clip <dosarul clipului> [--edit edit.json] [--db …/grefier.db] [--store DIR] [--json]` judecă un clip și tipărește tabelul verdictului. Montajul îl ia din baza serii de lângă dosarul `clips/`, citită dintr-o copie și niciodată scrisă. Pe un dosar care nu se poate scrie (copia stabilă), dați `--store`. Exemplu: `GREFIER_D8=da .venv/bin/python -m tools.judge_clip ~/hackstage/data/evening/clips/clip-0001 --store data/judge/verdicts`.
+- `.venv/bin/python -m tools.judge_clip <dosarul clipului> [--edit edit.json] [--db …/greffier.db] [--store DIR] [--json]` judecă un clip și tipărește tabelul verdictului. Montajul îl ia din baza serii de lângă dosarul `clips/`, citită dintr-o copie și niciodată scrisă. Pe un dosar care nu se poate scrie (copia stabilă), dați `--store`. Exemplu: `GREFFIER_D8=da .venv/bin/python -m tools.judge_clip ~/hackstage/data/evening/clips/clip-0001 --store data/judge/verdicts`.
 - `.venv/bin/python -m tools.judge_measure [--size 360x640] [--group 17]` trimite setul etichetat în grupuri de câte 17 imagini (o cerere pe grup, ca la un clip) și dă cele trei cifre. `--rescore data/judge/measure-360x640.json` aplică regula de acum pe răspunsurile păstrate, fără nicio cerere.
 - `.venv/bin/python -m tools.judge_truth make|sheets` reface imaginile setului etichetat din filmări și planșele mici.
 
 ## Setul etichetat
 
-`~/hackstage-date/judge-truth/` (în afara git): `frames/` are 69 de ferestre verticale 9:16, de 540 × 960, tăiate intenționat în locuri bune și rele din cele 4 camere BYAM, cele 4 camere Camino Fuente și proba montată provizorie: centrate, decentrate, pe o față, pe o cămașă, pe fundal, plus primele secunde ale camerelor BYAM, unde se ține clacheta. `labels.json` are etichetele (`format: grefier-judge-truth/1`). Le-am pus după planșe mici: 11 clachete, 22 de capete tăiate sau doar haine/păr, 30 de cadre bune, 5 goale și unul nehotărât, lăsat în afara cifrelor.
+`~/hackstage-date/judge-truth/` (în afara git): `frames/` are 69 de ferestre verticale 9:16, de 540 × 960, tăiate intenționat în locuri bune și rele din cele 4 camere BYAM, cele 4 camere Camino Fuente și proba montată provizorie: centrate, decentrate, pe o față, pe o cămașă, pe fundal, plus primele secunde ale camerelor BYAM, unde se ține clacheta. `labels.json` are etichetele (`format: greffier-judge-truth/1`). Le-am pus după planșe mici: 11 clachete, 22 de capete tăiate sau doar haine/păr, 30 de cadre bune, 5 goale și unul nehotărât, lăsat în afara cifrelor.
 
 După prima măsurătoare am corectat trei etichete, la o privire pe imaginea mare: `c1-0001.0-20` (omul tăiat de marginea dreaptă, cu capul în afara cadrului), `b1-0060.0-50` și `p-0080.0-50` (fața solistului tăiată de marginea dreaptă). În planșa mică le notasem „bune”. Toate trei sunt corectate în direcția în care le judecase și modelul; cifrele cu etichetele inițiale sunt și ele mai jos. Clacheta `b4-0000.5-50` e complet nefocalizată; nici cu ochiul nu se recunoaște fără context.
 
@@ -108,7 +108,7 @@ Am verificat cu ochiul planșele imaginilor judecate (clacheta în cadrul 1 al c
 
 - Un clip de ~18–19 s, judecat în 5,0–5,7 s (bugetul e 25 s). Cererea durează 4,1–4,8 s; restul sunt scosul imaginilor și sunetul.
 - Timp forțat (buget 3 s, estimarea pusă la zero): „necontrolat”, cu motivul „Claude nu a răspuns în 2 s”, după 3,5 s. Funcția s-a întors cu ~0,5 s peste buget: limita de timp a SDK-ului nu e la milisecundă.
-- Fără întrerupătoare: cu `GREFIER_NO_CALLS=1` și fără `GREFIER_D8=da` (cheia era în `.env`), verdictul e „necontrolat”, fără nicio cerere.
+- Fără întrerupătoare: cu `GREFFIER_NO_CALLS=1` și fără `GREFFIER_D8=da` (cheia era în `.env`), verdictul e „necontrolat”, fără nicio cerere.
 - Costul blocului: 24 de cereri (limita era 60). 119 737 de tokeni de intrare, 19 084 de ieșire, 19 052 citiți din cache, 1 774 scriși în cache: 0,87 $ în total. Un clip costă ~0,018–0,021 $.
 - Memoria: nu mai e o cerință, fiindcă modelul nu rulează local.
 
@@ -167,6 +167,6 @@ Gustul oamenilor (18:13) e acum regula judecătorului:
 - **Mâinile pe instrument** sunt un detaliu bun până la `hands_max_s` (4,5 s, două măsuri la 110 BPM). Peste atât: `hands_long`, care nu trimite clipul la un om.
 - **Doar haine, doar păr sau o imagine neclară** (`blur`) rămân defecte (`body_only`).
 - **Un cadru se judecă după toate imaginile lui.** Dacă fața e tăiată într-o imagine, dar e întreagă în tot atâtea imagini ale aceluiași cadru, e un prim-plan care se mișcă la margine, nu o față tăiată.
-- **Aceeași imagine, același răspuns.** Răspunsurile se păstrează după SHA-256 al imaginii JPEG trimise (`data/ledger-judge-answers.db`, lângă registru; `GREFIER_JUDGE_ANSWERS`), deci o imagine văzută o dată nu mai e întrebată.
+- **Aceeași imagine, același răspuns.** Răspunsurile se păstrează după SHA-256 al imaginii JPEG trimise (`data/ledger-judge-answers.db`, lângă registru; `GREFFIER_JUDGE_ANSWERS`), deci o imagine văzută o dată nu mai e întrebată.
 - **Nu strică.** Clipul refăcut intră doar dacă e mai bun după numărătoarea judecătorului (`engine/judge/compare.py`): cel mult tot atâtea defecte grele, greutate totală mai mică, și niciun prim-plan cu fața întreagă înlocuit de imagini fără față. Altfel intră primul clip, neschimbat, cu verdictul și motivele primei judecăți. Clipul ajunge „de văzut” doar pentru un defect din `review_defects` (față tăiată, doar haine, nimeni, clachetă, sunet stricat). Observațiile orientative singure nu îl trimit acolo.
 - **Ce poate înlocui un cadru respins**, în ordinea asta (`Planner.redo_cost`): planul larg pe cel care cântă (planul larg vecin ținut mai mult), altă cameră reală pe care răspunsul păstrat despre camere o arată cu fața lui întreagă, apoi încadrarea virtuală mai strânsă. Orice altceva costă `redo.other`. Fâșia peste copia estompată vine doar la urmă și niciodată pentru primul cadru. Dacă respins e începutul (sau sfârșitul) și nimic bun nu îl acoperă, clipul începe (sau se termină) acolo unde există o imagine bună, cât timp păstrează cel puțin 60 % din lungime și 8 s.

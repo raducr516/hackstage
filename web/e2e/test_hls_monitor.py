@@ -20,7 +20,7 @@ import pytest
 
 from test_montaj import ROOT, app_url, chrome_path  # noqa: F401  (fixture)
 
-FFMPEG = os.environ.get("GREFIER_TEST_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+FFMPEG = os.environ.get("GREFFIER_TEST_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 
 
 class Cors(SimpleHTTPRequestHandler):
@@ -103,7 +103,7 @@ def read_frame(page) -> tuple[str, float]:
 def live_evening(page, url: str, capture_state: str) -> None:
     """Starea unei seri live: o cameră prinsă la +3,71 s, segmentele copiei mici pe ceasul serii."""
     page.evaluate("""([url, cs]) => {
-          const st = window.__grefier.getState();
+          const st = window.__greffier.getState();
           const base = st.state;
           const src = { ...base.sources.find(s => s.id === 'src-close'), id: 'cam1', name: 'Camera 1',
                         capture_state: cs, proxy_url: url, sync_reference: false,

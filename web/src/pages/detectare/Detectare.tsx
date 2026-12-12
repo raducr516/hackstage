@@ -17,7 +17,7 @@ import {
 import { duration, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { tickStep } from "@/pages/montaj/timeline/model";
-import { useGrefier, type ScorePoint } from "@/store/state";
+import { useGreffier, type ScorePoint } from "@/store/state";
 
 const SPANS = [120, 180, 300] as const;
 /** Culoarea liniilor: o singură serie pe grafic, deci o singură culoare (identitatea o dă titlul rândului). */
@@ -534,10 +534,10 @@ function JournalPanel({
 }
 
 export function Detectare() {
-  const state = useGrefier((s) => s.state);
-  const selectedMomentId = useGrefier((s) => s.selectedMomentId);
-  const selectMoment = useGrefier((s) => s.selectMoment);
-  const momentScores = useGrefier((s) => s.momentScores);
+  const state = useGreffier((s) => s.state);
+  const selectedMomentId = useGreffier((s) => s.selectedMomentId);
+  const selectMoment = useGreffier((s) => s.selectMoment);
+  const momentScores = useGreffier((s) => s.momentScores);
   const [span, setSpan] = useState<number>(180);
   const [center, setCenter] = useState<number | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);

@@ -98,8 +98,8 @@ def load_truth(path: str | Path | None) -> dict:
     if not path:
         return {}
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    if doc.get("format") != "grefier-truth/1":
-        raise SystemExit(f"{path}: nu e un fișier de adevăr grefier-truth/1")
+    if doc.get("format") not in ("greffier-truth/1", "grefier-truth/1"):
+        raise SystemExit(f"{path}: nu e un fișier de adevăr greffier-truth/1")
     return doc
 
 

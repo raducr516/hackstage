@@ -1,5 +1,5 @@
 {
-  "format": "grefier-safe-zones/1",
+  "format": "greffier-safe-zones/1",
   "note": "Reserved zones of the 9:16 phone frame (1080 x 1920), written by block B3. Each value is a fraction of the frame: top/bottom of the height, left/right of the width. Text, the name band and the AI mark must stay out of them. `verified` is true only when every side was confirmed on an official platform page; `verified_sides` lists the sides that were. A10 reads `union` (a clip goes to both platforms). This file sits in profiles/zones/ because engine.core.fixtures loads every profiles/*.json as a Profile (extra keys forbidden, and test_fixtures asserts style is None until A10); A10 can copy `union` into style.safe_zones.",
   "frame": {"width": 1080, "height": 1920},
   "platforms": {

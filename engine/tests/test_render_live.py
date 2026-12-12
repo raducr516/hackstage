@@ -67,15 +67,15 @@ def evening(tmp_path_factory):
          "rights": "organizer_preview", "start_position_s": 10}]}))
     ev = Evening(root)
     # the small copy is not under test here; the hardware encoder makes it 5x faster
-    old = os.environ.get("GREFIER_PROXY_ENCODER")
-    os.environ["GREFIER_PROXY_ENCODER"] = "h264_videotoolbox"
+    old = os.environ.get("GREFFIER_PROXY_ENCODER")
+    os.environ["GREFFIER_PROXY_ENCODER"] = "h264_videotoolbox"
     try:
         ev.start(preset, speed=100)
     finally:
         if old is None:
-            os.environ.pop("GREFIER_PROXY_ENCODER")
+            os.environ.pop("GREFFIER_PROXY_ENCODER")
         else:
-            os.environ["GREFIER_PROXY_ENCODER"] = old
+            os.environ["GREFFIER_PROXY_ENCODER"] = old
     ev.watch(interval_s=0.2)
     yield ev
     ev.close()
@@ -129,7 +129,7 @@ def test_clip_20s_exact_to_the_frame_and_fast(evening):
 def test_interrupted_render_leaves_nothing(evening):
     """SIGTERM: the worker cleans up after itself. SIGKILL is the server's job
     (test_server_cleans_up_after_killed_worker)."""
-    env = {**os.environ, "GREFIER_DATA": str(evening.root)}
+    env = {**os.environ, "GREFFIER_DATA": str(evening.root)}
     before = store.clip_versions(evening.conn)
     cid = store.next_clip_id(evening.conn)
     p = subprocess.Popen([PY, "-m", "engine.render", "clip", "--source", "ramp",
@@ -159,7 +159,7 @@ def test_server_cleans_up_after_killed_worker(evening):
     removes the temporary folder; the queue does not change."""
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = {**os.environ, "GREFIER_DATA": str(evening.root), "GREFIER_MODE": "live"}
+    env = {**os.environ, "GREFFIER_DATA": str(evening.root), "GREFFIER_MODE": "live"}
     srv = subprocess.Popen([PY, "-m", "uvicorn", "engine.server.app:app", "--host",
                             "127.0.0.1", "--port", str(port)], cwd=ROOT, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -211,7 +211,7 @@ def test_black_first_second_is_refused(tmp_path):
 def test_server_clip_on_demand_plays_in_chrome(evening):
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = {**os.environ, "GREFIER_DATA": str(evening.root), "GREFIER_MODE": "live"}
+    env = {**os.environ, "GREFFIER_DATA": str(evening.root), "GREFFIER_MODE": "live"}
     srv = subprocess.Popen([PY, "-m", "uvicorn", "engine.server.app:app", "--host",
                             "127.0.0.1", "--port", str(port)], cwd=ROOT, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -49,7 +49,7 @@ SCHEMA = {
 }
 
 SYSTEM = (
-    "Ești asistentul de montaj al aplicației Grefier, care face clipuri verticale dintr-un concert "
+    "Ești asistentul de montaj al aplicației Greffier, care face clipuri verticale dintr-un concert "
     "filmat cu mai multe camere. Un om îți scrie în română o cerere despre un clip sau despre toată "
     "seara. Alegi o singură operație și parametrii ei, în forma cerută. Operațiile: "
     "`recut` (un montaj nou al aceluiași moment: `shorten_to_s` lungimea dorită în secunde, `half` "

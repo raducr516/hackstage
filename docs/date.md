@@ -1,6 +1,6 @@
 # Datele: filmările, probele, fișierele de adevăr
 
-Ținut la zi de B (plan, fișa B3), de câte ori sosește o filmare. Din el se scrie partea de date din `DECLARATIONS.md`. Filmările nu intră în git: stau în `~/hackstage-date/` pe laptopul lui Cristi (`GREFIER_MEDIA`). Pe laptopul lui Tudor dosarul nu există.
+Ținut la zi de B (plan, fișa B3), de câte ori sosește o filmare. Din el se scrie partea de date din `DECLARATIONS.md`. Filmările nu intră în git: stau în `~/hackstage-date/` pe laptopul lui Cristi (`GREFFIER_MEDIA`). Pe laptopul lui Tudor dosarul nu există.
 
 Scris pe 12 decembrie 2026, la 13:35, din `STATE-A.md`, `presets/` și `docs/`, fără acces la filmări. Ce scrie „de completat de Cristi” nu se știe de pe laptopul lui Tudor.
 
@@ -33,8 +33,8 @@ Proba lungă (A13): piesele au doar ~4 minute, deci **nu există încă o filmar
 
 ## Fișierele de adevăr
 
-- Formatul tăieturilor: `grefier-truth/1`, `CONTRACT.md` §9. B3 adaugă chei opționale (permise de contract): `tempo_bpm`, `tempo_note`, `phases` (`start_s`, `peak_s`, `end_s`, `kind`, `strength` 1-3, `note`), `crowd_peaks` (`t_s`, `note`).
-- Momentele reluate: `grefier-replayed/1`, cu `url`, `accessed`, `duration_s` și `intervals` de `{start_s, end_s, intensity 0..1}`, în ordine, fără suprapuneri. Numele: `<filmare>.reluate.json`.
+- Formatul tăieturilor: `greffier-truth/1`, `CONTRACT.md` §9. B3 adaugă chei opționale (permise de contract): `tempo_bpm`, `tempo_note`, `phases` (`start_s`, `peak_s`, `end_s`, `kind`, `strength` 1-3, `note`), `crowd_peaks` (`t_s`, `note`).
+- Momentele reluate: `greffier-replayed/1`, cu `url`, `accessed`, `duration_s` și `intervals` de `{start_s, end_s, intensity 0..1}`, în ordine, fără suprapuneri. Numele: `<filmare>.reluate.json`.
 - Toți timpii sunt de la începutul fișierului video.
 - Verificarea: `.venv/bin/python -m tools.truth check <fișier>`. Șablonul și exemplele: `docs/adevar/`.
 

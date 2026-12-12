@@ -37,7 +37,7 @@ def test_render_tools_refuse_missing_binary(tmp_path):
 def test_render_tools_refuse_ffmpeg_without_libass():
     """The ffmpeg on PATH has no libass: the check must say what to install."""
     out = subprocess.run([sys.executable, "-m", "engine.render", "check"], cwd=ROOT,
-                         env={**os.environ, "GREFIER_FFMPEG": "/opt/homebrew/bin/ffmpeg"},
+                         env={**os.environ, "GREFFIER_FFMPEG": "/opt/homebrew/bin/ffmpeg"},
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 3
     assert "subtitles" in out.stderr and "brew install ffmpeg-full" in out.stderr
@@ -47,10 +47,10 @@ def test_live_server_stops_without_render_tools(tmp_path):
     out = subprocess.run(
         [sys.executable, "-c", "import engine.server.app"], cwd=ROOT, capture_output=True,
         text=True, timeout=30,
-        env={**os.environ, "GREFIER_MODE": "live", "GREFIER_DATA": str(tmp_path / "ev"),
-             "GREFIER_FFMPEG": str(tmp_path / "nu-exista")})
+        env={**os.environ, "GREFFIER_MODE": "live", "GREFFIER_DATA": str(tmp_path / "ev"),
+             "GREFFIER_FFMPEG": str(tmp_path / "nu-exista")})
     assert out.returncode == 3, out.stderr
-    assert "Grefier nu pornește" in out.stderr and "ffmpeg-full" in out.stderr
+    assert "Greffier nu pornește" in out.stderr and "ffmpeg-full" in out.stderr
 
 
 def test_overlay_has_ai_mark_and_preview_corner():
@@ -63,7 +63,7 @@ def test_overlay_has_ai_mark_and_preview_corner():
 
 
 def _conn_with_segments(tmp_path, spans):
-    conn = db.connect(tmp_path / "grefier.db")
+    conn = db.connect(tmp_path / "greffier.db")
     for i, (a, b) in enumerate(spans):
         conn.execute("INSERT INTO segments(source_id, track, idx, source_start, source_end, "
                      "start_t, end_t, file) VALUES ('cam1','archive',?,?,?,?,?,?)",
@@ -113,7 +113,7 @@ def _clip(cid: str) -> c.Clip:
 
 
 def test_queue_ids_status_and_versions(tmp_path):
-    conn = db.connect(tmp_path / "grefier.db")
+    conn = db.connect(tmp_path / "greffier.db")
     a, b = store.next_clip_id(conn), store.next_clip_id(conn)
     assert (a, b) == ("clip-0001", "clip-0002")
     store.add_clip(conn, _clip(a))

@@ -153,7 +153,7 @@ def clip_vs_truth(vt: vision.Table, e, performers, secs) -> dict:
 
 def measure(root: Path, spec: dict) -> list[dict]:
     performers, secs = read_truth(spec)
-    conn = db.connect(root / "grefier.db")
+    conn = db.connect(db.evening_path(root))
     last = {}
     for e in D.edits(conn):
         last[e.moment_id] = e

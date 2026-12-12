@@ -3,7 +3,7 @@ import {
   AlertTriangle, CheckCircle2, Copy, Loader2, ShieldCheck, Upload as UploadIcon, Video, X, XCircle,
 } from "lucide-react";
 import { RemoveButton } from "@/components/RemoveButton";
-import { useGrefier } from "@/store/state";
+import { useGreffier } from "@/store/state";
 import { useUpload } from "@/lib/useUpload";
 import { UPLOAD_STATUS_LABEL, type Upload } from "@/lib/contract";
 import { duration, num, timecode } from "@/lib/format";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 /** Sertar „Trimite o filmare” pe pagina de telefon (B11, contract 0.12.0 §10).
  *  Drepturile trimise sunt „al nostru”. */
 export function PhoneUploadDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const state = useGrefier((s) => s.state);
+  const state = useGreffier((s) => s.state);
   const sources = useMemo(() => state?.sources ?? [], [state?.sources]);
   const uploads = useMemo(() => state?.uploads ?? [], [state?.uploads]);
   const phoneUploads = useMemo(() => uploads.filter((u) => u.origin === "phone"), [uploads]);

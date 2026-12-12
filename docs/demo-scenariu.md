@@ -1,4 +1,4 @@
-# Scenariu de demonstrație — Grefier (4 minute / 240 secunde)
+# Scenariu de demonstrație — Greffier (4 minute / 240 secunde)
 
 Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live + maximum 3 minute întrebări) și secțiunii 12.3 din planul de lucru.
 
@@ -12,7 +12,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 
 ### Cu 10 minute înainte (T−10:00)
 1. **Operator:** Verifică proiectorul la `1920 × 1080` (sau `1440 × 900`), dezactivează notificările (Do Not Disturb), reglează luminozitatea la maximum și verifică sunetul pe HDMI/jack.
-2. **Operator:** Pornește serverul live (`GREFIER_MODE=live ./run` pe portul `8701`) și interfața (`npm --prefix web run dev` sau build-ul servit). Verifică bara de sus: toate procesele pe verde, fără banda „Serverul nu răspunde”.
+2. **Operator:** Pornește serverul live (`GREFFIER_MODE=live ./run` pe portul `8701`) și interfața (`npm --prefix web run dev` sau build-ul servit). Verifică bara de sus: toate procesele pe verde, fără banda „Serverul nu răspunde”.
 3. **Operator:** Pregătește telefonul de demo conectat la același hotspot/rețea, cu pagina `/telefon` deja deschisă și codul scurt validat. Testează o apăsare de probă pe „Asta!”.
 4. **Operator:** Verifică că în coadă există clipurile generate peste noapte (sau din repetiția de dimineață) pentru `/perete`, marcate clar, și că video-ul de rezervă înregistrat la repetiție este pregătit într-un tab/player separat, pe mute, gata de pornire.
 5. **Prezentator & Operator:** Verifică semnul discret dintre ei (o privire scurtă sau un semn cu mâna) pentru trecerea de la un ecran la altul.
@@ -44,7 +44,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 - **Ce se vede pe ecran:** Spațiul `/montaj`. Camerele rulează ca live în stânga, contorul de înregistrare din bara de sus avansează cu punctul verde activ, cronologia de jos se umple cu secvențe pe unghiuri.
 - **Ce face Operatorul:** Nu apasă nimic în primele 15 secunde; lasă imaginea vie și contorul să vorbească singure.
 - **Ce spune Prezentatorul:**
-  > „La un festival, momentul bun se întâmplă acum, pe scenă — dar clipul vertical ajunge pe telefonul echipei de social media abia a doua zi, când publicul a plecat deja acasă. Noi am construit **Grefier**: un regizor automat care urmărește camerele unui concert și scoate clipuri verticale gata de postat cât încă se cântă.”
+  > „La un festival, momentul bun se întâmplă acum, pe scenă — dar clipul vertical ajunge pe telefonul echipei de social media abia a doua zi, când publicul a plecat deja acasă. Noi am construit **Greffier**: un regizor automat care urmărește camerele unui concert și scoate clipuri verticale gata de postat cât încă se cântă.”
 - **Tranziție:** Prezentatorul indică spre panoul de surse din stânga; Operatorul plimbă cursorul pe insignele de sincronizare.
 
 ---
@@ -54,7 +54,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 - **Ce se vede pe ecran:** În stânga, camerele au insigna `prinsă` cu decalajul afișat (ex. `+3,71 s`, `+5,17 s`). Jos, curba de potențial urcă pe un moment muzical/de sală. În dreapta-sus apare **Cartonașul fazei** cu titlu, scor din 100 (cele 5 criterii), încredere și motivul într-o propoziție.
 - **Ce face Operatorul:** Indică scurt decalajele surselor, apoi face clic pe faza apărută în „Fazele serii” ca să îi deschidă cartonașul și să o evidențieze pe cronologie.
 - **Ce spune Prezentatorul:**
-  > „Ce vedeți acum e real, în timp real: Grefier a sincronizat camerele singur pe sunet, la milisecundă, fără timecode scump. Împarte imaginea pe unghiuri, ascultă energia piesei și a sălii și ridică curba de potențial. Uitați — tocmai a prins o fază, i-a dat scorul pe cinci criterii și a scris într-o propoziție de ce merită tăiată. Fără să atingem nimic, motorul a pornit deja montajul.”
+  > „Ce vedeți acum e real, în timp real: Greffier a sincronizat camerele singur pe sunet, la milisecundă, fără timecode scump. Împarte imaginea pe unghiuri, ascultă energia piesei și a sălii și ridică curba de potențial. Uitați — tocmai a prins o fază, i-a dat scorul pe cinci criterii și a scris într-o propoziție de ce merită tăiată. Fără să atingem nimic, motorul a pornit deja montajul.”
 - **Tranziție:** Când clipul intră în coadă și apare în Program (în jur de `0:58–1:00`), Operatorul pornește sunetul și trece cronologia pe modul **Clipul**.
 
 ---
@@ -84,7 +84,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 - **Traseu principal `[Depinde de A10 (stiluri/texte live) și A11 (chat live)]`:**
   - **Ce face Operatorul:** Trimite în chat o cerere scurtă (*„fă-l mai scurt și pune mai mult public”*). Cât se reface, comută stilul vizual pe clipul anterior.
   - **Ce spune Prezentatorul:**
-    > „Omul rămâne șeful editorial. Dacă vrei alt ritm, scrii direct în chat — de exemplu *mai scurt, mai mult public* — iar Grefier reface montajul. Între timp, poți schimba stilul grafic al textelor fără să refaci tăieturile.”
+    > „Omul rămâne șeful editorial. Dacă vrei alt ritm, scrii direct în chat — de exemplu *mai scurt, mai mult public* — iar Greffier reface montajul. Între timp, poți schimba stilul grafic al textelor fără să refaci tăieturile.”
 - **Traseu de rezervă (100% funcțional astăzi, fără A10/A11):**
   - **Ce face Operatorul:** Deschide `/subtitrari` (5 s — arată editarea pe loc și cele două stiluri alături), apoi trece în `/livrare` (15 s — arată **Kitul serii** cu clipurile aprobate, textele de postare cu marcajul AI și excluderea automată a clipurilor cu restricție de drepturi).
   - **Ce spune Prezentatorul:**
@@ -110,7 +110,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 - **Ce se vede pe ecran:** Panoul **Surse** din `/montaj` (sau **Setări → Starea surselor**) cu sursele sincronizate și etichetele de drepturi (`al nostru`, `cu acord scris`, `material organizator: doar previzualizare`).
 - **Ce face Operatorul:** Indică sursele și eticheta de drepturi, arătând că materialul `doar previzualizare` blochează exportul.
 - **Ce spune Prezentatorul:**
-  > „Grefier se integrează direct în fluxul existent: merge și pe o singură transmisie montată, și pe mai multe camere separate, și pe filmări trimise de pe telefon `[încărcarea live depinde de A12]`. Fiecare sursă poartă eticheta ei de drepturi — materialul fără acord de publicare rămâne blocat la previzualizare. Imaginea și sunetul stau local, pe laptop, nu pleacă în cloud, iar fiecare clip poartă marcajul *montat automat cu AI*. Pentru un festival sau pentru artiștii Global Records, asta înseamnă conținut de calitate de agenție, livrat în timpul concertului, nu a doua zi.”
+  > „Greffier se integrează direct în fluxul existent: merge și pe o singură transmisie montată, și pe mai multe camere separate, și pe filmări trimise de pe telefon `[încărcarea live depinde de A12]`. Fiecare sursă poartă eticheta ei de drepturi — materialul fără acord de publicare rămâne blocat la previzualizare. Greffier poate rula 100 % local, pe laptop, iar fiecare clip poartă marcajul *montat automat cu AI*. Pentru un festival sau pentru artiștii Global Records, asta înseamnă conținut de calitate de agenție, livrat în timpul concertului, nu a doua zi.”
 - **Tranziție:** Operatorul revine pe `/perete` în ecran complet (`F`) ca fundal vizual puternic pentru încheiere.
 
 ---
@@ -120,7 +120,7 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 - **Ce se vede pe ecran:** `/perete` în ecran complet — peretele de clipuri verticale al serii.
 - **Ce face Operatorul:** Nu mai mișcă mouse-ul; lasă peretele stabil pe proiector.
 - **Ce spune Prezentatorul:**
-  > „Ca să meargă la următorul festival ne trebuie un singur cablu din regia de transmisie și un laptop. Grefier face restul, cât încă se cântă. Mulțumim — vă ascultăm întrebările.”
+  > „Ca să meargă la următorul festival ne trebuie un singur cablu din regia de transmisie și un laptop. Greffier face restul, cât încă se cântă. Mulțumim — vă ascultăm întrebările.”
 
 ---
 

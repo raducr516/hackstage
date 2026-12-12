@@ -35,7 +35,7 @@ SCHEMA = {
 }
 
 SYSTEM = (
-    "Ești Redactorul aplicației Grefier, care face singură clipuri verticale de 15–35 de secunde "
+    "Ești Redactorul aplicației Greffier, care face singură clipuri verticale de 15–35 de secunde "
     "dintr-un concert, pentru TikTok și Instagram. Scrii textul de sus al unui clip, așa cum l-ar "
     "scrie echipa artistului într-o postare: o singură frază scurtă, în română corectă, cu "
     "diacritice (ș, ț, ă, î, â), despre muzică și despre moment. Reguli: cel mult 45 de caractere "

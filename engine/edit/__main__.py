@@ -3,7 +3,7 @@
     python -m engine.edit show [--moment ID] [--json]   the edits the brain made
     python -m engine.edit make MOMENT_ID [--save] [--json]  plan one moment's edit now
 
-The data directory is GREFIER_DATA (default data/evening). The brain makes the
+The data directory is GREFFIER_DATA (default data/evening). The brain makes the
 edit of every `ready` moment by itself; `make` is for looking at one again.
 """
 from __future__ import annotations
