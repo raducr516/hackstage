@@ -311,12 +311,84 @@ def figures(n_shots, n_journal) -> c.Figures:
                      median_clip_latency_s=47.8, median_render_s=21.4)
 
 
+EVENING_NAME = "Seara de exemplu: trei surse, 3 minute"
+
+
+def uploads() -> list[c.Upload]:
+    """0.12.0, planned (A12): one of each ending, as the dialog and the phone see them."""
+    U = c.Upload
+    return [
+        U(id="upload-0001", origin="desktop", file_name="unghi-balcon.mp4",
+          name="Balconul din stânga", angle="wide", rights="written_consent",
+          bytes_total=48_200_000, bytes_received=48_200_000, status="added",
+          duration_s=31.2, start_t=84.6, end_t=115.8, offset_s=84.6, confidence=7.4,
+          source_id="src-upload-0001", created_at=at(120),
+          message="Aliniat la 1:24,6 pe ceasul serii (încredere 7,4); intră în montaj "
+                  "ca „Balconul din stânga”."),
+        U(id="upload-0002", origin="phone", file_name="IMG_4471.MOV",
+          name="Telefonul lui Andrei", angle="unknown", rights="own",
+          bytes_total=22_900_000, bytes_received=22_900_000, status="aligned",
+          duration_s=19.8, start_t=131.0, end_t=150.8, offset_s=131.0, confidence=5.1,
+          created_at=at(155),
+          message="Aliniat la 2:11,0 pe ceasul serii (încredere 5,1). Se verifică imaginea."),
+        U(id="upload-0003", origin="desktop", file_name="camera-larg-copie.mp4",
+          name="Copia planului larg", angle="wide", rights="written_consent",
+          bytes_total=61_000_000, bytes_received=61_000_000, status="same_picture",
+          duration_s=40.0, start_t=60.0, end_t=100.0, offset_s=60.0, confidence=12.8,
+          same_as_source_id="src-wide", similarity=0.97, created_at=at(160),
+          message="Aceeași imagine ca „Cameră largă” (asemănare 0,97): nu intră ca unghi nou."),
+        U(id="upload-0004", origin="phone", file_name="IMG_4480.MOV",
+          name="Telefonul lui Andrei", angle="unknown", rights="own",
+          bytes_total=15_300_000, bytes_received=15_300_000, status="refused",
+          duration_s=12.4, confidence=1.1, created_at=at(170),
+          message="Nu se potrivește cu nimic din sunetul serii (încredere 1,1): poate e "
+                  "din altă seară sau fără sunetul scenei."),
+        U(id="upload-0005", origin="phone", file_name="IMG_4492.MOV",
+          name="Telefonul lui Andrei", angle="unknown", rights="own",
+          bytes_total=30_100_000, bytes_received=12_040_000, status="uploading",
+          created_at=at(178), message="Se încarcă: 12,0 MB din 30,1 MB."),
+    ]
+
+
+def upload_events(ups: list[c.Upload]) -> list[c.Event]:
+    """0.12.0, planned (A12): the events of the first and fourth upload, in order."""
+    a, r = ups[0], ups[3]
+    seq = []
+    def ev(t, typ, m):
+        seq.append(c.Event(type=typ, seq=len(seq) + 1, t=t, data=m.model_dump(mode="json")))
+    ev(112.0, "upload.created", a.model_copy(update={
+        "status": "uploading", "bytes_received": 0, "duration_s": None, "start_t": None,
+        "end_t": None, "offset_s": None, "confidence": None, "source_id": None,
+        "message": "Se încarcă."}))
+    for part in (0.25, 0.5, 0.75, 1.0):
+        ev(112.0 + 4 * part, "upload.progress", c.UploadProgress(
+            upload_id=a.id, bytes_received=int(a.bytes_total * part), bytes_total=a.bytes_total))
+    ev(116.5, "upload.updated", a.model_copy(update={
+        "status": "checking", "start_t": None, "end_t": None, "offset_s": None,
+        "confidence": None, "source_id": None, "message": "Primit. Se verifică fișierul."}))
+    ev(117.0, "upload.updated", a.model_copy(update={
+        "status": "aligning", "start_t": None, "end_t": None, "offset_s": None,
+        "confidence": None, "source_id": None,
+        "message": "Se caută sunetul lui în arhiva serii."}))
+    ev(118.5, "upload.aligned", a.model_copy(update={
+        "status": "aligned", "source_id": None,
+        "message": "Aliniat la 1:24,6 pe ceasul serii (încredere 7,4). Se verifică imaginea."}))
+    ev(120.0, "upload.updated", a)
+    ev(165.0, "upload.created", r.model_copy(update={
+        "status": "uploading", "bytes_received": 0, "duration_s": None, "confidence": None,
+        "message": "Se încarcă."}))
+    ev(168.0, "upload.progress", c.UploadProgress(
+        upload_id=r.id, bytes_received=r.bytes_total, bytes_total=r.bytes_total))
+    ev(170.0, "upload.refused", r)
+    return seq
+
+
 def events(src, sh, jl, mo, ed, cl, bt, sg, ch, co, pr, fi) -> list[c.Event]:
     """Replay of the evening after the `hello` snapshot (seq starts at 1)."""
     out: list[tuple[float, str, object]] = []
     for t in range(0, 181, 15):
         out.append((float(t), "clock", c.ShowClock(mode="example", now_t=float(t), speed=4,
-                                                    started_at=at(0))))
+                                                    started_at=at(0), name=EVENING_NAME)))
     out += [(0.8, "source.updated", s) for s in src]
     out += [(x.end_t, "shot.added", x) for x in sh]
     out += [(x.t, "journal.appended", x) for x in jl]
@@ -349,7 +421,11 @@ def main() -> None:
     cl = clips(ed[0].clip_end_t - ed[0].clip_start_t)
     bt, sg, ch, co, pr = beats(), signals(), chat(), cost(), processes()
     fi = figures(len(sh), len(jl))
-    dump(c.ShowClock(mode="example", now_t=180.0, speed=4, started_at=at(0)), "clock")
+    dump(c.ShowClock(mode="example", now_t=180.0, speed=4, started_at=at(0),
+                     name=EVENING_NAME), "clock")
+    ups = uploads()
+    dump(ups, "uploads")
+    dump(upload_events(ups), "upload_events")
     for obj, name in [(src, "sources"), (segments(), "segments"), (sh, "shots"),
                       (jl, "journal"), (mo, "moments"), (ed, "edits"), (cl, "clips"),
                       (bt, "beats"), (sg, "signals"), (ch, "chat"), (co, "cost"),

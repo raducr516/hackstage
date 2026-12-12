@@ -1,6 +1,6 @@
 # Contractul Grefier
 
-Versiunea `0.11.0` (blocul A9; `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.12.0` (blocul A9T; `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -119,9 +119,9 @@ Căile din `files` sunt URL-uri relative la server (`/media/clips/<id>/final.mp4
   În live (0.7.0): `mode` e modul Redactorului: `recorded` (implicit: răspunsuri înregistrate în `~/hackstage-date/redactor/`; unul lipsă îl face scorul local), `local` (doar scorul local) sau `live` (apeluri reale, doar cu decizia D8 „da” și cheia în mediu). `calls` numără doar apelurile reale; `spent_*` vin din ele. Când un plafon e atins, modul trece pe `local` și jurnalul primește o linie de sistem.
 - **ProcessStatus**: `name, state, pid?, heartbeat_at?, lag_s?, message`.
 - **Figures** (cifrele serii): `sources, shots, journal_lines, moments, clips_ready, clips_review, clips_approved, journal_lag_s?, median_clip_latency_s?, median_render_s?`.
-- **ShowClock**: `mode` (`example` sau `live`), `now_t, speed, started_at`.
+- **ShowClock**: `mode` (`example` sau `live`), `now_t, speed, started_at`, din 0.12.0 `name?`: **numele serii**, `name` din presetul serii (de exemplu „Before You Accuse Me: trei camere separate (larg, prim-plan, mobilă) și mixul”); `null` cât nu a pornit nicio seară. Vine în `hello`, în `GET /api/clock` și în fiecare eveniment `clock`, deci o seară nouă îl schimbă singură.
 
-**State** (tot ce îi trebuie interfeței): `contract_version, clock, sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures`.
+**State** (tot ce îi trebuie interfeței): `contract_version, clock, sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures`, din 0.12.0 `uploads` (planificat, vezi secțiunea 10; în live e o listă goală până la A12).
 
 ## 5. HTTP
 
@@ -222,3 +222,42 @@ Foaia pe care un om notează tăieturile unei transmisii montate și unghiul fie
   - `no_music`: porțiuni fără muzică (vorbă, pauză), `[{"start_s": 60.0, "end_s": 85.0}]`.
   Le citește `tools/measure_audio.py` (cifrele din fișa A5): `.venv/bin/python -m tools.measure_audio <probă> <adevăr>`.
 - Din 0.7.0 (fișa A6, testul scurt C2), opțional: `moments`: ferestrele în care omul a notat o fază, `[{"start_s": 128.0, "end_s": 150.0, "note": "refrenul, sala sare"}]`, în secunde de la începutul fișierului. Testul scurt cere cel puțin o fază în fiecare fereastră; cât lipsește câmpul, cere o singură fază „gata” pe un vârf de sală construit (132-140 s). Le citește `tools/measure_moments.py`: `.venv/bin/python -m tools.measure_moments <probă> <adevăr>`. **B3: foaia oamenilor are nevoie de o coloană pentru fazele notate (început, sfârșit, notă).**
+
+## 10. Unghi adăugat și filmare trimisă de pe telefon (0.12.0, planificat, motorul vine în A12)
+
+**Planificat, motorul vine în A12.** Formele de mai jos sunt fixate acum, ca B să poată face dialogul „Adaugă un unghi” (spațiul Montaj) și butonul „Trimite o filmare” (pagina de telefon) înaintea motorului. Până la A12 rutele nu există (`404`), iar `State.uploads` e gol în live. Exemplele: `fixtures/uploads.json` (câte unul din fiecare capăt: adăugat, aliniat, aceeași imagine, refuzat, în încărcare) și `fixtures/upload_events.json` (evenimentele a două încărcări, în ordine; serverul exemplu **nu** le redă pe `/ws`, iar `uploads` apare în `hello` și în `GET /api/uploads` al modului exemplu).
+
+Același drum pentru amândouă: un fișier video ales de om (de pe calculator sau filmat cu telefonul) e primit, verificat, aliniat pe sunetul serii (ca `python -m engine.sync align`, A3), comparat cu imaginea surselor existente (CLIP pe cadrele aliniate) și, dacă e o imagine nouă, devine o sursă nouă (`Source`, `source.updated`) care intră printre candidații montajului fără să fie mutată în timp. Singura diferență e `origin`.
+
+**Upload** (`id` = `upload-<nnnn>`): `origin` (`desktop` „Adaugă un unghi” · `phone` „Trimite o filmare”), `file_name`, `name` (numele arătat), `angle` (implicit `unknown`), `rights`, `bytes_total?`, `bytes_received`, `status`, `duration_s?`, `start_t?`, `end_t?` (unde cade pe ceasul serii), `offset_s?` (`timpul serii = timpul fișierului + offset_s`, ca la o sursă), `confidence?` (aceeași scară ca `Source.sync_confidence`; găsit de la 2,5), `same_as_source_id?`, `similarity?` (0..1, CLIP pe cadrele aliniate), `source_id?` (sursa în care a devenit, la `added`), `message` (în română, se arată direct), `created_at`.
+
+| `Upload.status` | Text în interfață | Ce înseamnă |
+|---|---|---|
+| `uploading` | se încarcă | vine fișierul; progresul în `upload.progress` |
+| `checking` | se verifică | primit; codec, sunet, număr de cadre (ca la A1) |
+| `aligning` | se aliniază | sunetul lui se caută în arhiva serii |
+| `aligned` | aliniat | găsit: `start_t`, `end_t`, `offset_s`, `confidence`; urmează comparația imaginii |
+| `same_picture` | aceeași imagine | aceeași filmare ca `same_as_source_id` (`similarity` ≥ 0,9); nu intră ca unghi nou |
+| `refused` | refuzat | nu se poate folosi; motivul în `message` (fără sunet, nu se potrivește cu sunetul serii, nu e video, prea mare) |
+| `added` | adăugat | a devenit sursa `source_id`; montajele de după îl pot folosi |
+
+Rutele (planificate):
+
+| Cerere | Răspuns |
+|---|---|
+| `POST /api/uploads` cu JSON `{origin, file_name, bytes_total, name?, angle?, rights?}` | `201 {upload_id, put_url, max_bytes}` (`UploadAccepted`) și `upload.created`. `rights` e cerut de pe calculator; telefonul trimite `own`. Erori: `409 invalid_state` („Nu rulează nicio seară.”), `413 too_large` (peste `max_bytes`, 4 GB), `422 invalid_request` |
+| `PUT /api/uploads/<id>/file`, corpul = octeții fișierului (`application/octet-stream`) | după ultimul octet: `202 Upload` cu starea `checking`. Cât vine corpul, serverul trimite `upload.progress` pe `/ws` cel mult de 4 ori pe secundă (vede și calculatorul încărcarea de pe telefon). `404 not_found`, `409 invalid_state` (deja primit), `413 too_large` |
+| `GET /api/uploads` | `Upload[]`, în ordinea în care au venit |
+
+Evenimentele pe `/ws` (planificate; toate, în afară de progres, poartă `Upload` întreg, care înlocuiește după `id`):
+
+| `type` | `data` | Când |
+|---|---|---|
+| `upload.created` | Upload (`uploading`, `bytes_received` 0) | după `POST /api/uploads` |
+| `upload.progress` | `{upload_id, bytes_received, bytes_total}` (`UploadProgress`) | cât vine fișierul |
+| `upload.updated` | Upload | orice altă schimbare: `checking`, `aligning`, `added` |
+| `upload.aligned` | Upload (`aligned`, cu `offset_s`, `confidence`, `start_t`, `end_t`) | alinierea a fost găsită |
+| `upload.same_picture` | Upload (`same_picture`, cu `same_as_source_id`, `similarity`) | e aceeași imagine ca o sursă existentă |
+| `upload.refused` | Upload (`refused`, motivul în `message`) | nu se poate folosi |
+
+Un upload `added` aduce și un `source.updated` cu sursa nouă (`input_kind` `file`, `continuous: true`, `offset_s` = cel găsit, `sync_state` `locked`).

@@ -7,7 +7,8 @@
       "mode": "example",
       "now_t": 0.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -636,7 +637,8 @@
       "mode": "example",
       "now_t": 15.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -731,7 +733,8 @@
       "mode": "example",
       "now_t": 30.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -811,7 +814,8 @@
       "mode": "example",
       "now_t": 45.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -904,7 +908,8 @@
       "mode": "example",
       "now_t": 60.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -969,7 +974,8 @@
       "mode": "example",
       "now_t": 75.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1047,7 +1053,8 @@
       "mode": "example",
       "now_t": 90.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1216,7 +1223,8 @@
       "mode": "example",
       "now_t": 105.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1622,7 +1630,8 @@
       "mode": "example",
       "now_t": 120.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1735,7 +1744,8 @@
       "mode": "example",
       "now_t": 135.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1779,7 +1789,8 @@
       "mode": "example",
       "now_t": 150.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1878,7 +1889,8 @@
       "mode": "example",
       "now_t": 165.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {
@@ -1965,7 +1977,8 @@
       "mode": "example",
       "now_t": 180.0,
       "speed": 4.0,
-      "started_at": "2026-12-12T21:30:00+02:00"
+      "started_at": "2026-12-12T21:30:00+02:00",
+      "name": "Seara de exemplu: trei surse, 3 minute"
     }
   },
   {

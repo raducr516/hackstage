@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.11.0"
+CONTRACT_VERSION = "0.12.0"
 
 
 class Model(BaseModel):
@@ -507,6 +507,76 @@ class ShowClock(Model):
     now_t: float
     speed: float = Field(gt=0)  # 1 or 4
     started_at: str
+    # 0.12.0 (A9T, asked by B): the evening's name, the preset's `name`; null when
+    # no evening has started yet
+    name: str | None = None
+
+
+# ---------------------------------------------------------------- uploads (planned, A12)
+# 0.12.0: shapes only. The engine side ("Adaugă un unghi", "Trimite o filmare") comes
+# in block A12; until then the routes do not exist and `State.uploads` stays empty.
+
+
+class UploadOrigin(str, Enum):
+    desktop = "desktop"  # "Adaugă un unghi" in the Montaj workspace
+    phone = "phone"  # "Trimite o filmare" on the phone page
+
+
+class UploadStatus(str, Enum):
+    uploading = "uploading"  # the file is arriving (upload.progress)
+    checking = "checking"  # received; codec, sound, frame rate are checked
+    aligning = "aligning"  # its sound is searched in the evening's archive (A3)
+    aligned = "aligned"  # found on the evening clock (offset, confidence)
+    same_picture = "same_picture"  # the same picture as an existing source
+    refused = "refused"  # cannot be used; the reason is in `message`
+    added = "added"  # became a source (`source_id`) and a candidate of the edit
+
+
+class Upload(Model):
+    id: str  # upload-0001
+    origin: UploadOrigin
+    file_name: str
+    name: str  # shown name, e.g. "Telefonul lui Andrei"
+    angle: Angle = Angle.unknown
+    rights: Rights
+    bytes_total: int | None = Field(default=None, ge=0)
+    bytes_received: int = Field(default=0, ge=0)
+    status: UploadStatus
+    duration_s: float | None = Field(default=None, ge=0)
+    start_t: float | None = None  # where it falls on the evening clock, once aligned
+    end_t: float | None = None
+    offset_s: float | None = None  # show_t = source_t + offset_s, as for a Source
+    confidence: float | None = Field(default=None, ge=0)  # as Source.sync_confidence
+    same_as_source_id: str | None = None
+    similarity: float | None = Field(default=None, ge=0, le=1)  # CLIP, aligned frames
+    source_id: str | None = None  # the source it became (status `added`)
+    message: str = ""  # Romanian, shown as is
+    created_at: str
+
+
+class UploadProgress(Model):
+    upload_id: str
+    bytes_received: int = Field(ge=0)
+    bytes_total: int | None = Field(default=None, ge=0)
+
+
+class UploadRequest(Model):
+    """Body of POST /api/uploads (JSON), before the file itself is sent."""
+
+    origin: UploadOrigin
+    file_name: str
+    bytes_total: int = Field(gt=0)
+    name: str | None = None
+    angle: Angle = Angle.unknown
+    rights: Rights | None = None  # required from the desktop; the phone sends `own`
+
+
+class UploadAccepted(Model):
+    """Answer of POST /api/uploads: where to PUT the file."""
+
+    upload_id: str
+    put_url: str  # /api/uploads/<id>/file
+    max_bytes: int
 
 
 class State(Model):
@@ -528,6 +598,7 @@ class State(Model):
     cost: Cost
     processes: list[ProcessStatus]
     figures: Figures
+    uploads: list[Upload] = []  # 0.12.0, planned (A12): empty until the engine exists
 
 
 # ---------------------------------------------------------------- WebSocket and errors
@@ -551,6 +622,13 @@ EVENT_PAYLOADS: dict[str, type[BaseModel] | None] = {
     "cost.updated": Cost,
     "process.updated": ProcessStatus,
     "figures.updated": Figures,
+    # 0.12.0, planned (A12): uploads of an added angle or of a phone recording
+    "upload.created": Upload,
+    "upload.progress": UploadProgress,
+    "upload.updated": Upload,
+    "upload.aligned": Upload,
+    "upload.same_picture": Upload,
+    "upload.refused": Upload,
     "error": None,  # data is ErrorBody
 }
 
@@ -559,6 +637,8 @@ EventType = Literal[
     "journal.appended", "moment.created", "moment.updated", "edit.created",
     "clip.created", "clip.updated", "beats.updated", "signals.appended",
     "chat.reply", "cost.updated", "process.updated", "figures.updated", "error",
+    "upload.created", "upload.progress", "upload.updated", "upload.aligned",
+    "upload.same_picture", "upload.refused",
 ]
 
 

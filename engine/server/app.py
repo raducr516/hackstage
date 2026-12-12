@@ -22,6 +22,7 @@ DEFAULT_PORT = 8701  # copy A (work-a); see STATE-A.md
 COLLECTIONS = {
     "sources", "segments", "shots", "journal", "moments", "edits", "clips",
     "profiles", "beats", "signals", "chat", "cost", "processes", "figures", "clock",
+    "uploads",  # 0.12.0, planned (A12): empty in live until the engine exists
 }
 
 HTTP_MESSAGES = {404: "Nu există aici.", 405: "Metoda nu e permisă.", 500: "Eroare în motor."}

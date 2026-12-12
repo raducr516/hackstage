@@ -57,8 +57,11 @@ class LiveView:
         self.ev = Evening(self.root)  # decides ownership before writing anything (A5 nr. 1)
 
     def clock(self) -> c.ShowClock:
+        preset = db.get_meta(self.ev.conn, "preset") or {}
+        name = preset.get("name") if isinstance(preset, dict) else None
         return c.ShowClock(mode="live", now_t=self.ev.now_t(), speed=self.ev.speed(),
-                           started_at=db.get_meta(self.ev.conn, "started_at", "") or "")
+                           started_at=db.get_meta(self.ev.conn, "started_at", "") or "",
+                           name=name or None)
 
     def journal(self, after_seq: int = 0) -> list[c.JournalLine]:
         """Show times of source lines resolved with the current offsets (A5)."""
