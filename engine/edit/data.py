@@ -76,6 +76,36 @@ def read_vocal(conn: sqlite3.Connection, source_id: str, least: float) -> list[t
     return merge_spans(spans)
 
 
+def read_talk(conn: sqlite3.Connection, source_id: str, speech_min: float = 0.5,
+              music_max: float = 0.2) -> list[tuple[float, float]]:
+    """AC: the stretches (show clock) without music in which someone speaks (a slate
+    call, talk before the song). AST's `music` and `speech` of the reference come
+    1 value per second, the value at T describing the 5 s before: a run of values
+    without music from T1 to T2 covers [T1 - 5, T2], and it counts as talk when
+    one of its values has speech. The music starts after T2."""
+    off = journal_store.offsets(conn).get(source_id, 0.0)
+    vals = []
+    for r in conn.execute("SELECT source_t0, dt, data FROM signal_chunks WHERE source_id=? "
+                          "ORDER BY source_t0", (source_id,)):
+        d = json.loads(r["data"])
+        speech, music = d.get("speech"), d.get("music")
+        if not speech or not music:
+            continue
+        for i, (sp, mu) in enumerate(zip(speech, music)):
+            if sp is not None and mu is not None:
+                vals.append((r["source_t0"] + i * r["dt"] + off, float(mu), float(sp)))
+    vals.sort()
+    spans, run = [], []
+    for t, mu, sp in vals + [(float("inf"), 1.0, 0.0)]:
+        if mu <= music_max and (not run or t - run[-1][0] <= 1.5):
+            run.append((t, sp))
+            continue
+        if run and any(x >= speech_min for _, x in run):
+            spans.append((run[0][0] - 5.0, run[-1][0]))
+        run = [(t, sp)] if mu <= music_max else []
+    return spans
+
+
 def read_level(conn: sqlite3.Connection, source_id: str, a: float, b: float) -> list[tuple[float, float]]:
     """A9T: the reference's level (dBFS every 0.1 s) on the show clock over [a, b]."""
     off = journal_store.offsets(conn).get(source_id, 0.0)
@@ -136,7 +166,10 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
                      rhythm=read_rhythm(conn, ref.id, moment["start_t"], moment["end_t"]),
                      audio_source_id=ref.id, started_at=db.get_meta(conn, "started_at"),
                      edit_id=edit_id, vocal=read_vocal(conn, ref.id, least),
-                     level=read_level(conn, ref.id, moment["start_t"] - 30, moment["end_t"] + 45))
+                     level=read_level(conn, ref.id, moment["start_t"] - 30, moment["end_t"] + 45),
+                     talk=read_talk(conn, ref.id),
+                     other_ok=(sum(1 for s in sources if s.has_video) == 1
+                               or db.get_meta(conn, "last_resort") == moment.get("id")))
 
 
 def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
@@ -311,7 +344,9 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
     # review A9, no. 1 and A9T point 4: no cut below the threshold is saved. One the
     # plan could not replace (an edited broadcast, a single camera, three rounds
     # spent) is shown in a wider window of the same frame over a blurred copy of it
-    edit = widen(edit, planner.hints, inp, least)
+    edit = widen(edit, planner.hints, inp, least,
+                 force={i for i, h in enumerate(planner.hints) if h.get("hold_all")} or None,
+                 why_forced="nu se știe sigur cine cântă, deci planul larg îi arată pe toți")
     edit = keep_out(edit, inp, forbidden, planner.hints)
     took = round(time.monotonic() - t0, 2)
     LAST_TIMINGS["reframe"] = took
@@ -338,6 +373,10 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
             # next within the dead zone, nobody missing): 5 per second would draw the
             # same still crop; the plan's framing and visibility stay (saves the time)
             hint["measured"] = x.visibility is not None and hint.get("seen1") is not None
+            vis = face_vis(inp.people.get(x.source_id) or {}, x, hint, shift, x.visibility)
+            if vis is not None and vis != x.visibility:
+                hint["measured"] = True
+                x = x.model_copy(update={"visibility": vis})
             cuts.append(x)
             continue
         ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
@@ -365,6 +404,7 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
             fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
                                 cfg, hint.get("subject_cx"), shift, vocal)
         vis = round(fr.visibility, 3) if fr.visibility is not None else x.visibility
+        vis = face_vis(ppl, x, hint, shift, vis, fr)
         vt = inp.vision
         if vt is not None and x.source_id in vt.cameras:
             told = vt.face_whole(x.source_id, x.start_t, x.end_t)
@@ -377,8 +417,64 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
     return edit.model_copy(update={"cuts": cuts})
 
 
+FACE_WINDOW_S = 0.0  # AC: every place the face was seen this close in time must fit the crop
+FACE_HELD_MIN = 0.75  # AC: a close shot holds its face whole in at least this share of its frames
+
+
+def face_vis(ppl: dict, x, hint: dict, shift: float, vis, fr=None):
+    """AC: a close shot must hold its face whole inside the crop for the whole cut
+    (the crop follows smoothly); where it does not in FACE_HELD_MIN of the frames
+    (the face moves faster than the crop may follow, or the detector jumps between
+    the face and the side of the head), the cut's visibility drops below the
+    threshold, so the plan replaces it or the cut is widened."""
+    from engine.edit.plan import load_config
+    if not (hint.get("angle") in ("closeup", "medium") or hint.get("virtual")):
+        return vis
+    if fr is not None:
+        keys, w = fr.keys, fr.w
+    elif x.crop:
+        keys, w = [(k.t, k.cx, k.cy) for k in x.crop], x.crop[0].w
+    else:
+        return vis
+    held = face_held(ppl, keys, w, x.start_t + shift, x.end_t + shift, shift)
+    if held is None or held >= FACE_HELD_MIN:
+        return vis
+    least = float((load_config().get("virtual") or {}).get("visible_min", 0.6))
+    return round(min(vis if vis is not None else 1.0, held * least / FACE_HELD_MIN), 3)
+
+
+def face_held(ppl: dict, keys: list, w: float, a: float, b: float, shift: float = 0.0
+              ) -> float | None:
+    """AC: the share of the detection frames of [a, b] (picture time) at which the
+    crop (keys in clip time, `shift` = picture minus clip time) holds the main
+    face, together with every place that face was seen within FACE_WINDOW_S; None
+    when no face was found."""
+    from engine.edit import reframe as rf
+    if not keys:
+        return None
+    k3 = [(k[0], k[1], k[2]) for k in keys]
+
+    def main(t):
+        fs = [bx for bx in ppl.get(t) or [] if len(bx) >= 11 and bx[7] > bx[5]]
+        return max(fs, key=lambda bx: (bx[7] - bx[5]) * (bx[8] - bx[6])) if fs else None
+    times = [t for t in sorted(ppl) if a - 1e-6 <= t <= b + 1e-6]
+    found = {t: main(t) for t in times}
+    found = {t: f for t, f in found.items() if f is not None}
+    if not found:
+        return None
+    ok = 0
+    for t in found:
+        near = [f for u, f in found.items() if abs(u - t) <= FACE_WINDOW_S + 1e-6]
+        lo, hi = min(f[5] for f in near), max(f[7] for f in near)
+        cx, _ = rf.at(k3, t - shift)
+        if lo >= cx - w / 2 - 1e-6 and hi <= cx + w / 2 + 1e-6:
+            ok += 1
+    return ok / len(found)
+
+
 def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | None = None,
-          at_least: dict[int, float] | None = None) -> c.Edit:
+          at_least: dict[int, float] | None = None,
+          why_forced: str = "ultimul cuvânt a respins cadrul așa cum era") -> c.Edit:
     """A9T, the wider framing: a cut whose face cannot be held whole in the 9:16
     window (measured visibility under `least`, or Claude saw the face cut or nothing
     usable in a close shot of an edited broadcast) gets a wider window of the same
@@ -396,7 +492,7 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | 
         bad = bool(h.get("measured")) and x.visibility < least and not x.move
         why = "chipul nu încape întreg în fereastra verticală"
         if force and i in force:  # AW: the last word objected and nothing could replace it
-            bad, why = True, "ultimul cuvânt a respins cadrul așa cum era"
+            bad, why = True, why_forced
         if vt is not None and s is not None and s.edited and x.source_id in vt.cameras \
                 and x.angle in ("closeup", "medium"):
             shows = vt.shows(x.source_id, x.start_t, x.end_t)
@@ -426,7 +522,9 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | 
         cuts.append(x.model_copy(update={
             "move": None,
             "crop": keys, "widened": True, "visibility": max(x.visibility, least),
-            "widened_reason": f"{why}; nimic nu poate înlocui cadrul aici, deci se arată mai larg "
+            "widened_reason": f"{why}; " + ("" if why == why_forced and why_forced.startswith("nu se știe")
+                                             else "nimic nu poate înlocui cadrul aici, deci ") +
+                              f"se arată mai larg "
                               f"(×{w / std:.2f} din lățimea ferestrei, peste aceeași imagine "
                               "estompată)".replace(".", ","),
             "reason": x.reason + "; arătat mai larg, peste aceeași imagine estompată"}))

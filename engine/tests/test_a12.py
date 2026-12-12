@@ -477,4 +477,12 @@ def test_the_clip_of_last_resort_stays_on_picture_the_edit_can_use():
     snap.shots = [(0.0, 57.9, "other"), (57.9, 76.6, "other"), (76.6, 84.6, "wide"),
                   (84.6, 92.6, "other"), (92.6, 94.0, "wide")]
     m = det.last_resort(snap)
-    assert m is not None and 76.6 - 1e-6 <= m.start_t and m.end_t <= 84.6 + 1e-6, (m.start_t, m.end_t)
+    # AC: the usable shots hold only 8 s: nothing else covers the evening, so the
+    # `other` shots are used and the clip of last resort is 12-20 s long
+    assert m is not None and 12.0 - 1e-6 <= m.end_t - m.start_t <= 20.0 + 1e-6, (m.start_t, m.end_t)
+    # with 30 s of usable shots, the window keeps to them
+    det = _detector()
+    snap.shots = [(0.0, 50.0, "other"), (50.0, 80.0, "wide"), (80.0, 94.0, "other")]
+    m = det.last_resort(snap)
+    assert m is not None and 50.0 - 1e-6 <= m.start_t and m.end_t <= 80.0 + 1e-6, (m.start_t, m.end_t)
+    assert m.end_t - m.start_t <= 20.0 + 1e-6

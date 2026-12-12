@@ -23,7 +23,7 @@ from typing import Any, Protocol
 
 SHOWS = ("face", "hands_on_instrument", "instrument", "several_people",
          "whole_person", "clothing_or_body", "hair", "blur", "background", "slate")
-BOOL_KEYS = ("slate", "person", "face", "eyes_inside", "mouth_chin_inside", "side_edge_cuts_face",
+BOOL_KEYS = ("slate", "person", "face", "eyes_inside", "mouth_chin_inside", "edge_cuts_face",
              "singing")
 
 # AJ: the questions follow the people's taste and the planner's rule (A9T): a face
@@ -40,14 +40,17 @@ SYSTEM = (
     "- person: is any person visible, even partly?\n"
     "- face: is at least part of a human face (eyes, nose or mouth) visible?\n"
     "- eyes_inside: are both eyes of the main face inside the picture? Open or closed eyes, eyes "
-    "under hair, in shadow or hidden by the turn of the head all count as inside. Answer false "
-    "only when an edge of the picture cuts an eye off, or when there is no face.\n"
+    "under hair or in shadow, and the far eye hidden by the turn of the head in a profile all "
+    "count as inside, and so does an eye close to an edge. Answer false when an edge of the "
+    "picture (top, left or right) cuts through an eye, when an eye lies beyond an edge, or when "
+    "there is no face.\n"
     "- mouth_chin_inside: are the mouth and the chin of the main face inside the picture? False "
     "when there is no face.\n"
-    "- side_edge_cuts_face: does the left or the right edge of the picture cut through the eyes, "
-    "the nose or the mouth of the main face? A cheek, an ear, the jaw or hair touching or crossing "
-    "a side edge does not count; hair, the forehead or the top of the head cut by the TOP edge is "
-    "normal for a close-up and does not count either.\n"
+    "- edge_cuts_face: does any edge of the picture (left, right or top) cut through the eyes, "
+    "the nose or the mouth of the main face, so that part of them is outside the picture? A face "
+    "close to an edge but whole does not count. A cheek, an ear, the jaw or hair touching or "
+    "crossing an edge does not count; hair, the forehead or the top of the head cut by the top "
+    "edge is normal for a close-up and does not count either, as long as the eyes are below it.\n"
     "- shows: what the frame mainly shows. face: a close shot whose main subject is one face. "
     "hands_on_instrument: a close shot of hands playing an instrument. instrument: an instrument "
     "without hands. several_people: two or more people. whole_person: one person seen from "
@@ -132,7 +135,7 @@ def normalise(raw: Any, n: int) -> list[dict[str, Any]]:
         if missing:  # AJ: a missing answer is never read as "no"
             raise BackendError(f"cadrul {i} nu are răspuns la {', '.join(missing)}")
         a = {k: bool(it.get(k)) for k in BOOL_KEYS}
-        whole = a["face"] and a["eyes_inside"] and a["mouth_chin_inside"] and not a["side_edge_cuts_face"]
+        whole = a["face"] and a["eyes_inside"] and a["mouth_chin_inside"] and not a["edge_cuts_face"]
         a["face_complete"] = whole           # AJ: the rule reads these two
         a["face_cut"] = a["face"] and not whole
         shows = it.get("shows")

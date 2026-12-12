@@ -40,14 +40,16 @@ SYSTEM = (
     "scrie echipa artistului într-o postare: o singură frază scurtă, în română corectă, cu "
     "diacritice (ș, ț, ă, î, â), despre muzică și despre moment. Reguli: cel mult 45 de caractere "
     "(niciodată peste 60); fără ghilimele, fără emoji, fără hashtag-uri, fără punct la final; fără "
-    "superlative goale („incredibil”, „epic”). Folosește numele din date când există: artistul, "
-    "piesa, locul sau evenimentul; nu inventa alte nume, locuri sau fapte. Nu descrie niciodată un "
+    "superlative goale („incredibil”, „epic”). Sub textul tău, banda de jos arată deja piesa și "
+    "locul (sau artistul și evenimentul): textul de sus nu le repetă, ci spune ce se întâmplă în "
+    "acest moment al muzicii (ce urcă, ce intră, ce se schimbă, cum răspunde sala). Nu inventa "
+    "nume, locuri sau fapte. Nu descrie niciodată un "
     "om după cum arată: fără păr, haine, căciulă sau șapcă, barbă, corp, vârstă (nu „omul cu…”, "
     "nu „tipul cu…”). Când nu ai un nume pentru un om, vorbește despre muzică și despre moment, nu "
     "despre oameni. Nu pomeni niciodată clacheta, filmarea, camerele, dubla sau cum s-a făcut "
     "înregistrarea. Exemple de ton (doar pentru ton; nu copia și nu relua cuvintele lor, scrie "
-    "fraza ta din datele clipului): „[piesa], live la [locul]”, „Aici urcă totul”, "
-    "„Refrenul care ridică sala”. "
+    "fraza ta din datele clipului): „Aici urcă totul”, „Refrenul care ridică sala”, "
+    "„Vocea preia conducerea”. "
     "Întorci doar obiectul JSON cerut."
 )
 
@@ -91,6 +93,37 @@ def breaks_rule(text: str) -> str | None:
     return None
 
 
+# AC: words that carry nothing beyond the names of the band under the top text
+FILLER = {"live", "la", "din", "de", "in", "cu", "si", "pe", "the", "at", "of", "a", "and", "un",
+          "o", "sesiune", "sesiunea", "concert", "concertul", "piesa", "melodia", "versiune",
+          "versiunea", "acustic", "acustica", "unplugged", "session"}
+
+
+def restates_band(text: str, preset: dict | None) -> str | None:
+    """AC: why a top text only repeats the name band shown right under it (the
+    piece or artist and the place), or None. The band already carries them, so the
+    top text must say something of its own: at least two words beyond the names
+    and fillers, and not the piece and the place together."""
+    p = preset or {}
+    fold = lambda x: re.sub(r"\s+", " ", (x or "").translate(_FOLD).lower()).strip()  # noqa: E731
+    t = fold(text)
+    who = [fold(p.get(k)) for k in ("song", "artist") if fold(p.get(k))]
+    event = fold(p.get("event"))
+    where = [x for x in {event, fold(event.split(",")[0]), fold(p.get("place") or p.get("venue")),
+                         fold(p.get("city"))} if x]
+    hit_who = any(n in t for n in who)
+    hit_where = any(n in t for n in where)
+    rest = t
+    for n in sorted(who + where, key=len, reverse=True):
+        rest = rest.replace(n, " ")
+    words = [w for w in re.findall(r"[a-z0-9]+", rest) if w not in FILLER]
+    if (hit_who or hit_where) and len(words) < 2:
+        return "doar repetă banda de jos (piesa și locul)"
+    if hit_who and hit_where:
+        return "repetă piesa și locul din banda de jos"
+    return None
+
+
 def names(preset: dict | None) -> dict[str, str]:
     """The evening's own names, as the preset has them: artist, piece, place."""
     p = preset or {}
@@ -105,7 +138,7 @@ def names(preset: dict | None) -> dict[str, str]:
 # kind's lines first, then the general ones), varied by the moment's number
 TEMPLATES = {
     "surge": ["{song}: aici urcă totul", "Aici urcă totul în {song}", "{artist} urcă totul în {song}",
-              "{song}, live la {place}: urcă totul", "{artist}, {song}: momentul în care urcă totul"],
+              "{song} prinde aripi aici", "{artist}, {song}: momentul în care urcă totul"],
     "drop": ["Drop-ul din {song}", "{artist}, {song}: vine drop-ul", "{song}, live la {place}: drop-ul"],
     "crowd_roar": ["Sala explodează la {song}", "{place} cântă {song}", "{artist} la {place}: sala explodează"],
     "entry": ["Aici intră ceva nou în {song}", "{artist}: {song} prinde viață", "{song}, live la {place}"],
@@ -131,7 +164,7 @@ def local_text(moment: dict, preset: dict | None) -> str:
             keys = re.findall(r"{(\w+)}", tpl)
             if keys and all(k in have for k in keys):
                 t = fit(tpl.format(**have))
-                if t and not breaks_rule(t):
+                if t and not breaks_rule(t) and not restates_band(t, preset):
                     got.append(t)
         if got:  # varied by the moment's number, so two moments of a kind differ
             return got[(num - 1) % len(got)]
@@ -159,6 +192,7 @@ def context(conn: sqlite3.Connection, moment: dict, preset: dict | None, duratio
         f"Locul sau evenimentul: {p.get('event') or have.get('place') or 'nenumit în date'}",
         f"Felul momentului: {moment.get('kind', '')}",
         f"De ce e un moment (motivul aplicației): {moment.get('reason', '')}",
+        f"Banda de jos (se vede deja sub textul tău; nu o repeta): {band(preset) or 'nimic'}",
         f"Textul local, de îmbunătățit: {local_text(moment, preset)}",
         f"Durata clipului: {duration:.0f} s",
     ]
@@ -177,6 +211,11 @@ def context(conn: sqlite3.Connection, moment: dict, preset: dict | None, duratio
     except Exception:  # noqa: BLE001
         pass
     return "\n".join(lines)
+
+
+def band(preset: dict | None) -> str:
+    from engine.render.text import band_text
+    return band_text(preset)
 
 
 def build_request(ctx: str) -> dict:
@@ -207,26 +246,42 @@ def write(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration:
             return out
         kept = (db.get_meta(conn, "top_texts") or {}).get(moment.get("id", ""))
         if (kept and kept.get("evening") == db.get_meta(conn, "started_at") and fit(kept.get("top_text", ""))
-                and not breaks_rule(kept.get("top_text", ""))):
+                and not breaks_rule(kept.get("top_text", ""))
+                and not restates_band(kept.get("top_text", ""), preset)):
             # one request per moment: a redone clip or another profile reuses the text
             out.update(top_text=kept["top_text"], top_origin=kept.get("top_origin", "claude"), reused=True)
             return out
-        req = build_request(context(conn, moment, preset, duration))
+        ctx = context(conn, moment, preset, duration)
         evening = db.get_meta(conn, "started_at")
-        r = claude.request("editor", req, TIMEOUT_S, ref=ref, evening=evening,
-                           deadline=time.monotonic() + TIMEOUT_S)
-        got = fit(str((r.answer or {}).get("top_text", "")))
-        out["cost_usd"] = r.cost_usd
-        out["usage"] = r.usage
-        if got is None:
-            claude.reject(r, "textul de sus nu se potrivește (gol, prea lung sau litere fără font)")
-            out["why"] = "răspunsul nu se potrivește"
-            return out
-        broken = breaks_rule(got)
-        if broken:  # AM: a person by looks or the clapperboard: the local text instead
-            claude.reject(r, f"textul de sus {broken}")
-            out["why"] = f"răspunsul {broken}: „{got}”"
-            return out
+        deadline = time.monotonic() + TIMEOUT_S
+        out["cost_usd"] = 0.0
+        for attempt in (1, 2):
+            r = claude.request("editor", build_request(ctx), TIMEOUT_S, ref=ref, evening=evening,
+                               deadline=deadline)
+            got = fit(str((r.answer or {}).get("top_text", "")))
+            out["cost_usd"] = round(out["cost_usd"] + (r.cost_usd or 0.0), 6)
+            out["usage"] = r.usage
+            if got is None:
+                claude.reject(r, "textul de sus nu se potrivește (gol, prea lung sau litere fără font)")
+                out["why"] = "răspunsul nu se potrivește"
+                return out
+            broken = breaks_rule(got)
+            if broken:  # AM: a person by looks or the clapperboard: the local text instead
+                claude.reject(r, f"textul de sus {broken}")
+                out["why"] = f"răspunsul {broken}: „{got}”"
+                return out
+            again = restates_band(got, preset)
+            if not again:
+                break
+            # AC: a text that only repeats the band under it: one more request, then local
+            claude.reject(r, f"textul de sus {again}")
+            out["why"] = f"răspunsul {again}: „{got}”"
+            out["attempts"] = attempt
+            if attempt == 2 or time.monotonic() >= deadline - 1.0:
+                return out
+            ctx += (f"\nRăspunsul tău de dinainte, „{got}”, {again}. Banda arată deja asta. "
+                    "Scrie altă frază, despre ce se întâmplă în acest moment al muzicii.")
+        out.pop("why", None)
         out.update(top_text=got, top_origin="claude")
         with db.write(conn):
             kept = db.get_meta(conn, "top_texts") or {}
