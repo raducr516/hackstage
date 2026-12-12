@@ -25,6 +25,10 @@ export function TopBar() {
   const clock = state?.clock;
   const clips = state?.clips ?? [];
   const cost = state?.cost;
+  // live: punctul roșu doar cât merge captura; exemplu: cât e legătura deschisă
+  const capturing = clock?.mode === "live"
+    ? state?.processes.some((p) => p.name === "capture" && p.state === "running")
+    : link === "open";
   const eveningName = clock ? (clock.mode === "example" ? "Seara de exemplu" : "Seara live") : "Grefier";
 
   return (
@@ -48,7 +52,7 @@ export function TopBar() {
 
       <div className="ml-auto flex items-center gap-5 tabular">
         <span data-testid="recording" title="De cât timp se înregistrează fără întrerupere" className="flex items-center gap-1.5">
-          <Radio className={cn("size-4", link === "open" ? "text-bad" : "text-ink-muted")} />
+          <Radio className={cn("size-4", link === "open" && capturing ? "text-bad" : "text-ink-muted")} />
           <span className="font-semibold">{clock ? duration(clock.now_t) : "--:--"}</span>
           {clock && <span className="text-ink-muted">· {wallClock(clock.started_at, clock.now_t)}</span>}
           {clock && clock.speed !== 1 && <span className="rounded bg-panel-2 px-1.5 text-xs text-ink-soft">×{clock.speed}</span>}
