@@ -219,14 +219,18 @@ OFFSET_JS = r"""
     st.apply({ type: 'segment.added', seq: 9990 + i, t: 0, data: { source_id: src.id, index: 900 + i,
                start_t: 10 + i, end_t: 12 + i, file: '/media/x.ts', track } });
   const s1 = window.__grefier.getState().state;
-  const before = s1.segments.filter(g => g.source_id === src.id).map(g => g.start_t);
+  const before = s1.segments.filter(g => g.source_id === src.id).map(g => [g.start_t, g.end_t]);
   const other = s1.segments.filter(g => g.source_id !== src.id).map(g => g.start_t);
   st.apply({ type: 'source.updated', seq: 9999, t: 0,
              data: { ...src, offset_s: src.offset_s + 2.5, sync_state: 'locked', sync_confidence: 12 } });
   const s2 = window.__grefier.getState().state;
-  const after = s2.segments.filter(g => g.source_id === src.id).map(g => g.start_t);
+  const after = s2.segments.filter(g => g.source_id === src.id).map(g => [g.start_t, g.end_t]);
+  // un segment sosit după decalajul nou are deja timpii noi: nu se mai mută
+  st.apply({ type: 'segment.added', seq: 9998, t: 0, data: { source_id: src.id, index: 950,
+             start_t: 40, end_t: 42, file: '/media/y.ts', track: 'proxy' } });
+  const late = window.__grefier.getState().state.segments.find(g => g.source_id === src.id && g.index === 950);
   const other2 = s2.segments.filter(g => g.source_id !== src.id).map(g => g.start_t);
-  return { id: src.id, before, after, same: JSON.stringify(other) === JSON.stringify(other2) };
+  return { id: src.id, before, after, late: [late.start_t, late.end_t], same: JSON.stringify(other) === JSON.stringify(other2) };
 }
 """
 
@@ -247,12 +251,103 @@ def test_live_rules_b2(app_url):
 
         r = page.evaluate(OFFSET_JS)
         assert r["before"], "sursa nu are segmente în exemple"
-        assert all(abs(a - b - 2.5) < 1e-6 for a, b in zip(r["after"], r["before"]))
+        assert len(r["after"]) == len(r["before"])
+        assert all(abs(a[0] - b[0] - 2.5) < 1e-6 and abs(a[1] - b[1] - 2.5) < 1e-6
+                   for a, b in zip(r["after"], r["before"]))
+        assert r["late"] == [40, 42]
         assert r["same"]
         badge = page.get_by_test_id(f"monitor-{r['id']}").get_by_test_id("sync-badge")
         assert badge.inner_text().startswith("prinsă +")
 
         page.get_by_test_id("cut-last").click()
         assert page.get_by_test_id("cut-note").inner_text() == "Doar pe serverul live"
+        browser.close()
+    assert not errors, errors
+
+
+# Recenzia B2: „Taie ultimele 20 s” pe un POST simulat (fetch înlocuit în pagină), în mod live:
+# 202 + dublu-clic, clip.created înainte și după răspuns, eșecul randării din jurnal, 409, 422.
+CUT_STUB_JS = r"""
+() => {
+  const g = window.__grefier.getState();
+  g.apply({ type: 'clock', seq: 0, t: 0, data: { ...g.state.clock, mode: 'live' } });
+  window.__posts = 0; window.__pending = [];
+  const orig = window.fetch;
+  window.fetch = (url, opts) => {
+    if (opts && opts.method === 'POST' && String(url).endsWith('/api/clips')) {
+      window.__posts++;
+      return new Promise((res) => window.__pending.push(res));
+    }
+    return orig(url, opts);
+  };
+  window.__reply = (status, body) => window.__pending.shift()(
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+  window.__clip = (id) => {
+    const s = window.__grefier.getState();
+    s.apply({ type: 'clip.created', seq: 0, t: 0, data: { ...s.state.clips[0], id, status: 'ready' } });
+  };
+  window.__journal = (seq, text) => window.__grefier.getState().apply({ type: 'journal.appended', seq, t: 0,
+    data: { seq, t: 0, kind: 'system', text, values: {}, confidence: 1 } });
+}
+"""
+
+
+def accepted(cid: str) -> dict:
+    return {"clip_id": cid, "source_id": "src-wide", "start_t": 0, "end_t": 20, "status": "rendering"}
+
+
+def test_cut_button_b2(app_url):
+    pw = pytest.importorskip("playwright.sync_api")
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=chrome_path())
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        errors: list[str] = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(app_url + "/montaj")
+        page.wait_for_function("document.querySelectorAll('[data-testid=clip-row]').length === 3", timeout=20000)
+        # reluarea exemplului (82 de evenimente la 0,02 s) trebuie să se termine: altfel un
+        # `clock` venit după stub readuce modul exemplu
+        page.wait_for_timeout(2500)
+        page.evaluate(CUT_STUB_JS)
+        btn, note = page.get_by_test_id("cut-last"), page.get_by_test_id("cut-note")
+        program = page.get_by_test_id("panel-program")
+
+        # 1. dublu-clic: un singur POST; 202, apoi clip.created după răspuns
+        btn.dblclick()
+        page.wait_for_timeout(100)
+        assert page.evaluate("window.__posts") == 1
+        assert btn.is_disabled() and note.inner_text() == "Se randează clipul…"
+        page.evaluate("window.__reply(202, %s)" % json.dumps(accepted("clip-0100")))
+        page.wait_for_timeout(100)
+        assert btn.is_disabled()  # 202 nu încheie cererea: abia clip.created
+        page.evaluate("window.__clip('clip-0100')")
+        page.wait_for_function("!document.querySelector('[data-testid=cut-last]').disabled")
+        assert note.count() == 0
+        assert program.get_attribute("data-clip-id") == "clip-0100"
+
+        # 2. clip.created înainte de răspunsul HTTP
+        btn.click()
+        page.evaluate("window.__clip('clip-0101')")
+        page.evaluate("window.__reply(202, %s)" % json.dumps(accepted("clip-0101")))
+        page.wait_for_function("!document.querySelector('[data-testid=cut-last]').disabled")
+        assert program.get_attribute("data-clip-id") == "clip-0101"
+
+        # 3. randarea cade după 202: linia din jurnal deblochează butonul și arată motivul
+        btn.click()
+        page.evaluate("window.__reply(202, %s)" % json.dumps(accepted("clip-0102")))
+        page.wait_for_timeout(100)
+        assert btn.is_disabled()
+        page.evaluate("window.__journal(90001, 'Clipul la comandă nu a ieșit: arhiva e prea scurtă')")
+        page.wait_for_function("!document.querySelector('[data-testid=cut-last]').disabled")
+        assert "arhiva e prea scurtă" in note.inner_text()
+
+        # 4. 409 și 422: mesajul serverului, butonul liber
+        for status, code, msg in ((409, "render_busy", "Se randează deja un clip."),
+                                  (422, "invalid_request", "Sursa nu are imagine.")):
+            btn.click()
+            page.evaluate("window.__reply(%d, %s)" % (status, json.dumps({"error": {"code": code, "message": msg}})))
+            page.wait_for_function("!document.querySelector('[data-testid=cut-last]').disabled")
+            assert note.inner_text() == msg
+        assert page.evaluate("window.__posts") == 5
         browser.close()
     assert not errors, errors
