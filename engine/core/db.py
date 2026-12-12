@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS segments (
     file TEXT NOT NULL,          -- path relative to the data dir
     UNIQUE (source_id, track, idx)
 );
+CREATE TABLE IF NOT EXISTS clips (
+    id TEXT PRIMARY KEY,
+    created_seq INTEGER NOT NULL,
+    updated_seq INTEGER NOT NULL, -- grows on every change; the server sends clip.updated
+    data TEXT NOT NULL            -- Clip as JSON (contract)
+);
 CREATE TABLE IF NOT EXISTS journal (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL           -- JournalLine as JSON, without seq

@@ -3,6 +3,9 @@
     "id": "clip-0001",
     "moment_id": "mom-0001",
     "edit_id": "edit-0001",
+    "source_id": null,
+    "start_t": null,
+    "end_t": null,
     "profile_id": "label",
     "style_id": "label-default",
     "files": {
@@ -33,6 +36,9 @@
     "id": "clip-0002",
     "moment_id": "mom-0001",
     "edit_id": "edit-0001",
+    "source_id": null,
+    "start_t": null,
+    "end_t": null,
     "profile_id": "label",
     "style_id": "label-noapte",
     "files": {
@@ -60,6 +66,9 @@
     "id": "clip-0003",
     "moment_id": "mom-0001",
     "edit_id": "edit-0001",
+    "source_id": null,
+    "start_t": null,
+    "end_t": null,
     "profile_id": "label",
     "style_id": "label-default",
     "files": {

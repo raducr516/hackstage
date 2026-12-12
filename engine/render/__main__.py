@@ -1,0 +1,75 @@
+"""Render process: `python -m engine.render <check|clip> ...`.
+
+  check                                     ffmpeg-full, libass, hardware encoder
+  clip [--source ID] [--start T --end T]    a clip on demand (default: the last
+       [--length 20] [--id clip-0001]       20 s in the archive of the first source)
+The data directory is GREFIER_DATA (default data/evening). The server starts
+`clip` as a separate process; SIGTERM stops it and leaves nothing behind.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from engine.capture.evening import Evening
+from engine.render.clip import ClipError, default_interval, render_on_demand
+from engine.render.tools import RenderToolsError, check_render_tools
+
+
+def pick_source(ev: Evening, source_id: str | None):
+    sources = ev.sources()
+    if source_id:
+        found = [s for s in sources if s.id == source_id]
+        if not found:
+            raise ClipError(f"Sursa „{source_id}” nu există în seara curentă.")
+        return found[0]
+    rows = {r["id"]: r["media"] for r in ev.conn.execute("SELECT id, media FROM sources")}
+    for s in sources:
+        if rows.get(s.id) == "av" and s.capture_state in ("running", "ended"):
+            return s
+    raise ClipError("Nicio sursă cu imagine nu e în captură.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m engine.render")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("check")
+    cl = sub.add_parser("clip")
+    cl.add_argument("--source")
+    cl.add_argument("--start", type=float)
+    cl.add_argument("--end", type=float)
+    cl.add_argument("--length", type=float, default=20.0)
+    cl.add_argument("--id")
+    args = ap.parse_args(argv)
+    try:
+        ffmpeg = check_render_tools()
+    except RenderToolsError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+    if args.cmd == "check":
+        print(f"ffmpeg pentru randare: {ffmpeg} (subtitles, h264_videotoolbox)")
+        return 0
+
+    ev = Evening()
+    try:
+        src = pick_source(ev, args.source)
+        if args.start is None or args.end is None:
+            start, end = default_interval(ev.conn, src, args.length)
+            if args.end is not None:
+                start, end = args.end - args.length, args.end
+        else:
+            start, end = args.start, args.end
+        clip = render_on_demand(ev.conn, ev.root, src, start, end, clip_id=args.id)
+    except ClipError as exc:
+        ev.journal(f"Clipul la comandă nu a ieșit: {exc}", args.source)
+        print(str(exc), file=sys.stderr)
+        return 2
+    total = str(clip.timings_s.get("total", 0)).replace(".", ",")
+    ev.journal(f"Clip la comandă gata: {clip.id}, {clip.duration_s:g} s din „{src.name}”, "
+               f"randat în {total} s.", src.id, render_s=clip.timings_s.get("total", 0))
+    print(clip.model_dump_json())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

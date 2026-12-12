@@ -1,6 +1,6 @@
 # Contractul Grefier
 
-Versiunea `0.2.0` (blocul A1; `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.3.0` (blocul A2; `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -65,7 +65,8 @@ Reguli: scor ≥ 70 și încredere ≥ 0,6 → clipul intră „gata”; altfel 
 
 **Edit** (montajul): `id, moment_id, profile_id, tempo_bpm?` (`null` = fără ritm, se taie pe secunde), `clip_start_t, clip_end_t, audio_source_id, cuts[Cut]`. Cadrele sunt lipite cap la cap și acoperă exact `[clip_start_t, clip_end_t]`.
 
-**Clip**: `id, moment_id, edit_id, profile_id, style_id, files {clean?, final?, poster?}, status, rights, texts {top_text, post_text, name_band}, duration_s, width` 1080, `height` 1920, `timings_s` (de ex. `cut`, `reframe`, `text`, `total`, `latency`), `created_at`.
+**Clip**: `id, moment_id?, edit_id?` (amândouă `null` la un clip la comandă; opționale din 0.3.0), `source_id?, start_t?, end_t?` (noi în 0.3.0: la un clip la comandă, sursa și intervalul pe ceasul serii), `profile_id, style_id` (`plain` până la A10), `files {clean?, final?, poster?}, status, rights, texts {top_text, post_text, name_band}, duration_s, width` 1080, `height` 1920, `timings_s` (de ex. `cut`, `verify`, `reframe`, `text`, `total`, `latency`), `created_at`.
+Un clip apare în coadă (în `clips`) doar după ce fișierul a trecut verificarea, deci cu starea `ready` sau mai departe; cât se randează, starea se vede în procesul `render` (`ProcessStatus.message` = „clip-0003 în lucru”). Un clip la comandă are în `files` doar `final` și `poster` (`clean` vine la A8).
 Căile din `files` sunt URL-uri relative la server (`/media/clips/<id>/final.mp4`). În modul exemplu fișierele nu există încă; interfața arată posterul lipsă ca loc gol.
 
 ## 4. Datele pentru interfață
@@ -93,10 +94,14 @@ Serverul copiei A ascultă pe `http://127.0.0.1:8701` (portul e în `STATE-A.md`
 | `GET /api/state?track=archive` | ca mai sus, cu segmentele unei singure piste (mod live; fără filtru vin toate trei) |
 | `GET /media/sources/<id>/proxy.m3u8` | lista HLS (tip EVENT) a copiei mici, făcută din index; primește `#EXT-X-ENDLIST` când sursa s-a terminat. Chrome o redă direct în `<video>` (verificat în A1); hls.js merge și el |
 | `GET /media/sources/<id>/<track>/<fișier>` | un segment (`video/mp2t` sau `audio/wav`) |
+| `GET /api/clips` | coada de clipuri (`Clip[]`), în ordinea în care au intrat (mod live) |
+| `POST /api/clips` cu `{source_id?, start_t?, end_t?, length_s?}` | clip la comandă (0.3.0). Implicit: prima sursă cu imagine și ultimele 20 de secunde din arhiva ei; doar `end_t` → `[end_t − length_s, end_t]`. Răspunde imediat `202 {clip_id, source_id, start_t, end_t, status: "rendering"}`; clipul vine apoi ca `clip.created` cu starea `ready`. Erori: `422 invalid_request` (interval în afara arhivei, gol, sub 1 s sau peste 120 s, sursă necunoscută), `409 render_busy` (se randează deja un clip; un singur clip în lucru) |
+| `POST /api/clips/<id>/approve`, `POST /api/clips/<id>/reject` | aprobare, respingere (0.3.0); răspunde cu `Clip` și trimite `clip.updated`. `404 not_found`, `409 invalid_state` (clip `sent`) |
+| `GET /media/clips/<id>/final.mp4`, `.../poster.jpg` | clipul (1080 × 1920, 30 c/s, H.264 + AAC, pornire rapidă; merge direct în `<video src>`, cu cereri pe bucăți) și posterul |
 
-**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; celelalte părți sunt liste goale până la blocurile lor. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`).
+**Modul live** (`GREFIER_MODE=live ./run`): serverul citește seara din baza SQLite din `GREFIER_DATA` (implicit `data/evening/`) și nu ține stare proprie; oprit și repornit, nu pierde nimic. În 0.2.0 vin din captură `sources`, `segments`, `journal` (linii `system`: sursă refuzată, căzută, încheiată), `clock`, `processes`; din 0.3.0 vin și `clips` (coada), procesul `render` și cifrele `clips_ready`, `clips_review`, `clips_approved`, `median_render_s`; celelalte părți sunt liste goale până la blocurile lor. La pornire, serverul în mod live verifică ffmpeg-full (filtrul `subtitles`, encoderul `h264_videotoolbox`) și se oprește cu un mesaj dacă lipsesc. Captura o pornește `python -m engine.capture start presets/<preset>.json` (vezi `STATE-A.md`).
 
-Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaugă în blocurile care le implementează și intră atunci în acest tabel.
+Comenzile (aprobare, respingere, „Asta!”, chat, schimbare de stil) se adaugă în blocurile care le implementează și intră atunci în acest tabel. Clipul la comandă, aprobarea și respingerea există din 0.3.0, doar în modul live; în modul exemplu nu există (`405` pe `POST /api/clips`, `404` pe aprobare și respingere).
 
 ## 6. WebSocket
 
@@ -122,7 +127,7 @@ Primul mesaj e mereu `hello`, cu `data` = `State` întreg. Apoi vin schimbările
 | `figures.updated` | Figures |
 | `error` | ErrorBody |
 
-În modul live, după `hello` vin `segment.added`, `source.updated`, `journal.appended`, pe măsură ce apar în bază, și `clock` la fiecare 0,5 s.
+În modul live, după `hello` vin `segment.added`, `source.updated`, `journal.appended`, `clip.created`, `clip.updated`, `process.updated`, pe măsură ce apar în bază (serverul se uită la 0,5 s; un clip creat și aprobat în aceeași jumătate de secundă vine o dată, ca `clip.created` cu starea de acum), și `clock` la fiecare 0,5 s. Un clip la comandă mai scrie o linie `system` în jurnal: gata (cu timpul de randare) sau de ce nu a ieșit.
 
 În modul exemplu `hello` poartă starea serii la secunda 0 (fără ce aduc evenimentele), apoi serverul redă `fixtures/events.json` cu o pauză de 0,5 s între evenimente (`GREFIER_REPLAY_INTERVAL_S`), apoi ține conexiunea deschisă. Aplicate peste `hello`, evenimentele dau exact starea din `GET /api/state`, o singură dată (test în `engine/tests/test_fixtures.py`). La reconectare, interfața primește din nou `hello` și își reface starea din el.
 

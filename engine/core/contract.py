@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.2.0"
+CONTRACT_VERSION = "0.3.0"
 
 
 class Model(BaseModel):
@@ -347,8 +347,11 @@ class ClipTexts(Model):
 
 class Clip(Model):
     id: str
-    moment_id: str
-    edit_id: str
+    moment_id: str | None = None  # null for a clip made on demand (A2)
+    edit_id: str | None = None  # null for a clip made on demand (A2)
+    source_id: str | None = None  # on-demand clip: the one source it is cut from
+    start_t: float | None = None  # on-demand clip: the interval on the show clock
+    end_t: float | None = None
     profile_id: str
     style_id: str
     files: ClipFiles

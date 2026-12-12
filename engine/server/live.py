@@ -8,17 +8,25 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
+import subprocess
+import sys
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from engine.capture.evening import Evening, data_dir
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
+from engine.queue import store
+from engine.render.clip import ClipError, archive_span, default_interval
+from engine.render.tools import RenderToolsError, check_render_tools
 
 MEDIA_TYPES = {".ts": "video/mp2t", ".wav": "audio/wav"}
+CLIP_MEDIA_TYPES = {".mp4": "video/mp4", ".jpg": "image/jpeg"}
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def segment_model(row: dict) -> c.Segment:
@@ -46,8 +54,32 @@ class LiveView:
         running = self.ev.running_pids()
         state = "running" if running else "stopped"
         msg = f"{len(running)} surse în captură" if running else "nicio sursă în captură"
-        return [c.ProcessStatus(name="capture", state=state, message=msg),
+        job = self.render_job()
+        render = (c.ProcessStatus(name="render", state="running", pid=job["pid"],
+                                  message=f"{job['clip_id']} în lucru") if job
+                  else c.ProcessStatus(name="render", state="idle", message="niciun clip în lucru"))
+        return [c.ProcessStatus(name="capture", state=state, message=msg), render,
                 c.ProcessStatus(name="server", state="running", message="mod live")]
+
+    def render_job(self) -> dict | None:
+        """The clip being rendered now, if its worker is alive."""
+        job = db.get_meta(self.ev.conn, "render_job")
+        if not job:
+            return None
+        try:
+            os.waitpid(job["pid"], os.WNOHANG)  # reap it if it is our child
+        except ChildProcessError:
+            pass
+        try:
+            os.kill(job["pid"], 0)
+        except (ProcessLookupError, PermissionError):
+            return None
+        if store.get_clip(self.ev.conn, job["clip_id"]) is not None:
+            return None
+        return job
+
+    def clips(self) -> list[c.Clip]:
+        return store.list_clips(self.ev.conn)
 
     def state(self, track: str | None = None) -> c.State:
         sources = self.ev.sources()
@@ -55,13 +87,22 @@ class LiveView:
         return c.State(
             contract_version=c.CONTRACT_VERSION, clock=self.clock(), sources=sources,
             segments=[segment_model(r) for r in self.ev.segments(track=track)],
-            shots=[], journal=journal, moments=[], edits=[], clips=[],
+            shots=[], journal=journal, moments=[], edits=[], clips=self.clips(),
             profiles=load_profiles(), beats=[], signals=c.Signals(series=[]), chat=c.Chat(),
             cost=c.Cost(mode="local", spent_usd=0, spent_last_hour_usd=0, cap_total_usd=60,
                         cap_hour_usd=6, calls=0),
             processes=self.processes(),
-            figures=c.Figures(sources=len(sources), journal_lines=len(journal)),
+            figures=self.figures(sources, journal),
         )
+
+    def figures(self, sources, journal) -> c.Figures:
+        clips = self.clips()
+        renders = sorted(x.timings_s["total"] for x in clips if "total" in x.timings_s)
+        count = lambda st: sum(1 for x in clips if x.status == st)  # noqa: E731
+        return c.Figures(sources=len(sources), journal_lines=len(journal),
+                         clips_ready=count("ready"), clips_review=count("review"),
+                         clips_approved=count("approved"),
+                         median_render_s=renders[len(renders) // 2] if renders else None)
 
     def playlist(self, source_id: str, from_start: bool = False) -> str | None:
         row = self.ev.source_row(source_id)
@@ -83,8 +124,15 @@ class LiveView:
 
 
 def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None:
+    try:  # card A2, step 1: without ffmpeg-full the application stops here
+        check_render_tools()
+    except RenderToolsError as exc:
+        print(f"Grefier nu pornește: {exc}", file=sys.stderr)
+        raise SystemExit(3) from exc
     view = LiveView()
+    store.sweep_temp(view.root)
     parts = {
+        "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
         "sources": lambda: [s.model_dump(mode="json") for s in view.ev.sources()],
         "segments": lambda: [segment_model(r).model_dump(mode="json") for r in view.ev.segments()],
         "journal": lambda: [j.model_dump(mode="json") for j in view.journal()],
@@ -107,6 +155,70 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     async def get_segments(track: str | None = None, source_id: str | None = None):
         return [segment_model(r).model_dump(mode="json")
                 for r in view.ev.segments(track=track, source_id=source_id)]
+
+    @app.post("/api/clips")
+    async def make_clip(body: dict = Body(default={})):
+        """A clip on demand: {source_id?, start_t?, end_t?, length_s?} on the show clock;
+        default: the last 20 s in the archive of the first source. Answers 202 at once;
+        the clip arrives as `clip.created` when it passed the check."""
+        from engine.render.__main__ import pick_source
+        job = view.render_job()
+        if job:
+            return error_response(409, "render_busy", f"Se randează deja {job['clip_id']}; "
+                                  "încercați după ce apare în coadă.", clip_id=job["clip_id"])
+        try:
+            src = pick_source(view.ev, body.get("source_id"))
+            length = float(body.get("length_s") or 20.0)
+            start, end = body.get("start_t"), body.get("end_t")
+            if start is None or end is None:
+                d_start, d_end = default_interval(view.ev.conn, src, length)
+                start, end = (d_start, d_end) if end is None else (float(end) - length, float(end))
+            start, end = float(start), float(end)
+            if not 1.0 <= end - start <= 120.0:
+                raise ClipError("Clipul la comandă are între 1 și 120 de secunde.")
+            archive_span(view.ev.conn, view.root, src, start, end)
+        except (ClipError, ValueError, TypeError) as exc:
+            return error_response(422, "invalid_request", str(exc))
+        clip_id = store.next_clip_id(view.ev.conn)
+        env = {**os.environ, "GREFIER_DATA": str(view.root)}
+        log = open(view.root / "render.log", "ab")
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "engine.render", "clip", "--source", src.id,
+             "--start", f"{start:.3f}", "--end", f"{end:.3f}", "--id", clip_id],
+            cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            start_new_session=True)
+        log.close()
+        db.set_meta(view.ev.conn, "render_job", {"clip_id": clip_id, "pid": proc.pid})
+        return JSONResponse(status_code=202, content={
+            "clip_id": clip_id, "source_id": src.id, "start_t": round(start, 3),
+            "end_t": round(end, 3), "status": "rendering"})
+
+    async def _decide(clip_id: str, status: c.ClipStatus):
+        try:
+            clip = store.set_status(view.ev.conn, clip_id, status)
+        except ValueError as exc:
+            return error_response(409, "invalid_state",
+                                  f"Clipul e în starea „{exc}” și nu se poate schimba.")
+        if clip is None:
+            return error_response(404, "not_found", "Clipul nu există.", clip_id=clip_id)
+        return clip.model_dump(mode="json")
+
+    @app.post("/api/clips/{clip_id}/approve")
+    async def approve(clip_id: str):
+        return await _decide(clip_id, c.ClipStatus.approved)
+
+    @app.post("/api/clips/{clip_id}/reject")
+    async def reject(clip_id: str):
+        return await _decide(clip_id, c.ClipStatus.rejected)
+
+    @app.get("/media/clips/{clip_id}/{name}")
+    async def clip_file(clip_id: str, name: str):
+        base = store.clips_dir(view.root).resolve()
+        path = (base / clip_id / name).resolve()
+        if base not in path.parents or clip_id.startswith(store.TMP_PREFIX) \
+                or not path.is_file() or path.suffix not in CLIP_MEDIA_TYPES:
+            return error_response(404, "not_found", "Fișierul nu există.", name=name)
+        return FileResponse(path, media_type=CLIP_MEDIA_TYPES[path.suffix])
 
     @app.get("/api/{name}")
     async def get_collection(name: str):
@@ -151,6 +263,8 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             last_seg = max([r["rowid"] for r in view.ev.segments()] or [0])
             last_src = {s.id: s.model_dump_json() for s in st.sources}
             last_journal = max([j.seq for j in st.journal] or [0])
+            last_clips = store.clip_versions(view.ev.conn)
+            last_procs = {p.name: p.model_dump_json() for p in st.processes}
             while True:
                 await asyncio.sleep(0.5)
                 for r in view.ev.segments(after_rowid=last_seg):
@@ -164,6 +278,18 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     if j.seq > last_journal:
                         last_journal = j.seq
                         await send("journal.appended", j.model_dump(mode="json"))
+                versions = store.clip_versions(view.ev.conn)
+                if versions != last_clips:
+                    for clip in view.clips():
+                        seen = last_clips.get(clip.id)
+                        if seen != versions[clip.id]:
+                            kind = "clip.created" if seen is None else "clip.updated"
+                            await send(kind, clip.model_dump(mode="json"))
+                    last_clips = versions
+                for p in view.processes():
+                    if last_procs.get(p.name) != p.model_dump_json():
+                        last_procs[p.name] = p.model_dump_json()
+                        await send("process.updated", p.model_dump(mode="json"))
                 await send("clock", view.clock().model_dump(mode="json"))
         except (WebSocketDisconnect, RuntimeError):
             return
