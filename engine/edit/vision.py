@@ -113,22 +113,23 @@ def api_key() -> str | None:
 def spent(conn: sqlite3.Connection) -> tuple[float, float]:
     """Dollars spent by this evening's calls (the Redactor's and these), total and
     in the last hour (D3: 60 $ in total, 6 $ per hour)."""
-    from engine.moments.live import spent as editor_spent
-    try:
-        total, hour = editor_spent(conn)
-    except sqlite3.OperationalError:
-        total, hour = 0.0, 0.0
+    from engine.moments.live import spent as evening_spent
     ensure_table(conn)
-    t2 = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision").fetchone()[0]
-    h2 = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision WHERE created_epoch > ?",
-                      (time.time() - 3600,)).fetchone()[0]
-    return total + t2, hour + h2
+    try:
+        return evening_spent(conn)
+    except sqlite3.OperationalError:  # an evening without the Redactor's table
+        t = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision").fetchone()[0]
+        h = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision WHERE created_epoch > ?",
+                         (time.time() - 3600,)).fetchone()[0]
+        return float(t), float(h)
 
 
 def vision_allowed(conn: sqlite3.Connection) -> tuple[bool, str]:
     from engine.moments import editor
     cfg = config()
-    if os.environ.get(editor.NO_CALLS_ENV):
+    if os.environ.get(editor.NO_CALLS_ENV) and not (
+            os.environ.get("GREFIER_VISION_ALLOWED") == "1" and "PYTEST_CURRENT_TEST" not in os.environ):
+        # tests and ./smoke never call; a measuring run may, only with --vision typed
         return False, "rularea aceasta (teste, testul scurt, măsurare) nu cheamă API-ul"
     if not cfg.get("enabled", True) or os.environ.get("GREFIER_VISION", "1") == "0":
         return False, "privirea lui Claude asupra camerelor e oprită din configurare"

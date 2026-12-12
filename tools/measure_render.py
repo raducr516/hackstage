@@ -239,10 +239,15 @@ def main(argv=None) -> int:
     ap.add_argument("--speed", type=float, default=4)
     ap.add_argument("--data", default=str(DATA))
     ap.add_argument("--json")
+    ap.add_argument("--vision", action="store_true",
+                    help="A9T: let Claude look at the cameras (one paid request per moment; "
+                         "the Redactor stays on recorded answers). Typed on the command line only.")
     ap.add_argument("--again", action="store_true",
                     help="measure the clips of the last evening in --data again, without a new one")
     a = ap.parse_args(argv)
     data = Path(a.data)
+    if a.vision:  # typed for this run: the vision request only (engine/edit/vision.py)
+        os.environ["GREFIER_VISION_ALLOWED"] = "1"
     if a.preset:
         preset = json.loads(Path(a.preset).read_text(encoding="utf-8"))
         preset["name"] = "măsurare A8 " + preset.get("name", Path(a.preset).stem)

@@ -589,10 +589,20 @@ def store_clips(ev: Evening) -> list[tuple[float, float]]:
     return out
 
 
+def _has_vision(conn) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vision'").fetchone() is not None
+
+
 def spent(conn) -> tuple[float, float]:
+    """The evening's spend on the API (D3): the Redactor's calls and, from A9T, Claude
+    looking at the cameras before a moment is planned (engine/edit/vision.py)."""
     total = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls").fetchone()[0]
     hour = conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM editor_calls WHERE created_epoch > ?",
                         (time.time() - 3600,)).fetchone()[0]
+    if _has_vision(conn):
+        total += conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision").fetchone()[0]
+        hour += conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM vision WHERE created_epoch > ?",
+                             (time.time() - 3600,)).fetchone()[0]
     return float(total), float(hour)
 
 
@@ -602,6 +612,8 @@ def cost_state(conn, mode: str | None = None) -> c.Cost:
         row = conn.execute("SELECT mode FROM editor_calls ORDER BY n DESC LIMIT 1").fetchone()
         mode = row[0] if row else resolve_mode()[0]
     calls = conn.execute("SELECT COUNT(*) FROM editor_calls WHERE made_by='editor'").fetchone()[0]
+    if _has_vision(conn):  # A9T: the requests that looked at the cameras
+        calls += conn.execute("SELECT COUNT(*) FROM vision WHERE cost_usd > 0").fetchone()[0]
     return c.Cost(mode=mode, spent_usd=round(total, 4), spent_last_hour_usd=round(hour, 4),
                   cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=calls)
 

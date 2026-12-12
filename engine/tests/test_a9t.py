@@ -152,6 +152,10 @@ def test_vision_never_calls_without_permission(seeing, monkeypatch):
     monkeypatch.delenv("GREFIER_NO_CALLS")
     monkeypatch.setenv("GREFIER_VISION", "0")
     assert vision.look(conn, root, "moment-0001", srcs, 0, 10) is None
+    monkeypatch.delenv("GREFIER_VISION")
+    monkeypatch.setenv("GREFIER_NO_CALLS", "1")
+    monkeypatch.setenv("GREFIER_VISION_ALLOWED", "1")  # the measuring tool's switch: never in a test
+    assert vision.look(conn, root, "moment-0001", srcs, 0, 10) is None
     assert fake.calls == []
 
 

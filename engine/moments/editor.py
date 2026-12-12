@@ -296,7 +296,7 @@ def offline_env(env: dict | None = None) -> dict:
     and a switch that `live_allowed` obeys before anything else; every process
     started from this environment inherits it."""
     out = dict(os.environ if env is None else env)
-    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFIER_D8"):
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GREFIER_D8", "GREFIER_VISION_ALLOWED"):
         out.pop(k, None)
     out[NO_CALLS_ENV] = "1"
     out["GREFIER_EDITOR"] = "recorded"
