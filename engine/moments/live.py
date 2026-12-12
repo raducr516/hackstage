@@ -27,7 +27,24 @@ from engine.moments import detect, editor, score
 from engine.signals import potential as pot
 
 EVENING = ""
-SEC_NAMES = ("crowd_dev", "level_dev", "cheer", "music", "speech", "level_1s")
+SEC_NAMES = ("crowd_dev", "level_dev", "cheer", "music", "speech", "level_1s",
+             "rise_db", "onset_ratio", "bright_db", "above_usual_db")  # A8U: the music's changes
+
+
+def has_audience(preset: dict, shots: list, cheer: np.ndarray) -> bool:
+    """A8U: the evening has a measurable audience when the preset says so, a shot
+    was labelled `crowd`, or the hall index stayed at AUDIENCE_CHEER or more for
+    AUDIENCE_S seconds in a row. Nothing else is assumed."""
+    if preset.get("audience") is True:
+        return True
+    if any(angle == "crowd" for _, _, angle in shots):
+        return True
+    run = 0
+    for x in np.nan_to_num(np.asarray(cheer, float)):
+        run = run + 1 if x >= detect.AUDIENCE_CHEER else 0
+        if run >= detect.AUDIENCE_S:
+            return True
+    return False
 
 
 # ---------------------------------------------------------------- reading
@@ -89,10 +106,16 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
     sec: dict[str, np.ndarray] = {}
     sec_t0 = 0.0
     if ref is not None:
+        got = {}
         for name in SEC_NAMES:
             t0, v = rd.series(ref.id, name, offs.get(ref.id, 0.0))
             if len(v):
-                sec[name], sec_t0 = v, t0
+                got[name] = (t0, v)
+        if got:  # one start for all: a series that begins later is padded (A8U)
+            sec_t0 = min(t0 for t0, _ in got.values())
+            for name, (t0, v) in got.items():
+                k = int(round(t0 - sec_t0))
+                sec[name] = np.r_[np.zeros(k), v] if k > 0 else v
     shots = [(r["start_t"], r["end_t"], r["angle"]) for r in conn.execute(
         "SELECT start_t, end_t, angle FROM shots ORDER BY start_t")]
     downbeats = np.asarray([r["source_t"] + offs.get(r["source_id"], 0.0) for r in conn.execute(
@@ -115,7 +138,8 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
     return detect.Snapshot(now_t=ev.now_t(), pot_t0=pot_t0, pot=pot_v, flash=flash, sec_t0=sec_t0,
                            sec=sec, drops=drops, shots=shots, downbeats=downbeats, archive=archive,
                            baseline=saved or data_len >= 90, markers=markers, ended=ended, cfg=cfg,
-                           picture=picture, sound=sound)
+                           picture=picture, sound=sound,
+                           audience=has_audience(preset, shots, sec.get("cheer", np.zeros(0))))
 
 
 # ---------------------------------------------------------------- the brain
@@ -208,6 +232,17 @@ class Brain:
     # would cut the clip at the last committed beat (seen in the short test).
     # A8: 65, not 75: the render takes ~5 s real, 20 s of show clock at x4, and the
     # clip must be in the queue within 90 s (measured 94 s on three BYAM cameras at x4).
+    # A8U, a busy laptop: the analysis is bound to the CPU, not to the show clock, so
+    # the wait is also at least EDIT_WAIT_MIN_REAL_S of real time (at x4: 160 s of
+    # show clock), and the give-up at least EDIT_GIVE_UP_REAL_S. On an idle machine the
+    # data comes long before (BYAM x4: edits ~30 s after the end); under load the clip
+    # comes later but whole, instead of cut short at the last shot already analysed.
+    EDIT_WAIT_MIN_REAL_S = 40.0
+    EDIT_GIVE_UP_REAL_S = 90.0
+
+    def _waited(self, m: detect.Moment, snap: detect.Snapshot, show_s: float, real_s: float) -> bool:
+        waited = snap.now_t - m.end_t
+        return waited >= show_s and waited / max(self.ev.speed(), 1.0) >= real_s
 
     def _edit_ready(self, snap: detect.Snapshot) -> None:
         """A `ready` moment gets its edit once the beats (they come ~7,5 s late)
@@ -233,7 +268,8 @@ class Brain:
                 # moment is dropped with the reason, so it never stays "gata" silently
                 n += 1
                 self.edit_failures[m.id] = (n, snap.now_t)
-                if not snap.ended and snap.now_t - m.end_t < self.EDIT_GIVE_UP_S:
+                if not snap.ended and not self._waited(m, snap, self.EDIT_GIVE_UP_S,
+                                                       self.EDIT_GIVE_UP_REAL_S):
                     if n == 1:
                         self._system(f"Montajul fazei {m.id} nu s-a putut face încă: {exc}; "
                                      "se reîncearcă.")
@@ -253,7 +289,7 @@ class Brain:
 
     def _edit_due(self, m: detect.Moment, snap: detect.Snapshot) -> bool:
         from engine.edit import data as edit_data
-        if snap.ended or snap.now_t - m.end_t >= self.EDIT_WAIT_MAX_S:
+        if snap.ended or self._waited(m, snap, self.EDIT_WAIT_MAX_S, self.EDIT_WAIT_MIN_REAL_S):
             return True
         conn = self.ev.conn
         ref = next((s for s in self.ev.sources() if s.sync_reference), None)

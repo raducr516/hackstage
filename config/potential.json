@@ -1,14 +1,32 @@
 {
-  "_": "Ponderile curbei de potențial viral (fișa A5, pasul 7). Fiecare parte e în abateri (sau 0..1 pentru fulgere); curba = 1 - exp(-suma ponderată / scale). Se schimbă aici, fără cod.",
+  "_": "Ponderile curbei de potențial viral (fișa A5, pasul 7; A8U: părțile muzicii și mișcarea pe scenă). Fiecare parte e în abateri sau în unități de schimbare (vezi `music`); curba = 1 - exp(-suma ponderată / scale). Se schimbă aici, fără cod.",
   "weights": {
     "crowd": 1.0,
     "level": 0.4,
     "crowd_motion": 0.6,
     "flash": 0.3,
-    "drop": 1.0
+    "drop": 1.0,
+    "rise": 1.0,
+    "onset": 0.6,
+    "bright": 0.5,
+    "stage_motion": 0.3
   },
   "drop_value": 3.0,
   "drop_hold_s": 4.0,
   "flash_scale": 4.0,
-  "scale": 4.0
+  "scale": 4.0,
+  "music": {
+    "_": "A8U. Cele 4 s de acum față de cele 8 s dinainte. rise = (urcarea în dB - rise_from_db) / rise_db_per_unit, doar dacă nivelul de acum nu e sub cel obișnuit cu mai mult de under_usual_db; onset = (raportul atacurilor - 1) / onset_per_unit; bright = (strălucirea în dB - bright_from_db) / bright_db_per_unit. Când nivelul scade cu mai mult de fall_db, atacurile și strălucirea nu contează (o pauză nu e un instrument care intră). Fiecare are un plafon; strălucirea și mișcarea pe scenă nu pot declanșa singure o fază.",
+    "rise_from_db": 2.0,
+    "rise_db_per_unit": 2.0,
+    "rise_max": 8.0,
+    "under_usual_db": 1.0,
+    "fall_db": 3.0,
+    "onset_per_unit": 0.15,
+    "onset_max": 3.0,
+    "bright_from_db": 2.0,
+    "bright_db_per_unit": 2.0,
+    "bright_max": 1.0,
+    "stage_motion_max": 2.0
+  }
 }

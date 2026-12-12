@@ -243,6 +243,10 @@ def validate(item: dict, lim: Limits) -> tuple[c.ScoreParts | None, str | None]:
         return None, "scor în afara cântarului"
     if not 0 <= conf <= 1:
         return None, "încredere în afara lui 0..1"
+    std = c.ScoreWeights()  # the Redactor scores on the plan's scale (25/25/20/15/15)
+    if any(getattr(parts, k) > getattr(std, k) + 1e-6 for k in
+           ("hook", "strength", "clarity", "reaction", "quality")):
+        return None, "scor în afara cântarului"
     return parts, None
 
 

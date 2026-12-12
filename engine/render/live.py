@@ -16,16 +16,35 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
 
 from engine.capture.evening import Evening
 from engine.core import contract as c
 from engine.core import db
 from engine.core.fixtures import load_profiles
 from engine.queue import store
-from engine.render.clip import ClipError
+from engine.render.clip import ClipError, _Interrupted
 
 RETRIES = 3
 RETRY_S = 3.0
+
+
+def failure_text(exc: BaseException) -> str:
+    """A Romanian reason for the journal and the moment, whatever failed."""
+    import subprocess
+    if isinstance(exc, ClipError):
+        return str(exc)
+    if isinstance(exc, subprocess.TimeoutExpired):
+        prog = Path(str(exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) else exc.cmd)).name
+        return f"{prog} nu a terminat în {exc.timeout:g} s".replace(".", ",")
+    if isinstance(exc, subprocess.CalledProcessError):
+        prog = Path(str(exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) else exc.cmd)).name
+        return f"{prog} a ieșit cu codul {exc.returncode}"
+    if isinstance(exc, FileNotFoundError):
+        return f"lipsește un fișier sau un program: {exc.filename or exc}"
+    if isinstance(exc, OSError):
+        return f"eroare de sistem: {exc.strerror or exc}"
+    return f"eroare neașteptată ({type(exc).__name__}: {exc})"[:300]
 
 
 def edits_without_clip(conn) -> list[tuple[c.Edit, dict]]:
@@ -74,8 +93,14 @@ class Renderer:
             prof = self.profiles.get(ed.profile_id, self.profiles["label"])
             clip = render_edit(conn, self.ev.root, ed, m, self.ev.sources(), prof,
                                now_t=self.ev.now_t, clip_id=clip_id)
-        except ClipError as exc:
-            self._failed(ed, m, str(exc))
+        except _Interrupted:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            # review A8, no. 1: a poster that does not come out, a verification
+            # that times out, a missing program or a full disk are failures of
+            # this clip, not of the process: retried, then the moment is dropped
+            # with the reason, and the later edits still get their clips
+            self._failed(ed, m, failure_text(exc))
             return None
         finally:
             store.release_render(conn, clip_id)

@@ -176,6 +176,7 @@ def moments() -> list[c.Moment]:
             reason="Drop-ul vine după o creștere lungă, iar publicul sare și strigă în aceeași secundă.",
             top_text="Când a picat drop-ul", post_text="Drop-ul serii. Montat automat cu AI.",
             safety_flags=[], origin="local", created_at=at(104),
+            score_max=c.ScoreWeights(), hall_measured=True,
         ),
         c.Moment(
             id="mom-0002", kind="singalong", start_t=132.0, peak_t=141.0, end_t=150.0,
@@ -184,6 +185,7 @@ def moments() -> list[c.Moment]:
             reason="Publicul cântă refrenul singur, dar imaginea e mai slabă decât la drop.",
             top_text="Tot publicul a cântat", post_text="Corul serii. Montat automat cu AI.",
             safety_flags=["faces_in_foreground"], origin="local", created_at=at(150),
+            score_max=c.ScoreWeights(), hall_measured=True,
         ),
     ]
 

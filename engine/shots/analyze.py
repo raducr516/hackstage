@@ -21,6 +21,13 @@ shot the frame belongs to, so far), light (mean luma 0..1), flash (luma jump of
 one frame over the mean of the previous second, ≥ 0) and warm (share of
 saturated red-orange-yellow pixels: flames, torches).
 
+A separate camera (block A8U, `continuous`): one continuous shot, no
+boundary detection. CLIP looks at one frame every LABEL_EVERY_S seconds and
+labels the last two looks together; the shot changes only when two labels in
+a row differ from its angle and it is at least LABEL_MIN_SHOT_S long (a zoom
+or a mobile camera that turns). That is a quarter of the CLIP work of a
+broadcast, whose cuts must be found twice a second.
+
 Review A4, no. 4: CLIP decides a boundary only when the sample after it has
 come, so the raw differences wait in a buffer until the boundaries up to them
 are known. Only then is each frame normalised against its own shot (the first
@@ -50,6 +57,8 @@ MOTION_JUMP = 2.5         # motion / shot median
 MOTION_CALM = 1.5
 FLASH_JUMP = 0.15         # luma jump in one frame
 ANNOUNCE_SAMPLES = 3      # a new shot's angle goes in the journal after 1.5 s
+LABEL_EVERY_S = 2.0       # A8U: a separate camera is labelled every 2 s ...
+LABEL_MIN_SHOT_S = 6.0    # ... and its label changes only after this long
 
 ANGLE_NAMES = {"wide": "larg", "medium": "mediu", "closeup": "prim-plan", "crowd": "public",
                "aerial": "aerian", "other": "altceva", "broadcast": "transmisie",
@@ -169,11 +178,15 @@ class Update:
 class ShotAnalyzer:
     def __init__(self, embed=None, classes: np.ndarray | None = None,
                  declared_angle: str | None = None, regions=(),
-                 threshold: float = CUT_THRESHOLD, min_shot_s: float = MIN_SHOT_S):
+                 threshold: float = CUT_THRESHOLD, min_shot_s: float = MIN_SHOT_S,
+                 continuous: bool = False):
         """`embed(frames) -> (N, D) unit vectors` and `classes` are needed only
-        when the angle is not declared."""
+        when the angle is not declared. `continuous`: a separate camera (A8U)."""
         self.embed, self.classes = embed, classes
         self.declared = declared_angle
+        self.continuous = continuous and declared_angle is None
+        self.c_recent: list[np.ndarray] = []    # the last two looks of a separate camera
+        self.c_diff: list[tuple[float, np.ndarray]] = []  # looks that disagree with the shot
         self.regions = list(regions)
         self.threshold, self.min_shot_s = threshold, min_shot_s
         self.k = 0                      # frames seen
@@ -253,9 +266,10 @@ class ShotAnalyzer:
             gap = self.prev_t is not None and t - self.prev_t > GAP_S
             if self.shot is None:
                 self._new_shot(t)
-            elif gap and self.declared is not None:
+            elif gap and (self.declared is not None or self.continuous):
                 self._close(up, self.prev_t + 1 / FPS)
                 self._new_shot(t)
+                self.c_recent, self.c_diff = [], []
             g = small[j].astype(np.float32).mean(-1)
             light = g.mean() / 255
             prev = self.light_hist[-FPS:]
@@ -267,7 +281,8 @@ class ShotAnalyzer:
             self.pending.append((t, raw, light, flash, _warm(small[j]), starts_run))
             self.frame_t.append(t)
             self.frame_h.append(_hist(small[j]))
-            if (self.k + j) % EMBED_EVERY == 0:
+            every = int(round(LABEL_EVERY_S * FPS)) if self.continuous else EMBED_EVERY
+            if (self.k + j) % every == 0:
                 sample_idx.append(j)
             self.prev_t = t
             self.shot.end = t + 1 / FPS
@@ -283,6 +298,13 @@ class ShotAnalyzer:
                 self.shot.thumbs.append((float(times[j]), frames[j, ::2, ::2].copy()))
                 self.shot.thumbs = self.shot.thumbs[-240:]
             self._flush(up, np.inf)
+            up.open = self.shot
+            return up
+        if self.continuous:
+            if sample_idx:
+                for j, e in zip(sample_idx, self.embed(f[sample_idx])):
+                    self._look(up, float(times[j]), e, frames[j, ::2, ::2].copy())
+            self._flush(up, self.resolved_t)
             up.open = self.shot
             return up
         if sample_idx:
@@ -383,6 +405,40 @@ class ShotAnalyzer:
             self.checked -= drop
             self.shot_i0 = max(0, self.shot_i0 - drop)
 
+    def _look(self, up: Update, t: float, e: np.ndarray, frame: np.ndarray) -> None:
+        """A8U: one look of a separate camera (see the module text)."""
+        self.c_recent = (self.c_recent + [e])[-2:]
+        mean = np.mean(self.c_recent, axis=0)
+        label, conf = classify(mean / (np.linalg.norm(mean) or 1.0), self.classes)
+        s = self.shot
+        if not s.announced and s.n == 0:
+            s.angle, s.confidence = label, conf
+            self._announce(up, s, label, conf)
+        if label != s.angle:
+            self.c_diff.append((t, e))
+            first = self.c_diff[0][0]
+            if len(self.c_diff) >= 2 and first - s.start >= LABEL_MIN_SHOT_S:
+                moved = self.c_diff
+                self._close(up, first)
+                self._new_shot(first)
+                self.shot.end = self.prev_t + 1 / FPS
+                self.shot.angle, self.shot.confidence = label, conf
+                for _, x in moved:
+                    self.shot.emb_sum = x.copy() if self.shot.emb_sum is None else self.shot.emb_sum + x
+                    self.shot.n += 1
+                self._announce(up, self.shot, label, conf)
+                self.c_diff = []
+                self.resolved_t = t
+        else:
+            for _, x in self.c_diff:  # a look that went astray belongs to the shot after all
+                s.emb_sum = x.copy() if s.emb_sum is None else s.emb_sum + x
+                s.n += 1
+            self.c_diff = []
+            s.emb_sum = e.copy() if s.emb_sum is None else s.emb_sum + e
+            s.n += 1
+            self.resolved_t = t
+        self.shot.thumbs = (self.shot.thumbs + [(t, frame)])[-120:]
+
     def _add_sample(self, i: int) -> None:
         s = self.shot
         e = self.samples_e[i]
@@ -416,6 +472,10 @@ class ShotAnalyzer:
         while self.checked < len(self.samples_e):
             self._add_sample(self.checked)
             self.checked += 1
+        for _, x in self.c_diff:
+            self.shot.emb_sum = x.copy() if self.shot.emb_sum is None else self.shot.emb_sum + x
+            self.shot.n += 1
+        self.c_diff = []
         self._flush(up, np.inf)
         self._close(up, self.shot.end)
         self.shot = None
