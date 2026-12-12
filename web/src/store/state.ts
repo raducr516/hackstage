@@ -24,6 +24,9 @@ interface Store {
   selectedMomentId: string | null;
   /** distinge selecția automată de cea manuală (pentru reconectare `hello` și reluări `clip.created`) */
   selectionSource: SelectionSource;
+  /** cât timp e adevărat (editări nesalvate în Subtitrări), un clip nou nu mută selecția */
+  selectionLocked: boolean;
+  lockSelection: (locked: boolean) => void;
   /** ID-urile clipurilor deja văzute în seara curentă */
   seenClipIds: string[];
   /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
@@ -166,6 +169,8 @@ export const useGrefier = create<Store>((set) => ({
   selectedClipId: null,
   selectedMomentId: null,
   selectionSource: "auto",
+  selectionLocked: false,
+  lockSelection: (locked) => set((s) => (s.selectionLocked === locked ? s : { selectionLocked: locked })),
   seenClipIds: [],
   localMarkers: [],
   localChatRequests: [],
@@ -249,7 +254,7 @@ export const useGrefier = create<Store>((set) => ({
         // reconectare în aceeași seară: păstrăm selecția manuală, dar la „auto” sărim la un clip gata/review mai nou
         const nextSeen = Array.from(new Set([...s.seenClipIds, ...helloClips.map((c) => c.id)]));
         const latestReady = [...helloClips].reverse().find((c) => c.status === "ready" || c.status === "review") ?? null;
-        if (s.selectionSource === "auto") {
+        if (s.selectionSource === "auto" && !s.selectionLocked) {
           if (latestReady && latestReady.id !== s.selectedClipId) {
             return {
               state: next,
@@ -294,7 +299,7 @@ export const useGrefier = create<Store>((set) => ({
         const alreadySeen = s.seenClipIds.includes(c.id);
         const nextSeen = alreadySeen ? s.seenClipIds : [...s.seenClipIds, c.id];
         const isNewReady = (c.status === "ready" || c.status === "review") && (!alreadySeen || prev?.status === "rendering");
-        if (isNewReady) {
+        if (isNewReady && !s.selectionLocked) {
           return {
             state: next,
             seenClipIds: nextSeen,
@@ -310,7 +315,7 @@ export const useGrefier = create<Store>((set) => ({
         const c = ev.data as Clip;
         const prev = s.state?.clips.find((x) => x.id === c.id);
         const nextSeen = s.seenClipIds.includes(c.id) ? s.seenClipIds : [...s.seenClipIds, c.id];
-        if (prev?.status === "rendering" && (c.status === "ready" || c.status === "review")) {
+        if (!s.selectionLocked && prev?.status === "rendering" && (c.status === "ready" || c.status === "review")) {
           return {
             state: next,
             seenClipIds: nextSeen,

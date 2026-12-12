@@ -126,71 +126,66 @@ export interface ClipTextsPayload {
   top_text: string;
   name_band: string;
   post_text: string;
-  style_id: string;
   subtitles: SubtitleCue[];
 }
 
-export interface ClipUpdateAccepted {
-  ok: true;
-  clip?: Clip;
-}
+/** Rezultatul unei corecturi trimise la A10:
+ *  - `accepted`: serverul a primit cererea (2xx); clipul e corectat abia la `clip.updated` pe WebSocket;
+ *  - `local`: ruta lipsește încă (404 fără `error.code = not_found`, sau 405); modificarea rămâne doar aici.
+ *  `404` cu `error.code = not_found` înseamnă clip inexistent și aruncă eroare. */
+export type ClipUpdateResult = { kind: "accepted" } | { kind: "local" };
 
-function extractClip(data: unknown): Clip | undefined {
-  if (!data || typeof data !== "object") return undefined;
-  const obj = data as Record<string, unknown>;
-  const cand = (obj.clip && typeof obj.clip === "object" ? obj.clip : obj) as Record<string, unknown>;
-  if (typeof cand.id === "string" && cand.texts && typeof cand.texts === "object") {
-    return cand as unknown as Clip;
+/** Citește corpul JSON; o anulare în timpul citirii se propagă, nu devine „corp gol”. */
+async function readJson(res: Response, signal?: AbortSignal): Promise<unknown> {
+  try {
+    const data: unknown = await res.json();
+    if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+    return data;
+  } catch (err) {
+    if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    return null;
   }
-  return undefined;
 }
 
-/** Aplică textele și subtitrările unui clip (A10: POST /api/clips/<id>/texts; 404/405 -> fallback local). */
-export async function updateClipTexts(
-  id: string,
-  body: ClipTextsPayload,
-  signal?: AbortSignal,
-): Promise<ClipUpdateAccepted | { fallback: true }> {
+function errorBody(data: unknown): { code?: string; message?: string } {
+  const e = (data as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+  return {
+    code: typeof e?.code === "string" ? e.code : undefined,
+    message: typeof e?.message === "string" ? e.message : undefined,
+  };
+}
+
+async function postClipUpdate(path: string, body: unknown, signal?: AbortSignal): Promise<ClipUpdateResult> {
   let res: Response;
   try {
-    res = await fetch(serverUrl.replace(/\/$/, "") + `/api/clips/${encodeURIComponent(id)}/texts`, {
+    res = await fetch(serverUrl.replace(/\/$/, "") + path, {
       method: "POST",
       headers: authHeaders({ "content-type": "application/json" }),
       body: JSON.stringify(body),
       signal,
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      throw signal?.reason ?? err;
+    }
     throw new Error("Serverul nu răspunde.");
   }
-  if (res.status === 404 || res.status === 405) return { fallback: true };
-  const data = await res.json().catch(() => null);
-  if (res.ok) return { ok: true, clip: extractClip(data) };
-  const msg = data?.error?.message as string | undefined;
-  throw new Error(msg ?? `Eroare ${res.status}`);
+  const data = await readJson(res, signal);
+  if (res.ok) return { kind: "accepted" };
+  const err = errorBody(data);
+  if (res.status === 404) {
+    if (err.code === "not_found") throw new Error("Clipul nu mai există pe server.");
+    return { kind: "local" };
+  }
+  if (res.status === 405) return { kind: "local" };
+  throw new Error(err.message ?? `Eroare ${res.status}`);
 }
 
-/** Schimbă stilul unui clip (A10: POST /api/clips/<id>/style; 404/405 -> fallback local). */
-export async function updateClipStyle(
-  id: string,
-  styleId: string,
-  signal?: AbortSignal,
-): Promise<ClipUpdateAccepted | { fallback: true }> {
-  let res: Response;
-  try {
-    res = await fetch(serverUrl.replace(/\/$/, "") + `/api/clips/${encodeURIComponent(id)}/style`, {
-      method: "POST",
-      headers: authHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ style_id: styleId }),
-      signal,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new Error("Serverul nu răspunde.");
-  }
-  if (res.status === 404 || res.status === 405) return { fallback: true };
-  const data = await res.json().catch(() => null);
-  if (res.ok) return { ok: true, clip: extractClip(data) };
-  const msg = data?.error?.message as string | undefined;
-  throw new Error(msg ?? `Eroare ${res.status}`);
-}
+/** Aplică textele și subtitrările unui clip (propunere A10: POST /api/clips/<id>/texts). */
+export const updateClipTexts = (id: string, body: ClipTextsPayload, signal?: AbortSignal) =>
+  postClipUpdate(`/api/clips/${encodeURIComponent(id)}/texts`, body, signal);
+
+/** Schimbă stilul unui clip (propunere A10: POST /api/clips/<id>/style). */
+export const updateClipStyle = (id: string, styleId: string, signal?: AbortSignal) =>
+  postClipUpdate(`/api/clips/${encodeURIComponent(id)}/style`, { style_id: styleId }, signal);
