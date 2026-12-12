@@ -140,8 +140,12 @@ class SyncWatcher:
         if ref is None:
             return 0
         done = 0
+        from engine.capture.evening import current_item_ids
+        current = current_item_ids(self.ev.conn)  # A13: only the recording now playing
         for src in self.ev.sources():
             if src.sync_reference or src.capture_state not in ("running", "ended", "failed"):
+                continue
+            if current is not None and src.id not in current:
                 continue
             track = self.tracks.setdefault(src.id, Track())
             if not force and track.last_eval_t is not None and now - track.last_eval_t < EVERY_S:
@@ -214,11 +218,15 @@ class SyncWatcher:
 
     def run(self, interval_s: float = 0.5) -> dict:
         """Until the capture is over, then one last measurement and the report."""
+        from engine.capture.evening import playlist_pending
+        from engine.core import heartbeat
         while True:
             self.step()
+            heartbeat.beat(self.ev.conn, "sync")
             if db.get_meta(self.ev.conn, "started_epoch") is None:
                 return {}
-            if not any(s.capture_state in ("starting", "running") for s in self.ev.sources()):
+            if not any(s.capture_state in ("starting", "running") for s in self.ev.sources()) \
+                    and not playlist_pending(self.ev.conn):
                 self.step(force=True)
                 return self.report()
             time.sleep(interval_s)

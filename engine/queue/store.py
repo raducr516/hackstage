@@ -134,10 +134,28 @@ def render_busy(conn: sqlite3.Connection) -> dict | None:
     return job
 
 
+def renders_in_progress(root: Path, conn: sqlite3.Connection | None = None) -> list[str]:
+    """A13 (review A3 no. 3): what is being rendered now: the job holding the render
+    slot and every temporary folder whose worker still runs (clips, text layers)."""
+    out = []
+    if conn is not None:
+        job = render_busy(conn)
+        if job is not None:
+            out.append(str(job.get("clip_id")))
+    base = clips_dir(root)
+    if base.is_dir():
+        for tmp in base.glob(TMP_PREFIX + "*"):
+            if same_process(*_read_pid(tmp / "worker.pid")):
+                out.append(tmp.name[len(TMP_PREFIX):])
+    return sorted(set(out))
+
+
 def claim_render(conn: sqlite3.Connection, clip_id: str, pid: int) -> dict | None:
     """Take the single render slot for `clip_id` in one write transaction.
     Returns None when taken, or the job that holds it."""
     with db.write(conn):
+        if db.get_meta(conn, "closing"):  # A13 (review A3 no. 3): a new evening is starting
+            return {"clip_id": None, "pid": None, "closing": True}
         busy = render_busy(conn)
         if busy is not None:
             return busy
@@ -173,13 +191,31 @@ def mark_text(conn: sqlite3.Connection, clip_id: str, state: str, error: str | N
     return clip
 
 
+def set_text_job(conn: sqlite3.Connection, clip_id: str, pid: int) -> None:
+    """A13 (review AF no. 1): the worker of a clip's text layer, by pid and start time."""
+    with db.write(conn):
+        jobs = db.get_meta(conn, "text_jobs") or {}
+        jobs[clip_id] = {"pid": pid, "started": process_stamp(pid)}
+        db.set_meta(conn, "text_jobs", jobs)
+
+
 def recover_text(conn: sqlite3.Connection) -> list[str]:
     """AF (review A10 no. 2): on server start, a text layer left "rendering" (its
     process killed or the machine stopped) ends "failed", so the clip can be
-    restyled again; the previous final.mp4 stays."""
+    restyled again; the previous final.mp4 stays. A13 (review AF no. 1): only a job
+    proven abandoned (its worker, same pid and start time, no longer runs), all in
+    one transaction; a worker still running keeps its layer and nobody else starts one."""
     out = []
-    for clip in list_clips(conn):
-        if clip.text_state == "rendering":
+    with db.write(conn):
+        jobs = db.get_meta(conn, "text_jobs") or {}
+        for clip in list_clips(conn):
+            if clip.text_state != "rendering":
+                continue
+            job = jobs.get(clip.id) or {}
+            if same_process(job.get("pid"), job.get("started")):
+                continue
             mark_text(conn, clip.id, "failed", "Stratul de text a fost întrerupt; încearcă din nou.")
+            jobs.pop(clip.id, None)
             out.append(clip.id)
+        db.set_meta(conn, "text_jobs", jobs)
     return out

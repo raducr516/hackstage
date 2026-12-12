@@ -109,8 +109,46 @@ class LiveView:
             message=f"faze: {sum(1 for x in rows if x != 'dropped')} "
                     f"({rows.count('ready')} gata, {rows.count('pending')} în așteptare); "
                     f"Redactor: {mode}, {n_answers} răspunsuri")
-        return [c.ProcessStatus(name="capture", state=state, message=msg), analysis, brain, render,
-                c.ProcessStatus(name="server", state="running", message="mod live")]
+        rows = [c.ProcessStatus(name="capture", state=state, message=msg), analysis, brain, render,
+                c.ProcessStatus(name="server", state="running", pid=os.getpid(), message="mod live")]
+        return [self._with_beats(p) for p in rows]
+
+    PROCESS_PARTS = {"capture": ("capture",), "analysis": ("sync", "shots", "audio"),
+                     "brain": ("brain",), "render": ("render",), "server": ("server",)}
+
+    def _with_beats(self, p: c.ProcessStatus) -> c.ProcessStatus:
+        """A13: heartbeat, lag and restarts of the processes behind one row of the bar.
+        A process that should run but whose pid is gone shows `failed` until the
+        supervisor brings it back."""
+        from engine.core import heartbeat as hb
+        from engine.core.procs import process_stamp
+        beats = hb.rows(self.ev.conn)
+        parts = [beats[n] for n in self.PROCESS_PARTS[p.name] if n in beats]
+        if not parts:
+            return p
+        live = [b for b in parts if b["state"] == "running"]
+        dead = [b for b in live if b["pid"] and process_stamp(b["pid"]) is None]
+        restarts = sum(int(b["restarts"] or 0) for b in parts)
+        lags = [b["lag_s"] for b in live if b["lag_s"] is not None]
+        oldest = min((b["beat_epoch"] for b in live), default=max(b["beat_epoch"] for b in parts))
+        out = p.model_copy()
+        out.heartbeat_at = hb.iso(oldest)
+        out.lag_s = max(lags) if lags else None
+        out.restarts = restarts
+        extra = []
+        if any(b["state"] == "failed" for b in parts):
+            out.state = "failed"
+            extra.append(next(b["message"] for b in parts if b["state"] == "failed"))
+        elif dead and p.name != "server":
+            out.state = "failed"
+            extra.append("s-a oprit; supraveghetorul îl repornește")
+        if out.lag_s is not None and out.lag_s > 3:
+            extra.append(f"în urmă cu {out.lag_s:.0f} s")
+        if restarts:
+            extra.append(f"reporniri: {restarts}")
+        if extra:
+            out.message = "; ".join([out.message, *extra]) if out.message else "; ".join(extra)
+        return out
 
     def render_job(self) -> dict | None:
         """The clip being rendered now, if its worker is alive (same pid and start
@@ -257,8 +295,14 @@ class LiveView:
         count = lambda st: sum(1 for x in clips if x.status == st)  # noqa: E731
         n_shots = self.ev.conn.execute("SELECT COUNT(*) FROM shots WHERE open=0").fetchone()[0]
         n_moments = sum(1 for m in self.moments() if m.status != "dropped")
+        from engine.core.figures import compute
+        f = compute(self.ev.conn, clips)
+        keep = {k: f[k] for k in ("show_s", "clips_per_hour", "clips_per_hour_first_pass",
+                                  "p90_clip_latency_s", "capture_lost_s", "missing_segments",
+                                  "work_per_clip_first_10min_s", "work_per_clip_last_10min_s",
+                                  "claude_usd_per_hour", "claude_usd_per_clip", "restarts")}
         return c.Figures(sources=len(sources), shots=n_shots, journal_lines=len(journal),
-                         moments=n_moments,
+                         moments=n_moments, **keep,
                          clips_ready=count("ready"), clips_review=count("review"),
                          clips_approved=count("approved"),
                          median_render_s=renders[len(renders) // 2] if renders else None,
@@ -293,7 +337,9 @@ def _start_render_supervisor(root: Path) -> None:
 
     def loop():
         sup = LiveView(root)
+        from engine.core import heartbeat
         while True:
+            heartbeat.beat(sup.ev.conn, "server")  # A13: the server's own pulse
             try:
                 sup.supervise_render()
             except Exception as exc:  # noqa: BLE001  keep watching
@@ -372,19 +418,17 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         if held is not None:  # the render process took it in between (A8)
             return error_response(409, "render_busy", f"Se randează deja {held['clip_id']}; "
                                   "încercați după ce apare în coadă.", clip_id=held["clip_id"])
-        env = {**os.environ, "GREFIER_DATA": str(view.root)}
-        log = open(view.root / "render.log", "ab")
         # the worker cuts with the offset this request was checked against, even if
         # the sync changes it before the worker starts (review A2, no. 3)
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "engine.render", "clip", "--source", src.id,
-             "--start", f"{start:.3f}", "--end", f"{end:.3f}", "--id", clip_id,
-             "--offset", repr(float(src.offset_s))],
-            cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-            start_new_session=True)
-        log.close()
-        db.set_meta(view.ev.conn, "render_job", {"clip_id": clip_id, "pid": proc.pid,
-                                                 "started": store.process_stamp(proc.pid)})
+        try:
+            proc_pid = _spawn(["clip", "--source", src.id, "--start", f"{start:.3f}",
+                               "--end", f"{end:.3f}", "--id", clip_id,
+                               "--offset", repr(float(src.offset_s))])
+        except OSError:  # review A8 no. 3: a failed start frees the slot
+            store.release_render(view.ev.conn, clip_id)
+            return error_response(500, "internal", "Randarea clipului nu a pornit.", clip_id=clip_id)
+        db.set_meta(view.ev.conn, "render_job", {"clip_id": clip_id, "pid": proc_pid,
+                                                 "started": store.process_stamp(proc_pid)})
         return JSONResponse(status_code=202, content={
             "clip_id": clip_id, "source_id": src.id, "start_t": round(start, 3),
             "end_t": round(end, 3), "status": "rendering"})
@@ -410,11 +454,13 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     # ------------------------------------------------------------ A10: style, texts, profile
 
     def _spawn(args: list[str]) -> int:
+        """A render worker; OSError when its log or its process cannot start (the
+        log is closed either way)."""
         env = {**os.environ, "GREFIER_DATA": str(view.root)}
-        log = open(view.root / "render.log", "ab")
-        proc = subprocess.Popen([sys.executable, "-m", "engine.render", *args], cwd=ROOT, env=env,
-                                stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-        log.close()
+        with open(view.root / "render.log", "ab") as log:
+            proc = subprocess.Popen([sys.executable, "-m", "engine.render", *args], cwd=ROOT,
+                                    env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                    start_new_session=True)
         return proc.pid
 
     def _text_target(clip_id: str):
@@ -445,7 +491,8 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         rev = clip.text_rev + 1
         store.mark_text(view.ev.conn, clip_id, "rendering", rev=clip.text_rev)
         try:
-            _spawn(["text", "--id", clip_id, "--style", sid, "--rev", str(rev)])
+            store.set_text_job(view.ev.conn, clip_id,  # A13 (review AF no. 1)
+                               _spawn(["text", "--id", clip_id, "--style", sid, "--rev", str(rev)]))
         except OSError as exc:  # AF: the text layer could not start: say so, never "rendering"
             store.mark_text(view.ev.conn, clip_id, "failed", f"Stratul de text nu a pornit: {exc}"[:300])
             return error_response(500, "internal", "Stratul de text nu a pornit.", clip_id=clip_id)
@@ -487,8 +534,9 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         rev = clip.text_rev + 1
         store.mark_text(view.ev.conn, clip_id, "rendering", rev=clip.text_rev)
         try:
-            _spawn(["text", "--id", clip_id, "--texts", json.dumps(texts, ensure_ascii=False),
-                    "--rev", str(rev)])
+            store.set_text_job(view.ev.conn, clip_id, _spawn(  # A13 (review AF no. 1)
+                ["text", "--id", clip_id, "--texts", json.dumps(texts, ensure_ascii=False),
+                 "--rev", str(rev)]))
         except OSError as exc:  # AF: the text layer could not start: say so, never "rendering"
             store.mark_text(view.ev.conn, clip_id, "failed", f"Stratul de text nu a pornit: {exc}"[:300])
             return error_response(500, "internal", "Stratul de text nu a pornit.", clip_id=clip_id)
@@ -519,7 +567,11 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         if held is not None:
             return error_response(409, "render_busy", f"Se randează deja {held['clip_id']}.",
                                   clip_id=held["clip_id"])
-        wpid = _spawn(["profile", "--id", clip_id, "--profile", pid, "--new-id", new_id])
+        try:
+            wpid = _spawn(["profile", "--id", clip_id, "--profile", pid, "--new-id", new_id])
+        except OSError:  # review A8 no. 3: a failed start frees the slot
+            store.release_render(view.ev.conn, new_id)
+            return error_response(500, "internal", "Randarea clipului nu a pornit.", clip_id=clip_id)
         db.set_meta(view.ev.conn, "render_job", {"clip_id": new_id, "pid": wpid,
                                                  "started": store.process_stamp(wpid)})
         return JSONResponse(status_code=202, content={"clip_id": new_id, "from_clip_id": clip_id,

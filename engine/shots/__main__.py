@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> int:
         ev = Evening()
         try:
             ShotsWatcher(ev).run()
+            from engine.core import heartbeat
+            heartbeat.done(ev.conn, "shots")
         finally:  # no stale pid for the next evening to signal
             ev.clear_worker_pid("shots", os.getpid())
         return 0

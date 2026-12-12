@@ -5,7 +5,8 @@
 #   ./run presets/<preset>.json [--speed 4]
 #                                          o seară întreagă (A8): captura din preset, care pornește
 #                                          sincronizarea, analiza, creierul și randarea, plus serverul
-#                                          live; clipurile ajung singure în coadă. Ctrl-C oprește tot.
+#                                          live, toate sub supraveghetor (A13: un proces căzut sau blocat e repornit);
+#                                          clipurile ajung singure în coadă. Ctrl-C oprește tot.
 # Portul: GREFIER_PORT (implicit 8701 pentru copia A).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -15,15 +16,10 @@ HOST="${GREFIER_HOST:-127.0.0.1}"
 . tools/ensure_env.sh
 ensure_env
 if [ $# -gt 0 ]; then
-  export GREFIER_MODE=live
-  .venv/bin/python -m engine.capture start "$@" &
-  CAP=$!
-  trap 'kill -TERM $CAP 2>/dev/null || true; wait $CAP 2>/dev/null || true' EXIT
-  trap 'exit 0' INT TERM
-  sleep 1
-  echo "Grefier: seara din $1 pe http://$HOST:$PORT (coada: /api/clips; date: ${GREFIER_DATA:-data/evening})"
-  .venv/bin/python -m uvicorn engine.server.app:app --host "$HOST" --port "$PORT"
-  exit 0
+  # A13: the supervisor starts the evening, the indexer and the server, restarts a
+  # process that dies or hangs, and on Ctrl-C stops everything it started.
+  export GREFIER_MODE=live GREFIER_PORT="$PORT" GREFIER_HOST="$HOST"
+  exec .venv/bin/python -m engine.core.supervisor "$@"
 fi
 MODE="${GREFIER_MODE:-example}"
 echo "Grefier: mod $MODE pe http://$HOST:$PORT (sănătate: /api/health)"

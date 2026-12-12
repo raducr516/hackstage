@@ -142,7 +142,8 @@ def snapshot(ev: Evening, rd: Reader, cfg: dict) -> detect.Snapshot:
     preset = db.get_meta(conn, "preset") or {}
     saved = bool(preset.get("usual_levels"))
     data_len = len(sec.get("crowd_dev", []))
-    ended = (all(s.capture_state in ("ended", "failed", "refused") for s in sources) and bool(sources)
+    from engine.capture.evening import capture_over
+    ended = (capture_over(conn, sources)  # A13: a playlist with recordings to come is not over
              and ev.worker_pid("audio") is None and ev.worker_pid("shots") is None)
     since = audience_since(preset, shots, sec.get("cheer", np.zeros(0)), sec_t0)
     return detect.Snapshot(now_t=ev.now_t(), pot_t0=pot_t0, pot=pot_v, flash=flash, sec_t0=sec_t0,
@@ -539,14 +540,17 @@ class Brain:
             if row is None or row[1] is None:
                 continue
             # whole seconds of the source's own time (the 1-per-second grid), a few per pass
+            # A13: reduction step 1 (the laptop cannot keep up): one frame every two seconds
+            from engine.core.heartbeat import reduction_level
+            every = 2.0 if reduction_level(conn) >= 1 else 1.0
             done = self.people_done.get(src.id, float(np.ceil(row[0])) - 1.0)
-            first, last = done + 1.0, float(np.floor(float(row[1]) - 0.5))
+            first, last = done + every, float(np.floor(float(row[1]) - 0.5))
             if last < first:
                 continue
-            upto = min(last, first + 3.0)
+            upto = min(last, first + 3.0 * every)
             try:
                 got = people.people(conn, self.ev.root, src, first - 0.01, upto + 0.01, offset_s=0.0,
-                                    step=1.0)
+                                    step=every)
             except Exception as exc:  # noqa: BLE001  the edit detects what is missing
                 self.people_done[src.id] = upto
                 self._system(f"Oamenii din imagine („{src.name}”) nu s-au putut detecta: {exc}.")
@@ -569,8 +573,10 @@ class Brain:
 
     def run(self, interval_s: float = 0.5) -> None:
         idle_since = None
+        from engine.core import heartbeat
         while True:
             self.step()
+            heartbeat.beat(self.ev.conn, "brain")
             try:
                 self.people_tick()
             except Exception:  # noqa: BLE001  never stops the brain
@@ -654,6 +660,8 @@ def main_watch() -> None:
     me = os.getpid()
     try:
         Brain(ev).run()
+        from engine.core import heartbeat
+        heartbeat.done(ev.conn, "brain")
     finally:
         ev.clear_worker_pid("brain", me)
 

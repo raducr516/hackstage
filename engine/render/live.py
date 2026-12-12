@@ -520,14 +520,17 @@ class Renderer:
         """The evening is over, the brain has stopped and nothing is left."""
         ev = self.ev
         sources = ev.sources()
-        over = bool(sources) and all(s.capture_state in ("ended", "failed", "refused") for s in sources)
+        from engine.capture.evening import capture_over
+        over = capture_over(ev.conn, sources)  # A13: not while a playlist has more to play
         return over and ev.worker_pid("brain") is None and not self.queue() and \
             not any(self.failures.get(ed.id, (0, 0))[0] < RETRIES for ed, _ in edits_without_clip(ev.conn))
 
     def run(self, interval_s: float = 0.5) -> None:
+        from engine.core import heartbeat
         while True:
             if db.get_meta(self.ev.conn, "started_epoch") is None:
                 return
+            heartbeat.beat(self.ev.conn, "render")
             clip = self.step()
             if clip is None:
                 if self.done():
@@ -556,5 +559,7 @@ def main_watch() -> None:
             ev.journal("Ultimul cuvânt: pornit (Claude privește fiecare clip automat)." if ok else
                        f"Ultimul cuvânt: fără cereri ({why}); clipurile trec necontrolate.")
         Renderer(ev).run()
+        from engine.core import heartbeat
+        heartbeat.done(ev.conn, "render")
     finally:
         ev.clear_worker_pid("render", me)

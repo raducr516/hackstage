@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         ev = Evening()
         try:
             AudioWatcher(ev).run()
+            from engine.core import heartbeat
+            heartbeat.done(ev.conn, "audio")
         finally:  # no stale pid for the next evening to signal
             ev.clear_worker_pid("audio", os.getpid())
         return 0

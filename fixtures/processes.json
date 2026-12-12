@@ -5,7 +5,8 @@
     "pid": 4101,
     "heartbeat_at": "2026-12-12T21:32:59+02:00",
     "lag_s": 0.4,
-    "message": ""
+    "message": "",
+    "restarts": 0
   },
   {
     "name": "analysis",
@@ -13,7 +14,8 @@
     "pid": 4102,
     "heartbeat_at": "2026-12-12T21:32:59+02:00",
     "lag_s": 6.2,
-    "message": ""
+    "message": "",
+    "restarts": 0
   },
   {
     "name": "brain",
@@ -21,7 +23,8 @@
     "pid": 4103,
     "heartbeat_at": "2026-12-12T21:32:59+02:00",
     "lag_s": 1.1,
-    "message": ""
+    "message": "",
+    "restarts": 0
   },
   {
     "name": "render",
@@ -29,7 +32,8 @@
     "pid": 4104,
     "heartbeat_at": "2026-12-12T21:32:59+02:00",
     "lag_s": null,
-    "message": "clip-0003 în lucru"
+    "message": "clip-0003 în lucru",
+    "restarts": 0
   },
   {
     "name": "server",
@@ -37,6 +41,7 @@
     "pid": 4100,
     "heartbeat_at": "2026-12-12T21:32:59+02:00",
     "lag_s": null,
-    "message": ""
+    "message": "",
+    "restarts": 0
   }
 ]

@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 
-from engine.capture.evening import Evening
+from engine.capture.evening import Evening, current_item_ids
 from engine.capture.media import ffmpeg_bin
 from engine.core import constructed
 from engine.core import contract as c
@@ -25,6 +25,8 @@ from engine.journal import store as journal_store
 from engine.shots import analyze as an
 from engine.shots.frames import FPS, FrameReadError, read_frames
 
+JUMP_S = float(os.environ.get("GREFIER_JUMP_S", "15"))  # A13: further behind: jump to the present
+KEEP_S = 2.0            # A13: what is analysed before the present after a jump
 BATCH_SEGMENTS = 8      # at most this many proxy segments (1 s each) per read
 MAX_READ_FAILURES = 3   # review A4, no. 2: then the first segment of the batch is given up
 CLASSIFIED = {"unknown", "broadcast"}  # other declared angles skip CLIP
@@ -59,6 +61,7 @@ class ShotsWatcher:
         self.encoder = encoder
         self.classes = None
         self.states: dict[str, SourceState] = {}
+        self.lags: dict[str, float] = {}  # A13: seconds of capture not analysed yet, per source
 
     # ------------------------------------------------------------ setup
     def _needs_clip(self, src: c.Source) -> bool:
@@ -103,6 +106,7 @@ class ShotsWatcher:
             st = self._state(src)
             if st.done:
                 continue
+            st = self._catch_up(src, st)
             segs = self.ev.conn.execute(
                 "SELECT idx, source_start, source_end, file FROM segments WHERE source_id=? "
                 "AND track='proxy' AND idx>=? ORDER BY idx LIMIT ?",
@@ -120,6 +124,55 @@ class ShotsWatcher:
                 st.done = True
                 self._save_progress(st)
         return total
+
+    def _behind(self, source_id: str, next_idx: int, track: str = "proxy") -> tuple[float, dict | None]:
+        """Seconds of indexed capture not analysed yet, and the newest segment."""
+        last = self.ev.conn.execute(
+            "SELECT idx, start_t, end_t FROM segments WHERE source_id=? AND track=? "
+            "ORDER BY idx DESC LIMIT 1", (source_id, track)).fetchone()
+        nxt = self.ev.conn.execute(
+            "SELECT start_t FROM segments WHERE source_id=? AND track=? AND idx>=? "
+            "ORDER BY idx LIMIT 1", (source_id, track, next_idx)).fetchone()
+        if last is None or nxt is None:
+            return 0.0, None
+        # behind the capture and behind the clock (segments indexed in bulk without a
+        # running clock are not "late")
+        return max(0.0, min(float(last["end_t"]), self.ev.now_t()) - float(nxt["start_t"])), dict(last)
+
+    def _catch_up(self, src: c.Source, st: SourceState) -> SourceState:
+        """A13: more than JUMP_S behind the capture, the analysis jumps to the present:
+        the open shot closes, the gap stays unanalysed and a system line says so."""
+        behind, last = self._behind(src.id, st.next_idx)
+        self.lags[src.id] = behind
+        # JUMP_S is real seconds: at x4 the analysis may be 60 s of show behind
+        if behind <= JUMP_S * max(1.0, self.ev.speed()) or last is None or \
+                getattr(src.capture_state, "value", src.capture_state) != "running":
+            return st  # only while the capture runs
+        to = self.ev.conn.execute(
+            "SELECT idx, start_t FROM segments WHERE source_id=? AND track='proxy' AND idx>=? "
+            "AND start_t >= ? ORDER BY idx LIMIT 1",
+            (src.id, st.next_idx, float(last["end_t"]) - KEEP_S - 0.1)).fetchone()
+        if to is None or to["idx"] <= st.next_idx:
+            return st
+        frm = self.ev.conn.execute("SELECT start_t FROM segments WHERE source_id=? AND track='proxy' "
+                                   "AND idx>=? ORDER BY idx LIMIT 1", (src.id, st.next_idx)).fetchone()
+        self._write(src, st, st.analyzer.finish())
+        st.next_idx = int(to["idx"])
+        self._save_progress(st)
+        a = f"{float(frm['start_t']):.1f}".replace(".", ",")
+        b = f"{float(to['start_t']):.1f}".replace(".", ",")
+        with db.write(self.ev.conn):
+            self.ev.journal(f"Analiza imaginii pe „{src.name}” rămăsese cu {behind:.0f} s în urmă; "
+                            f"a sărit la prezent. Golul {a}–{b} s nu a fost analizat.", src.id,
+                            gap_s=round(float(to["start_t"]) - float(frm["start_t"]), 2))
+        self.lags[src.id] = 0.0
+        del self.states[src.id]
+        return self._state(src)
+
+    def lag_s(self) -> float | None:
+        current = current_item_ids(self.ev.conn)
+        vals = [v for k, v in self.lags.items() if current is None or k in current]
+        return round(max(vals), 1) if vals else None
 
     def _analyse(self, src: c.Source, st: SourceState, run) -> None:
         """Decode the whole batch first; only a batch that decoded is analysed and
@@ -215,14 +268,18 @@ class ShotsWatcher:
 
     # ------------------------------------------------------------ loop
     def run(self, interval_s: float = 0.5) -> None:
+        from engine.capture.evening import playlist_pending
+        from engine.core import heartbeat
         while True:
             n = self.step()
             if db.get_meta(self.ev.conn, "started_epoch") is None:
                 return
             sources = self.ev.sources()
             av = [s for s in sources if self._has_picture(s) and s.capture_state != "refused"]
+            heartbeat.beat(self.ev.conn, "shots", lag_s=self.lag_s())
             if not any(s.capture_state in ("starting", "running") for s in sources) and \
-                    all(s.id in self.states and self.states[s.id].done for s in av):
+                    all(s.id in self.states and self.states[s.id].done for s in av) and \
+                    not playlist_pending(self.ev.conn):
                 return
             if n == 0:
                 time.sleep(interval_s)
