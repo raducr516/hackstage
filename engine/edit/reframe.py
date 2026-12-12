@@ -109,13 +109,21 @@ def presence(tr: Track, times: list[float]) -> float:
     return sum(1 for t in times if t in tr.boxes) / max(len(times), 1)
 
 
-def subject_for(angle: str, trs: list[Track], times: list[float], crop_w: float
-                ) -> tuple[str, list[int]]:
-    """(kind, track ids): kind `group` (their common centre), `one` or `none`."""
+def subject_for(angle: str, trs: list[Track], times: list[float], crop_w: float,
+                vocal: list[float] | None = None, crop_h: float | None = None,
+                aspect: float = 16 / 9) -> tuple[str, list[int]]:
+    """(kind, track ids): kind `group` (their common centre), `one` or `none`.
+    Block A9, the people's rule: while a voice is heard (`vocal`, the frames with
+    singing), the person singing is preferred over one who is not."""
     live = [tr for tr in trs if presence(tr, times) >= 0.3]
     if not live:
         return "none", []
     prominence = {tr.id: tr.area * presence(tr, times) for tr in live}
+    # the main people only: someone small in the background never becomes the subject
+    # because the main person's head does not fit (that shot fails its visibility
+    # and the edit replaces it: the people's rule, never shown cut)
+    big = max(prominence.values())
+    live = [tr for tr in live if prominence[tr.id] >= 0.3 * big]
     if angle in ("closeup", "medium"):
         best = max(live, key=lambda tr: (prominence[tr.id] * (1.2 - abs(tr.cx - 0.5)), -tr.id))
         return "one", [best.id]
@@ -126,8 +134,18 @@ def subject_for(angle: str, trs: list[Track], times: list[float], crop_w: float
     span = max(tr.cx + tr.width / 2 for tr in group) - min(tr.cx - tr.width / 2 for tr in group)
     if len(group) > 1 and span <= 0.92 * crop_w:
         return "group", [tr.id for tr in group]
+    sing = {tr.id: performing(tr, vocal) for tr in live} if vocal else {}
+    known = {k: v for k, v in sing.items() if v is not None}
+    if len(known) >= 2:  # two faces seen while the voice is heard: the one who sings
+        top = sorted(known.items(), key=lambda kv: (-kv[1], kv[0]))
+        if top[0][1] - top[1][1] >= SING_MARGIN:
+            return "one", [top[0][0]]
     best = max(live, key=lambda tr: (prominence[tr.id], -tr.id))
     return "one", [best.id]
+
+
+SING_MARGIN = 0.08  # mouth opening: the singer's mean is clearly above the other's
+SINGING = 0.12      # a face whose mouth opens this much on average while a voice is heard sings
 
 
 def subject_box(trs: list[Track], ids: list[int], t: float) -> list[float] | None:
@@ -135,13 +153,33 @@ def subject_box(trs: list[Track], ids: list[int], t: float) -> list[float] | Non
     bs = [trs[i].boxes[t] for i in ids if i < len(trs) and t in trs[i].boxes]
     if not bs:
         return None
+    if len(bs) == 1:
+        return bs[0]  # one person: with the face
     return [min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs),
             max(b[3] for b in bs), max(b[4] for b in bs)]
 
 
+def members(trs: list[Track], ids: list[int], t: float) -> list[list[float]]:
+    return [trs[i].boxes[t] for i in ids if i < len(trs) and t in trs[i].boxes]
+
+
+def has_face(box: list[float]) -> bool:
+    return len(box) >= 11
+
+
+def subject_x(box: list[float]) -> float:
+    """Where the subject is across the picture: its face when found (a close-up's
+    person box spans the frame and its middle is not the face), else its box."""
+    return (box[5] + box[7]) / 2 if has_face(box) else (box[0] + box[2]) / 2
+
+
 def head(box: list[float], aspect: float) -> tuple[float, float, float, float]:
-    """(x0, y0, x1, y1) of the head, from the person's box: as wide as about a
-    third of the shoulders, at the top of the box (aspect = width / height)."""
+    """(x0, y0, x1, y1) of the head with its hair: from the face when one was
+    found (a tenth wider on each side for the ears, hair above the forehead), else
+    estimated from the person's box (aspect = width / height)."""
+    if has_face(box):
+        fw, fh = box[7] - box[5], box[8] - box[6]
+        return box[5] - 0.1 * fw, box[6] - 0.35 * fh, box[7] + 0.1 * fw, box[8] + 0.05 * fh
     bw, bh = box[2] - box[0], box[3] - box[1]
     hh = min(0.35 * bw * aspect, 0.5 * bh)     # in heights
     hw = min(0.8 * hh / aspect, bw)            # in widths (a head is narrower than tall)
@@ -154,6 +192,7 @@ def _limited(targets: list[float], start: float, dz: float, vmax: float, amax: f
     """Positions every STEP that follow `targets` through a dead zone, with speed
     and acceleration limits and no overshoot (it brakes in time). Where `exact`
     is set (no subject: back to the centre) the target is taken as it is."""
+    amax = 0.95 * amax  # a margin for the keys' rounding (1e-4)
     p, v, hold = start, 0.0, start
     out = [p]
     for k, tgt in enumerate(targets[1:], 1):
@@ -163,12 +202,19 @@ def _limited(targets: list[float], start: float, dz: float, vmax: float, amax: f
             hold = tgt - math.copysign(dz, tgt - hold)
         hold = min(max(hold, lo), hi)
         err = hold - p
-        want = math.copysign(min(vmax, math.sqrt(2 * amax * abs(err) * 0.999)), err) if err else 0.0
-        v = min(max(want, v - amax * STEP), v + amax * STEP)
-        if abs(v * STEP) > abs(err) and (v * err) > 0:  # never past the target
-            v = err / STEP
-            v = min(max(v, -vmax), vmax)
-        p = min(max(p + v * STEP, lo), hi)
+        dv = amax * STEP
+        # the speed from which it can still stop at the target (discrete steps)
+        brake = max(0.0, math.sqrt(2 * amax * abs(err)) - dv / 2)
+        want = math.copysign(min(vmax, brake), err) if err else 0.0
+        before = v
+        v = min(max(want, before - dv), before + dv)
+        if abs(v * STEP) > abs(err) and (v * err) > 0:  # not past the target, braking within the limit
+            v = min(max(err / STEP, before - dv), before + dv)
+        q = p + v * STEP
+        if q < lo or q > hi:  # the frame's edge: stop there (targets are inside, so this is rare)
+            q = min(max(q, lo), hi)
+            v = (q - p) / STEP
+        p = q
         out.append(p)
     return out
 
@@ -185,7 +231,8 @@ class Framing:
 
 def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float, angle: str,
               zoom: float, width: int | None, height: int | None, cfg: dict | None = None,
-              ids: list[int] | None = None, trs: list[Track] | None = None) -> Framing:
+              ids: list[int] | None = None, trs: list[Track] | None = None,
+              vocal: list[float] | None = None) -> Framing:
     """The crop trajectory of one cut [a, b] (show clock) at `zoom`."""
     cfg = {**DEFAULTS, **(cfg or {})}
     w, h = crop_size(zoom, width, height)
@@ -200,7 +247,7 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
     if trs is None:
         trs = tracks(people, a - STEP, b + STEP)
     if ids is None:
-        kind, ids = subject_for(angle, trs, obs, w)
+        kind, ids = subject_for(angle, trs, obs, w, vocal, h, aspect)
     else:
         kind = "one" if len(ids) == 1 else "group"
     if kind == "none":
@@ -221,7 +268,7 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
             want_x.append(0.5)
             want_y.append(0.5)
             continue
-        want_x.append((use[0] + use[2]) / 2)
+        want_x.append(subject_x(use) if kind == "one" else (use[0] + use[2]) / 2)
         hx0, hy0, hx1, hy1 = head(use, aspect)
         top = min((hy0 + hy1) / 2 - cfg["head_at"] * h, hy0 - cfg["head_margin"] * h)
         want_y.append(top + h / 2)
@@ -250,9 +297,9 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
             continue
         det += 1
         x, y = at(keys, t)
-        if _whole(box, x, y, w, h, aspect):
+        if all(_whole(m, x, y, w, h, aspect) for m in members(trs, ids, t)):
             whole += 1
-        if abs((box[0] + box[2]) / 2 - x) <= cfg["centre_band"] / 2 * w:
+        if abs((subject_x(box) if kind == "one" else (box[0] + box[2]) / 2) - x) <= cfg["centre_band"] / 2 * w:
             centred += 1
     vis = whole / len(frames) if frames else None
     return Framing(keys, w, h, vis, kind, centred / det if det else None)
@@ -281,23 +328,54 @@ def _nearest(grid: list[float], t: float, tol: float = 0.6) -> float | None:
     return best
 
 
+BIG = 0.6  # a person box at least this high (of the frame) is a close shot: it needs a face
+
+
 def _whole(box: list[float], cx: float, cy: float, w: float, h: float, aspect: float) -> bool:
-    """The subject is whole in the crop: its body when the body fits in the crop's
-    width (a little of the box may stick out), else its head."""
+    """The subject is whole in the crop, its head with its hair and some room
+    above. With a face: the head (face, hair, a tenth more on each side) inside
+    the crop. Without one: a small person (a wide shot) whose body fits across
+    the crop counts; a large one does not (only hair, a shirt or a back shows:
+    the people's rule, block A9)."""
     x0, x1 = cx - w / 2, cx + w / 2
     y0 = cy - h / 2
-    tol = 0.03 * w
-    if box[2] - box[0] <= w:
-        across = box[0] >= x0 - tol and box[2] <= x1 + tol
-    else:
-        hx0, _, hx1, _ = head(box, aspect)
-        across = hx0 >= x0 - tol and hx1 <= x1 + tol
-    return across and box[1] >= y0 - 0.02 * h
+    tol = 0.02 * w
+    if has_face(box):
+        hx0, hy0, hx1, _ = head(box, aspect)
+        return hx0 >= x0 - tol and hx1 <= x1 + tol and hy0 >= y0 - 0.01 * h
+    if box[3] - box[1] >= BIG:
+        return False
+    return box[0] >= x0 - tol and box[2] <= x1 + tol and box[1] >= y0 - 0.02 * h
+
+
+def holdable(box: list[float], w: float, h: float, aspect: float) -> bool:
+    """The 9:16 window of this size can hold the subject whole somewhere (its
+    head fits across it, and a large person shows a face)."""
+    if has_face(box):
+        hx0, hy0, hx1, hy1 = head(box, aspect)
+        # the head fits across the window, and the source itself shows its top (a
+        # forehead or hair cut by the frame cannot be mended by a crop)
+        fh = box[8] - box[6]
+        return hx1 - hx0 <= w * 0.96 and hy1 - hy0 <= h and box[6] - 0.25 * fh >= -0.01
+    return box[3] - box[1] < BIG and box[2] - box[0] <= w * 1.03
+
+
+def open_mouth(box: list[float]) -> float | None:
+    return box[10] if has_face(box) and box[10] >= 0 else None
+
+
+def performing(tr: "Track", times: list[float]) -> float | None:
+    """How much the person sings over `times` (the frames while a voice is heard):
+    the mean mouth opening of his face (mouth_open), None under 3 measured frames."""
+    vals = [open_mouth(tr.boxes[t]) for t in times if t in tr.boxes]
+    vals = [v for v in vals if v is not None]
+    return sum(vals) / len(vals) if len(vals) >= 3 else None
 
 
 def _vis_any(people, obs, w, h, aspect) -> float | None:
-    """Without a chosen subject (crowd, aerial): someone whole in the centred crop."""
-    if not obs:
+    """Without a chosen subject (crowd, aerial): someone whole in the centred crop.
+    None when nobody is there at all (a detail of hands or an instrument)."""
+    if not obs or not any(b[3] - b[1] >= MIN_H for t in obs for b in people.get(t, [])):
         return None
     ok = sum(1 for t in obs if any(_whole(b, 0.5, 0.5, w, h, aspect) for b in people.get(t, [])))
     return ok / len(obs)
@@ -343,7 +421,8 @@ def compress(keys: list[tuple[float, float, float]], tol: float = 0.0005
 
 def frame_piece(people: dict[float, list[list[float]]] | None, a: float, b: float, angle: str,
                 zoom: float, width: int | None, height: int | None, cfg: dict | None = None,
-                subject_cx: float | None = None, shift: float = 0.0) -> Framing:
+                subject_cx: float | None = None, shift: float = 0.0,
+                vocal: list[float] | None = None) -> Framing:
     """The framing of one cut of an edit, on the clip's clock [a, b]. `shift`
     moves to the picture's own time (a borrowed cut); `subject_cx` names the
     person of a virtual framing by where he is (the nearest track)."""
@@ -355,7 +434,8 @@ def frame_piece(people: dict[float, list[list[float]]] | None, a: float, b: floa
             best = min(trs, key=lambda tr: (abs(tr.cx - subject_cx), tr.id))
             if abs(best.cx - subject_cx) <= 0.15:
                 ids = [best.id]
-    f = frame_cut(people, pa, pb, angle, zoom, width, height, cfg, ids=ids, trs=trs if ids else None)
+    f = frame_cut(people, pa, pb, angle, zoom, width, height, cfg, ids=ids, trs=trs if ids else None,
+                  vocal=[t + shift for t in vocal] if vocal else None)
     if shift:
         f.keys = [(round(t - shift, 3), x, y) for t, x, y in f.keys]
     return f

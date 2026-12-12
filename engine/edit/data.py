@@ -58,6 +58,24 @@ def read_rhythm(conn: sqlite3.Connection, source_id: str, a: float, b: float) ->
                              if not w["rhythm"]])
 
 
+def read_vocal(conn: sqlite3.Connection, source_id: str, least: float) -> list[tuple[float, float]]:
+    """A9: the stretches (show clock) in which a voice is heard: AST's "singing"
+    of the reference at 1 value per second, the value at T describing the 5 s
+    before; a value of at least `least` puts the voice over [T - 4, T - 1]."""
+    off = journal_store.offsets(conn).get(source_id, 0.0)
+    spans = []
+    for r in conn.execute("SELECT source_t0, dt, data FROM signal_chunks WHERE source_id=? "
+                          "ORDER BY source_t0", (source_id,)):
+        vals = json.loads(r["data"]).get("singing")
+        if not vals:
+            continue
+        for i, v in enumerate(vals):
+            if v is not None and v >= least:
+                t = r["source_t0"] + i * r["dt"] + off
+                spans.append((t - 4.0, t - 1.0))
+    return merge_spans(spans)
+
+
 def beats_until(conn: sqlite3.Connection, source_id: str) -> float | None:
     """Show time up to which the beats are committed (they come ~7,5 s late)."""
     off = journal_store.offsets(conn).get(source_id, 0.0)
@@ -91,11 +109,13 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001") -> EditInput:
                   angle=r["angle"], confidence=r["confidence"])
              for r in conn.execute("SELECT * FROM shots ORDER BY source_id, start_t")]
     prof = profile_of(conn)
+    from engine.edit.plan import load_config
+    least = (load_config().get("performer") or {}).get("vocal_min", 0.07)
     return EditInput(moment=moment, profile_id=prof.id, rules=prof.rules.model_dump(),
                      sources=sources, shots=shots,
                      rhythm=read_rhythm(conn, ref.id, moment["start_t"], moment["end_t"]),
                      audio_source_id=ref.id, started_at=db.get_meta(conn, "started_at"),
-                     edit_id=edit_id)
+                     edit_id=edit_id, vocal=read_vocal(conn, ref.id, least))
 
 
 def moment_row(conn: sqlite3.Connection, moment_id: str) -> dict:
@@ -111,6 +131,7 @@ def next_edit_id(conn: sqlite3.Connection) -> str:
 
 
 PLAN_STEP_S = 1.0   # A9: people for the plan, 1 frame per second on every source (plan 6.5)
+SEND_BACK_ROUNDS = 3  # A9: plan, draw the trajectories, send back the cuts not seen whole, again
 LAST_TIMINGS: dict = {}  # A9: the timings of the last make_edit in this process (the brain reads them)
 
 
@@ -156,13 +177,26 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None) -> c.Edi
                   "decupajul rămâne centrat.")
         inp.people = None
         return plan(inp)
-    planner = Planner(inp)
-    edit = planner.plan()
-    try:
-        edit = refine(ev, edit, planner.hints, inp, by_id)
-    except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
-        _note(ev, f"Traiectoria decupajului la 5 cadre pe secundă nu s-a putut face "
-                  f"({type(exc).__name__}: {exc}); rămâne cea de la 1 cadru pe secundă.")
+    from engine.edit.plan import load_config
+    least = (load_config().get("virtual") or {}).get("visible_min", 0.6)
+    inp.sent_back = []
+    for _ in range(SEND_BACK_ROUNDS):
+        planner = Planner(inp)
+        edit = planner.plan()
+        try:
+            edit = refine(ev, edit, planner.hints, inp, by_id)
+        except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
+            _note(ev, f"Traiectoria decupajului la 5 cadre pe secundă nu s-a putut face "
+                      f"({type(exc).__name__}: {exc}); rămâne cea de la 1 cadru pe secundă.")
+            break
+        # card A9, step 6: a cut whose subject is whole under 60 % of the time (measured
+        # on its 5-per-second trajectory) is sent back: the plan pays for it there and
+        # shortens or replaces it. A detail without a person (visibility unknown) stays.
+        back = [(h["key"], x.start_t, x.end_t) for x, h in zip(edit.cuts, planner.hints)
+                if h.get("measured") and x.visibility < least]
+        if not back:
+            break
+        inp.sent_back = inp.sent_back + back
     took = round(time.monotonic() - t0, 2)
     LAST_TIMINGS["reframe"] = took
     if timings is not None:
@@ -184,9 +218,11 @@ def refine(ev: Evening, edit: c.Edit, hints: list[dict], inp: EditInput,
         shift = hint.get("shift", 0.0)
         ppl = people_mod.people(ev.conn, ev.root, by_id[x.source_id], x.start_t + shift - 0.2,
                                 x.end_t + shift + 0.2, offset_s=s.offset_s)
+        vocal = [t for t in ppl if any(a <= t <= b for a, b in (inp.vocal or []))]
         fr = rf.frame_piece(ppl, x.start_t, x.end_t, hint["angle"], hint["zoom"], s.width, s.height,
-                            cfg, hint.get("subject_cx"), shift)
+                            cfg, hint.get("subject_cx"), shift, vocal)
         vis = round(fr.visibility, 3) if fr.visibility is not None else x.visibility
+        hint["measured"] = fr.visibility is not None
         cuts.append(x.model_copy(update={"crop": crop_keys(fr), "visibility": vis}))
     return edit.model_copy(update={"cuts": cuts})
 

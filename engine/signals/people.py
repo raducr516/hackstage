@@ -9,7 +9,10 @@ reads the same boxes (the same data gives the same edit, card A7). The model is
 loaded from the local Hugging Face cache only, once per process.
 
 A box is `[x0, y0, x1, y1, score]`, normalised to the picture (0..1), rounded to
-1e-4; only the class "person" of COCO is kept.
+1e-4; only the class "person" of COCO is kept. When a face is found in the
+upper part of a person's box (YuNet, OpenCV), the box goes on with the face and
+how open its mouth is: `[..., fx0, fy0, fx1, fy1, fscore, open]` (the head the
+crop must keep whole, and who is singing).
 """
 from __future__ import annotations
 
@@ -31,6 +34,9 @@ MODEL_ID = "PekingU/rtdetr_v2_r18vd"
 STEP_S = 0.2          # 5 frames per second (plan 6.5: 5/s on the clip's window)
 THRESHOLD = 0.5       # detection score kept
 BATCH = 16
+INPUT = 512           # the model's square input: 512 instead of the checkpoint's 640, measured on
+                      # BYAM: 25-29 ms a frame on the Mac's GPU instead of 44, boxes within 1 % of
+                      # the width (block A9: the reframing must stay under 8 s per 20 s clip)
 FRAME_W, FRAME_H = 640, 360  # the small copy (A1)
 
 SCHEMA = """
@@ -54,15 +60,17 @@ def model():
     """(model, device, person class), loaded once per process from the local cache.
     The image processor of transformers needs PIL and torchvision, which the
     project does not install; its steps for this checkpoint are three and done
-    here in torch (preprocessor_config.json: resize to 640 x 640 bilinear,
-    rescale by 1/255, no normalisation)."""
+    here in torch (preprocessor_config.json: resize to a square, bilinear, rescale
+    by 1/255, no normalisation); the square is INPUT, not 640."""
     global _model
     with _lock:
         if _model is None:
             os.environ.setdefault("HF_HUB_OFFLINE", "1")
             import torch
             from transformers import RTDetrV2ForObjectDetection
-            net = RTDetrV2ForObjectDetection.from_pretrained(MODEL_ID, local_files_only=True)
+            # anchors made once for the input size (the checkpoint leaves them to every call)
+            net = RTDetrV2ForObjectDetection.from_pretrained(MODEL_ID, local_files_only=True,
+                                                             anchor_image_size=[INPUT, INPUT])
             dev = "mps" if torch.backends.mps.is_available() else "cpu"
             net = net.to(dev).eval()
             person = next(int(k) for k, v in net.config.id2label.items() if v == "person")
@@ -82,7 +90,7 @@ def detect(frames: list[np.ndarray], threshold: float = THRESHOLD) -> list[list[
     for i in range(0, len(frames), BATCH):
         chunk = np.stack(frames[i:i + BATCH])
         x = torch.from_numpy(chunk).to(dev).permute(0, 3, 1, 2).float() / 255.0
-        x = torch.nn.functional.interpolate(x, size=(640, 640), mode="bilinear",
+        x = torch.nn.functional.interpolate(x, size=(INPUT, INPUT), mode="bilinear",
                                             align_corners=False, antialias=False)
         with torch.no_grad():
             res = net(pixel_values=x)
@@ -99,6 +107,74 @@ def detect(frames: list[np.ndarray], threshold: float = THRESHOLD) -> list[list[
                               round(float(prob[k, q]), 3)])
             boxes.sort(key=lambda b: (b[0], b[1]))
             out.append(boxes)
+    return out
+
+
+FACE_MODEL = Path(os.environ.get("GREFIER_FACE_MODEL", str(
+    Path.home() / ".cache" / "grefier" / "models" / "face_detection_yunet_2023mar.onnx")))
+FACE_SCALE = 2          # faces are looked for on the small copy enlarged twice (small faces of a wide shot)
+_faces = None
+
+
+def face_model():
+    """YuNet (OpenCV, model MIT; opencv-python-headless Apache-2.0), from the local
+    file only (FACE_MODEL); None when the file is missing (faces are then unknown)."""
+    global _faces
+    with _lock:
+        if _faces is None:
+            if not FACE_MODEL.exists():
+                _faces = False
+            else:
+                import cv2
+                _faces = cv2.FaceDetectorYN.create(str(FACE_MODEL), "", (FRAME_W * FACE_SCALE,
+                                                   FRAME_H * FACE_SCALE), 0.6, 0.3, 50)
+        return _faces or None
+
+
+def mouth_open(gray: np.ndarray, f: np.ndarray) -> float | None:
+    """How open the mouth is: the share of dark pixels (under 45 % of the face's
+    median brightness) between the mouth corners. A singing mouth shows its dark
+    inside; a closed one does not. Per frame, so it needs no neighbour frames."""
+    x, y, w, h = (float(v) for v in f[:4])
+    rmx, rmy, lmx, lmy = (float(v) for v in f[10:14])
+    mw = abs(lmx - rmx)
+    cy = (rmy + lmy) / 2
+    x0, x1 = int(min(rmx, lmx) + 0.15 * mw), int(max(rmx, lmx) - 0.15 * mw)
+    y0, y1 = int(cy - 0.08 * h), int(cy + 0.12 * h)
+    patch = gray[max(y0, 0):max(y1, 1), max(x0, 0):max(x1, 1)]
+    face = gray[int(y + 0.3 * h):int(y + 0.6 * h), int(x + 0.2 * w):int(x + 0.8 * w)]
+    if patch.size < 4 or face.size < 4:
+        return None
+    return round(float((patch < 0.45 * float(np.median(face))).mean()), 3)
+
+
+def with_faces(frame: np.ndarray, boxes: list[list[float]]) -> list[list[float]]:
+    """Every person box gets its face, when one is found in its upper part:
+    [x0, y0, x1, y1, score, fx0, fy0, fx1, fy1, fscore, open] (normalised; `open`
+    is mouth_open or -1 when it cannot be measured)."""
+    det = face_model()
+    if det is None or not boxes:
+        return boxes
+    import cv2
+    big = cv2.resize(frame, (FRAME_W * FACE_SCALE, FRAME_H * FACE_SCALE), interpolation=cv2.INTER_LINEAR)
+    _, found = det.detect(cv2.cvtColor(big, cv2.COLOR_RGB2BGR))
+    if found is None:
+        return boxes
+    gray = cv2.cvtColor(big, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    W, H = big.shape[1], big.shape[0]
+    out = [list(b) for b in boxes]
+    for f in sorted(found, key=lambda f: -float(f[2] * f[3])):
+        fx0, fy0 = float(f[0]) / W, float(f[1]) / H
+        fx1, fy1 = fx0 + float(f[2]) / W, fy0 + float(f[3]) / H
+        cx, cy = (fx0 + fx1) / 2, (fy0 + fy1) / 2
+        inside = [b for b in out if len(b) == 5 and b[0] <= cx <= b[2]
+                  and b[1] - 0.05 <= cy <= b[1] + 0.6 * (b[3] - b[1])]
+        if not inside:
+            continue
+        b = min(inside, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        m = mouth_open(gray, f)
+        b += [round(fx0, 4), round(fy0, 4), round(fx1, 4), round(fy1, 4), round(float(f[14]), 3),
+              -1.0 if m is None else m]
     return out
 
 
@@ -135,10 +211,15 @@ def grab(conn: sqlite3.Connection, root: Path, source: c.Source, times_ms: list[
     raw = subprocess.run(cmd, capture_output=True, timeout=120).stdout
     size = FRAME_W * FRAME_H * 3
     n = len(raw) // size
+    # the output is every 0.2 s from the first time asked; keep the times asked for
+    # (a plan asks for one frame a second, the trajectory for all of them)
+    want = set(times_ms)
     out = {}
-    for k in range(min(n, len(times_ms))):
-        out[times_ms[k]] = np.frombuffer(raw, dtype=np.uint8, count=size, offset=k * size
-                                         ).reshape(FRAME_H, FRAME_W, 3)
+    for k in range(n):
+        t = int(round(times_ms[0] + k * step * 1000))
+        if t in want:
+            out[t] = np.frombuffer(raw, dtype=np.uint8, count=size, offset=k * size
+                                   ).reshape(FRAME_H, FRAME_W, 3)
     return out
 
 
@@ -158,7 +239,7 @@ def people(conn: sqlite3.Connection, root: Path, source: c.Source, a: float, b: 
     if missing:
         frames = grab(conn, root, source, missing)
         keys = [t for t in missing if t in frames]
-        boxes = detect([frames[t] for t in keys])
+        boxes = [with_faces(frames[t], b) for t, b in zip(keys, detect([frames[t] for t in keys]))]
         new = dict(zip(keys, boxes))
         if new:
             with db.write(conn):

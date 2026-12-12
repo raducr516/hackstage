@@ -200,6 +200,9 @@ def edits() -> list[c.Edit]:
         ("src-close", "closeup", 4, "ultimele bătăi înainte de drop"),
         ("src-wide", "wide", 8, "drop-ul, cadru larg cu confetti"),
         ("src-close", "closeup", 8, "solistul pe marginea scenei"),
+        ("src-wide", "medium", 4, "finalul, după vârf: planul mediu, o încadrare mai strânsă a aceluiași "
+                                  "cadru din „Camera largă” (camera virtuală, ×1,31, mărire 3,5×); "
+                                  "o singură cameră: fără ea ar rămâne același cadru"),
         ("src-wide", "crowd", 8, "publicul strigă refrenul"),
         ("src-close", "closeup", 16, "încheiere pe solist"),
     ]
@@ -208,12 +211,17 @@ def edits() -> list[c.Edit]:
     cuts = []
     for src, ang, beats, why in plan:
         end = round(t + beats * beat, 4)
+        virtual = ang == "medium"  # 0.11.0 (A9): a virtual framing, tighter, with a moving crop
+        w = round(0.316 / 1.312, 4) if virtual else 0.316
+        crop = ([c.CropKey(t=round(t, 4), cx=0.62, cy=0.38, w=w),
+                 c.CropKey(t=round(t + 0.6, 4), cx=0.63, cy=0.38, w=w),
+                 c.CropKey(t=end, cx=0.66, cy=0.39, w=w)] if virtual else
+                [c.CropKey(t=round(t, 4), cx=0.5, cy=0.5, w=w), c.CropKey(t=end, cx=0.54, cy=0.5, w=w)])
         cuts.append(c.Cut(
             source_id=src, start_t=round(t, 4), end_t=end, angle=ang, beats=beats,
-            borrowed=False, visibility=0.9 if ang == "closeup" else 0.7, reason=why,
-            offset_s=OFFSETS.get(src, 0.0),
-            crop=[c.CropKey(t=round(t, 4), cx=0.5, cy=0.45, w=0.316),
-                  c.CropKey(t=end, cx=0.54, cy=0.45, w=0.316)],
+            borrowed=False, visibility=0.9 if ang == "closeup" else (1.0 if virtual else 0.7),
+            reason=why, offset_s=OFFSETS.get(src, 0.0), crop=crop,
+            virtual=virtual, zoom=1.312 if virtual else 1.0,
         ))
         t = end
     return [c.Edit(id="edit-0001", moment_id="mom-0001", profile_id="label", tempo_bpm=128.0,

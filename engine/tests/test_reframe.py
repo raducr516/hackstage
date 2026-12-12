@@ -18,16 +18,29 @@ RULES = {p.id: p.rules.model_dump() for p in load_profiles()}
 CFG = load_config()
 
 
+def person(cx: float, w: float, top: float, open_: float | None = 0.0, face: bool = True):
+    """A person's box with its face (the head at the top, as wide as 0.4 of the
+    shoulders) and how open its mouth is."""
+    box = [cx - w / 2, top, cx + w / 2, 0.95, 0.9]
+    if face:
+        fw = 0.4 * w
+        fh = fw * 16 / 9 * 1.2
+        box += [cx - fw / 2, top + 0.02, cx + fw / 2, top + 0.02 + fh, 0.9,
+                -1.0 if open_ is None else open_]
+    return box
+
+
 def walking(a: float, b: float, x0: float, speed: float, w: float = 0.12, top: float = 0.15,
-            others: list[float] = ()) -> dict[float, list[list[float]]]:
+            others: list[float] = (), open_: float = 0.0, others_open: float = 0.0,
+            face: bool = True) -> dict[float, list[list[float]]]:
     """A person walking at `speed` (widths/s) from x0, detected 5 times a second,
     plus seated people at fixed centres."""
     out = {}
     for k in range(int(round((b - a) / 0.2)) + 1):
         t = round(a + 0.2 * k, 3)
         cx = x0 + speed * (t - a)
-        boxes = [[cx - w / 2, top, cx + w / 2, 0.95, 0.9]]
-        boxes += [[o - w / 2, 0.2, o + w / 2, 0.95, 0.9] for o in others]
+        boxes = [person(cx, w, top, open_, face)]
+        boxes += [person(o, w, 0.2, others_open, face) for o in others]
         out[t] = boxes
     return out
 
@@ -92,9 +105,9 @@ def test_two_people_too_far_apart_for_the_crop_give_one_subject_and_a_group_that
 
 def test_the_magnification_limit_follows_the_source_resolution():
     vc = CFG["virtual"]
-    assert abs(rf.zoom_limit(vc, 1280, 720) - 1.5) < 1e-6      # 720p: 2.67x already
-    assert abs(rf.magnification(1.5, 720) - 4.0) < 1e-6
-    assert rf.zoom_limit(vc, 1920, 1080) == vc["max_extra_zoom"]
+    lim = rf.zoom_limit(vc, 1280, 720)  # 720p: the standard crop is 2.67x already
+    assert abs(lim - 3.5 / (1920 / 720)) < 1e-6 and abs(rf.magnification(lim, 720) - 3.5) < 1e-6
+    assert rf.zoom_limit(vc, 1920, 1080) == vc["max_extra_zoom"] == 1.5  # conservative (the people)
     assert rf.magnification(rf.zoom_limit(vc, 3840, 2160), 2160) < 1.8
 
 
@@ -151,7 +164,7 @@ def test_with_good_real_angles_the_virtual_camera_does_not_win():
     shots = [Shot(id="cam1-0001", source_id="cam1", start_t=0, end_t=200, angle="wide"),
              Shot(id="cam3-0001", source_id="cam3", start_t=0, end_t=200, angle="closeup")]
     ppl = {"cam1": walking(80.0, 120.0, 0.33, 0.0, w=0.22, top=0.17, others=[0.63]),
-           "cam3": walking(80.0, 120.0, 0.5, 0.0, w=0.6, top=0.0)}
+           "cam3": walking(80.0, 120.0, 0.5, 0.0, w=0.4, top=0.2)}
     inp = one_camera(sources=[mix] + cams, shots=shots, audio_source_id="mix", people=ppl)
     ed = plan(inp)
     assert not any(x.virtual for x in ed.cuts), [(x.source_id, x.virtual) for x in ed.cuts]
@@ -177,8 +190,8 @@ def test_when_the_real_close_up_loses_its_subject_the_virtual_camera_steps_in():
     virt = [x for x in ed.cuts if x.virtual]
     assert virt, [(x.source_id, x.start_t, x.end_t, x.virtual) for x in ed.cuts]
     assert all(x.start_t < 102.0 and x.end_t > 90.0 for x in virt)
-    assert any("nu se vede bine" in x.reason or "nicio altă cameră" in x.reason for x in virt), \
-        [x.reason for x in virt]
+    assert any("nu poate ține capul întreg" in x.reason or "nicio altă cameră" in x.reason
+               for x in virt), [x.reason for x in virt]
 
 
 def test_the_same_people_give_the_same_edit():
@@ -227,3 +240,45 @@ def test_the_render_follows_the_whole_trajectory(tmp_path):
     centres = [float(np.argmax(f[96].astype(float))) for f in frames[::10]]
     off = [abs(x - 54) for x in centres]
     assert max(off) <= 5, centres  # within 5 of 108 columns: 50 px of 1080
+
+
+# ---------------------------------------------------------------- the people's rules (block A9)
+
+
+def test_a_close_shot_whose_window_cannot_hold_the_head_fails_and_the_shirt_alone_too():
+    w, h = rf.crop_size(1.0, 1280, 720)
+    big_face = person(0.5, 0.9, 0.0)  # the face 0.36 of the width: with its hair wider than the crop
+    assert not rf.holdable(big_face, w, h, 16 / 9)
+    shirt = person(0.5, 0.8, 0.0, face=False)  # a large person, no face: hair, a shirt or a back
+    assert not rf.holdable(shirt, w, h, 16 / 9)
+    ppl = {round(10 + 0.2 * k, 3): [shirt] for k in range(21)}
+    fr = rf.frame_cut(ppl, 10.0, 14.0, "closeup", 1.0, 1280, 720, CFG["reframe"])
+    assert fr.visibility == 0.0
+    ok = person(0.7, 0.5, 0.2)
+    ppl = {round(10 + 0.2 * k, 3): [ok] for k in range(21)}
+    fr = rf.frame_cut(ppl, 10.0, 14.0, "closeup", 1.0, 1280, 720, CFG["reframe"])
+    assert fr.visibility == 1.0 and abs(fr.keys[0][1] - 0.7) < 0.05  # on the face, not the box
+
+
+def test_the_singer_is_the_wide_shots_subject_and_a_silent_close_up_stays_short():
+    """Two men in the wide shot; the one on the right sings (his mouth opens while
+    the voice is heard). The close camera is on the one who does not sing."""
+    cams = [SourceInfo(id=f"cam{i}", name=f"Camera {i}", angle="unknown", archive=[(0.0, 200.0)],
+                       continuous=True) for i in (1, 3)]
+    mix = SourceInfo(id="mix", name="Mixul", angle="unknown", reference=True, has_video=False,
+                     archive=[(0.0, 200.0)])
+    shots = [Shot(id="cam1-0001", source_id="cam1", start_t=0, end_t=200, angle="wide"),
+             Shot(id="cam3-0001", source_id="cam3", start_t=0, end_t=200, angle="closeup")]
+    ppl = {"cam1": walking(80.0, 120.0, 0.33, 0.0, w=0.22, top=0.17, others=[0.63],
+                           open_=0.0, others_open=0.5),
+           "cam3": walking(80.0, 120.0, 0.5, 0.0, w=0.4, top=0.2, open_=0.0)}
+    inp = one_camera(sources=[mix] + cams, shots=shots, audio_source_id="mix", people=ppl,
+                     vocal=[(80.0, 120.0)])
+    ed = plan(inp)
+    wide = [x for x in ed.cuts if x.source_id == "cam1" and not x.virtual]
+    assert wide and all(abs(x.crop[0].cx - 0.63) < 0.05 for x in wide), [x.crop[0].cx for x in wide]
+    silent = [x.end_t - x.start_t for x in ed.cuts if x.source_id == "cam3"]
+    assert all(d <= 3.0 for d in silent), silent
+    singer = sum(x.end_t - x.start_t for x in ed.cuts
+                 if x.source_id == "cam1" and abs(x.crop[0].cx - 0.63) < 0.05)
+    assert singer >= 0.7 * (ed.clip_end_t - ed.clip_start_t)

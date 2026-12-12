@@ -76,16 +76,16 @@
   "sync_good": 8.0,
   "unsynced": 4.0,
   "regie_gap_s": 0.5,
-  "_virtual": "A9, camera virtuală: o încadrare mai strânsă a aceluiași cadru, oferită mereu ca un candidat; costul hotărăște. max_extra_zoom = cât se strânge cel mult peste decupajul 9:16 standard; max_magnification = cât poate mări clipul (1920 px) sursa, în pixeli de ieșire pe pixel de sursă (720p: standardul e deja 2,67×, deci cel mult ×1,5 în plus; 1080p: ×2; 2160p: ×2). cut = prețul unei tăieturi spre ea; per_slot + per_magnification × (mărirea ei − mărirea standard) se plătesc la fiecare bătaie. visible_min / hidden: un cadru real în care subiectul se vede sub 60% din timp e trimis înapoi la montaj (fișa A9, pasul 6). subject_fill: cât din înălțimea persoanei intră în decupajul strâns; min_presence: cât din clip trebuie să fie persoana în cadru.",
+  "_virtual": "A9, camera virtuală: o încadrare mai strânsă a aceluiași cadru, oferită mereu ca un candidat; costul hotărăște. max_extra_zoom = cât se strânge cel mult peste decupajul 9:16 standard; max_magnification = cât poate mări clipul (1920 px) sursa, în pixeli de ieșire pe pixel de sursă (720p: standardul e deja 2,67×, deci cel mult ×1,31 în plus; 1080p și 2160p: ×1,5). Limitele sunt prudente: oamenii au spus că mărirea e uneori prea mare. cut = prețul unei tăieturi spre ea; per_slot + per_magnification × (mărirea ei − mărirea standard) se plătesc la fiecare bătaie. visible_min / hidden: un cadru în care fereastra 9:16 nu poate ține capul subiectului întreg (cu păr și loc deasupra) în cel puțin 60% din timp e trimis înapoi la montaj (fișa A9, pasul 6; regula oamenilor: nu se arată niciodată tăiat); hidden e prețul pe bătaie, × partea lipsă. subject_fill: cât din înălțimea persoanei intră în decupajul strâns; min_presence: cât din clip trebuie să fie persoana în cadru.",
   "virtual": {
-    "max_extra_zoom": 2.0,
-    "max_magnification": 4.0,
+    "max_extra_zoom": 1.5,
+    "max_magnification": 3.5,
     "min_extra_zoom": 1.2,
     "cut": 1.5,
     "per_slot": 0.1,
     "per_magnification": 0.15,
     "visible_min": 0.6,
-    "hidden": 2.0,
+    "hidden": 6.0,
     "subject_fill": 0.6,
     "min_presence": 0.6
   },
@@ -96,5 +96,11 @@
     "head_at": 0.22,
     "head_margin": 0.04,
     "centre_band": 0.6
+  },
+  "_performer": "A9, regula oamenilor: cât se aude o voce, imaginea nu trebuie să fie tot timpul pe cel care cântă, dar nu stă pe cel care nu cântă. idle = prețul pe bătaie al unui cadru apropiat pe o față cu gura închisă cât se cântă; not_singer = prețul pe bătaie al unui cadru în care nu se vede cine cântă (un detaliu, o față nevăzută). Cine cântă: gura deschisă, măsurată pe fața găsită (YuNet) în fiecare cadru detectat, cât AST aude voce.",
+  "performer": {
+    "idle": 2.5,
+    "not_singer": 0.6,
+    "vocal_min": 0.07
   }
 }
