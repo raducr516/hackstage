@@ -76,11 +76,14 @@ def index_source(conn: sqlite3.Connection, data_dir: Path, source_id: str,
                     start = _probe_format(path, "start_time") or start
             if end <= start:
                 continue
+            # the offset is read inside the INSERT: if the sync process changed it
+            # since `offset_s` was read, the new segment still gets the current one
             conn.execute(
                 "INSERT OR IGNORE INTO segments(source_id, track, idx, source_start, "
-                "source_end, start_t, end_t, file) VALUES (?,?,?,?,?,?,?,?)",
-                (source_id, track, idx, start, end, start + offset_s, end + offset_s,
-                 str(path.relative_to(data_dir))),
+                "source_end, start_t, end_t, file) SELECT ?,?,?,?,?, ? + o, ? + o, ? FROM "
+                "(SELECT COALESCE((SELECT offset_s FROM sources WHERE id=?), ?) AS o)",
+                (source_id, track, idx, start, end, start, end,
+                 str(path.relative_to(data_dir)), source_id, offset_s),
             )
             added += 1
     return added

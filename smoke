@@ -1,10 +1,26 @@
 #!/usr/bin/env bash
-# Testul scurt (plan 7.4). Testele rapide ale motorului, apoi cele lente ale
-# capturii (A1: trei surse la x4, server repornit, redare în Chrome; ~35 s),
-# apoi serverul pornit pe un port liber: sănătate, stare, WebSocket.
+# Testul scurt (plan 7.4). În paralel: verificările C1 (A3: proba de 3 minute la x4
+# și extrasul de 30 s cu două surse decalate, prin serverul live: surse indexate,
+# decalaje găsite, clip la comandă verificat; ~50 s; proba e numită doar în
+# presets/smoke-c1.json sau în GREFIER_PROBE) și testele motorului: cele rapide,
+# apoi cele lente (A1: trei surse la x4, server repornit, redare în Chrome; A2:
+# clipul exact). La sfârșit serverul în mod exemplu: sănătate, stare, WebSocket.
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=.venv/bin/python
+T0=$(date +%s)
+mkdir -p data
+"$PY" -m tools.smoke_c1 > data/smoke-c1.log 2>&1 &
+C1=$!
+trap 'kill $C1 2>/dev/null || true' EXIT
 "$PY" -m pytest -q
 "$PY" -m pytest -q -m slow -s
+if ! wait $C1; then
+  cat data/smoke-c1.log
+  echo "smoke: verificările C1 au picat (data/smoke-c1.log)" >&2
+  exit 1
+fi
+trap - EXIT
+grep "smoke C1" data/smoke-c1.log
 "$PY" -m tools.smoke_server
+echo "smoke: tot testul scurt în $(( $(date +%s) - T0 )) s"

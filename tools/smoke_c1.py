@@ -1,0 +1,237 @@
+"""The C1 checks of the short test (plan 7.4, card A3 step 7).
+
+One evening at x4 with three sources: the 3-minute probe (the sync reference)
+and the 30 s two-source extract cut from it, one copy shifted by +1.37 s and
+re-encoded at another bit rate. Through the live server it checks that the
+sources are indexed without holes, that the offsets are found with the
+contract's sign, and that a clip on demand passes the check and is queued.
+
+The probe is named in one place, `presets/smoke-c1.json` ("probe"), or by
+GREFIER_PROBE. While the real probe (B0) is missing, a stand-in is cut from
+the footage the preset names. The extract is made again whenever the probe
+changes. Footage lives in ~/hackstage-date/ (GREFIER_MEDIA); the evening in
+data/smoke-c1/.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PRESET = ROOT / "presets" / "smoke-c1.json"
+DATA = ROOT / "data" / "smoke-c1"
+TOLERANCE_S = 0.040  # plan 6.5: sync error at most 40 ms
+
+
+def ff(*args: str) -> None:
+    from engine.capture.media import ffmpeg_bin
+    subprocess.run([ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *args],
+                   check=True, timeout=600)
+
+
+def probe_path(spec: dict) -> Path:
+    from engine.capture.evening import resolve_uri
+    p = Path(resolve_uri(os.environ.get("GREFIER_PROBE") or spec["probe"]["uri"]))
+    if p.exists():
+        return p
+    stand = spec["probe"].get("stand_in")
+    if not stand or os.environ.get("GREFIER_PROBE"):
+        raise SystemExit(f"smoke C1: proba {p} nu există")
+    src = Path(resolve_uri(stand["from"]))
+    print(f"smoke C1: fac proba provizorie {p.name} din {src.name} "
+          f"({stand['start_s']}–{stand['start_s'] + stand['length_s']} s)")
+    tmp = p.with_name("tmp-" + p.name)
+    ff("-ss", str(stand["start_s"]), "-i", str(src), "-t", str(stand["length_s"]),
+       "-map", "0:v:0", "-map", "0:a:0", "-c:v", "h264_videotoolbox", "-b:v", "6M",
+       "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(tmp))
+    tmp.rename(p)
+    return p
+
+
+def extract(probe: Path, ex: dict) -> tuple[Path, Path]:
+    """30 s from the probe and 30 s from a copy shifted by shift_s (other bit rate)."""
+    from engine.capture.evening import MEDIA_ROOT
+    out = MEDIA_ROOT / ex["dir"]
+    out.mkdir(parents=True, exist_ok=True)
+    a, b = out / f"{probe.stem}-a.mp4", out / f"{probe.stem}-b-decalat.mp4"
+    stamp = {"probe": str(probe), "size": probe.stat().st_size, "mtime": probe.stat().st_mtime,
+             **ex}
+    meta = out / f"{probe.stem}.json"
+    if a.exists() and b.exists() and meta.exists() and json.loads(meta.read_text()) == stamp:
+        return a, b
+    print(f"smoke C1: fac extrasul de {ex['length_s']} s din {probe.name}")
+    for path, start, vbit, abit in ((a, ex["start_s"], "4M", "128k"),
+                                    (b, ex["start_s"] + ex["shift_s"], "1500k", "64k")):
+        tmp = path.with_name("tmp-" + path.name)
+        ff("-ss", f"{start:.3f}", "-i", str(probe), "-t", str(ex["length_s"]),
+           "-map", "0:v:0", "-map", "0:a:0", "-c:v", "h264_videotoolbox", "-b:v", vbit,
+           "-c:a", "aac", "-b:a", abit, "-movflags", "+faststart", str(tmp))
+        tmp.rename(path)
+    meta.write_text(json.dumps(stamp))
+    return a, b
+
+
+def get(port: int, path: str):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as r:
+        return json.loads(r.read())
+
+
+def post(port: int, path: str, body: dict) -> tuple[int, dict]:
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(),
+                                 headers={"content-type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def wait(what: str, cond, timeout_s: float, every_s: float = 0.25):
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < timeout_s:
+        got = cond()
+        if got:
+            return got
+        time.sleep(every_s)
+    raise AssertionError(f"smoke C1: {what} nu s-a întâmplat în {timeout_s:g} s")
+
+
+def holes(segs: list[dict]) -> int:
+    segs = sorted(segs, key=lambda s: s["index"])
+    return sum(1 for x, y in zip(segs, segs[1:])
+               if y["index"] != x["index"] + 1 or y["start_t"] - x["end_t"] > 1e-3)
+
+
+def main() -> int:
+    from engine.render import verify
+    from tools.smoke_server import free_port
+
+    t_start = time.monotonic()
+    spec = json.loads(PRESET.read_text(encoding="utf-8"))
+    probe = probe_path(spec)
+    a, b = extract(probe, spec["extract"])
+    ex = spec["extract"]
+    rights = spec["probe"].get("rights", "organizer_preview")
+    preset = {"name": spec["name"], "speed": spec.get("speed", 4), "sources": [
+        {"id": "proba", "name": "Proba de 3 minute", "uri": str(probe), "angle": "wide",
+         "rights": rights, "start_position_s": 0, "sync_reference": True},
+        {"id": "extras-a", "name": "Extras 30 s", "uri": str(a), "angle": "medium",
+         "rights": rights, "start_position_s": 0},
+        {"id": "extras-b", "name": "Extras 30 s decalat", "uri": str(b), "angle": "closeup",
+         "rights": rights, "start_position_s": 0},
+    ]}
+    DATA.parent.mkdir(parents=True, exist_ok=True)
+    preset_file = DATA.parent / "smoke-c1.preset.json"
+    preset_file.write_text(json.dumps(preset, ensure_ascii=False))
+    env = {**os.environ, "GREFIER_DATA": str(DATA), "GREFIER_SYNC": "1"}
+    py = str(ROOT / ".venv" / "bin" / "python")
+    stop = subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
+                          capture_output=True, timeout=30)  # a leftover evening, if any
+    capture = subprocess.Popen([py, "-m", "engine.capture", "start", str(preset_file)],
+                               cwd=ROOT, env=env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE)
+    t_cap = time.monotonic()
+    port = free_port()
+    server = None
+    events: list[dict] = []
+    try:
+        wait("pornirea serii", lambda: (DATA / "grefier.db").exists() and
+             capture.poll() is None or capture.returncode == 0, 15)
+        time.sleep(0.5)
+        server = subprocess.Popen([str(ROOT / "run")], cwd=ROOT,
+                                  env={**env, "GREFIER_MODE": "live", "GREFIER_PORT": str(port)},
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def health():
+            try:
+                return get(port, "/api/health")["ok"]
+            except OSError:
+                return False
+        wait("pornirea serverului live", health, 20)
+
+        def listen():
+            from websockets.sync.client import connect
+            try:
+                with connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                    while True:
+                        events.append(json.loads(ws.recv(timeout=90)))
+            except Exception:
+                return
+        threading.Thread(target=listen, daemon=True).start()
+
+        # a clip on demand from the probe, as soon as its archive covers the interval
+        clip = spec["clip"]
+
+        def archive_has():
+            segs = get(port, "/api/segments?track=archive&source_id=proba")
+            return segs and max(s["end_t"] for s in segs) > clip["end_t"] + 0.5
+        wait("arhiva intervalului de clip", archive_has, 60)
+        code, body = post(port, "/api/clips", {"source_id": "proba", **clip})
+        assert code == 202, (code, body)
+        cid = body["clip_id"]
+        t_req = time.monotonic()
+        ready = wait("clipul în coadă", lambda: [x for x in get(port, "/api/clips")
+                                                 if x["id"] == cid], 30)[0]
+        t_clip = time.monotonic() - t_req
+        assert ready["status"] == "ready", ready
+        problems = verify.check_clip(DATA / "clips" / cid / "final.mp4",
+                                     clip["end_t"] - clip["start_t"], 1080, 1920, 30)
+        assert not problems, problems
+
+        # the whole evening: capture over, then the sync's last pass
+        wait("sfârșitul capturii", lambda: capture.poll() is not None, 90)
+        assert capture.returncode == 0, capture.stderr.read().decode()
+        t_evening = time.monotonic() - t_cap
+        wait("ultimul calcul al sincronizării", lambda: [
+            p for p in get(port, "/api/processes") if p["name"] == "analysis"
+            and p["state"] != "running"], 30)
+        sources = {s["id"]: s for s in get(port, "/api/sources")}
+        for sid, expect in (("extras-a", ex["start_s"]), ("extras-b", ex["start_s"] + ex["shift_s"])):
+            s = sources[sid]
+            assert s["sync_state"] == "locked", s
+            assert abs(s["offset_s"] - expect) <= TOLERANCE_S, (sid, s["offset_s"], expect)
+        shift = sources["extras-b"]["offset_s"] - sources["extras-a"]["offset_s"]
+        assert abs(shift - ex["shift_s"]) <= TOLERANCE_S, shift
+        for sid, length in (("proba", None), ("extras-a", ex["length_s"]), ("extras-b", ex["length_s"])):
+            for track in ("archive", "proxy", "audio"):
+                segs = get(port, f"/api/segments?track={track}&source_id={sid}")
+                assert segs and holes(segs) == 0, (sid, track, holes(segs))
+                if length:
+                    cover = sum(x["end_t"] - x["start_t"] for x in segs)
+                    assert cover >= 0.95 * length, (sid, track, cover)
+        time.sleep(0.6)
+        kinds = [e["type"] for e in events]
+        assert kinds and kinds[0] == "hello", kinds[:3]
+        assert "segment.added" in kinds and "clip.created" in kinds, set(kinds)
+        moved = [e for e in events if e["type"] == "source.updated"
+                 and e["data"]["id"] == "extras-b" and e["data"]["sync_state"] == "locked"]
+        assert moved, "lipsește source.updated cu sursa prinsă"
+        print(f"smoke C1: OK — {probe.name} la x4 + extrasul de {ex['length_s']} s, seara în "
+              f"{t_evening:.1f} s; decalaje extras-a {sources['extras-a']['offset_s']:+.4f} s "
+              f"(încredere {sources['extras-a']['sync_confidence']:g}), extras-b "
+              f"{sources['extras-b']['offset_s']:+.4f} s (încredere "
+              f"{sources['extras-b']['sync_confidence']:g}), diferența {shift:+.4f} s față de "
+              f"{ex['shift_s']:+.2f}; clip {cid} gata în {t_clip:.1f} s; total "
+              f"{time.monotonic() - t_start:.1f} s")
+        return 0
+    finally:
+        if capture.poll() is None:
+            subprocess.run([py, "-m", "engine.capture", "stop"], cwd=ROOT, env=env,
+                           capture_output=True, timeout=30)
+            capture.wait(timeout=10)
+        if server is not None:
+            server.terminate()
+            server.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    import signal
+    # ./smoke stops this run with SIGTERM when another part fails: clean up first
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    sys.exit(main())

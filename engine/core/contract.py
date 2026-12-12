@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.3.0"
+CONTRACT_VERSION = "0.4.0"
 
 
 class Model(BaseModel):
@@ -166,6 +166,7 @@ class Source(Model):
     sync_confidence: float = Field(
         ge=0, description="sync peak ratio (main correlation peak / next one); >= 4 locks")
     sync_state: SyncState
+    sync_reference: bool = False  # 0.4.0: this source's sound is the show clock
     avoid_regions: list[Region] = []
     capture_state: CaptureState
     width: int | None = None

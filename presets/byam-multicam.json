@@ -2,9 +2,9 @@
   "name": "Before You Accuse Me: patru camere și mixul",
   "speed": 1,
   "sources": [
-    {"id": "cam1", "name": "Camera 1", "input_kind": "file", "uri": "cinestudy/BYAM cam 1_1.mp4", "angle": "unknown", "rights": "organizer_preview", "start_position_s": 0, "offset_s": 0},
-    {"id": "cam2", "name": "Camera 2", "input_kind": "file", "uri": "cinestudy/BYAM cam 2_1.mp4", "angle": "unknown", "rights": "organizer_preview", "start_position_s": 0, "offset_s": 0},
-    {"id": "cam3", "name": "Camera 3", "input_kind": "file", "uri": "cinestudy/BYAM cam 3_1.mp4", "angle": "unknown", "rights": "organizer_preview", "start_position_s": 0, "offset_s": 0},
-    {"id": "mix", "name": "Mixul de la pupitru", "input_kind": "file", "uri": "cinestudy/Before You Accuse Me (Mix).wav", "angle": "unknown", "rights": "organizer_preview", "start_position_s": 0, "offset_s": 0}
+    {"id": "cam1", "name": "Camera 1", "input_kind": "file", "uri": "cinestudy/BYAM cam 1_1.mp4", "angle": "unknown", "rights": "written_consent", "start_position_s": 0, "offset_s": 0},
+    {"id": "cam2", "name": "Camera 2", "input_kind": "file", "uri": "cinestudy/BYAM cam 2_1.mp4", "angle": "unknown", "rights": "written_consent", "start_position_s": 0, "offset_s": 0},
+    {"id": "cam3", "name": "Camera 3", "input_kind": "file", "uri": "cinestudy/BYAM cam 3_1.mp4", "angle": "unknown", "rights": "written_consent", "start_position_s": 0, "offset_s": 0},
+    {"id": "mix", "name": "Mixul de la pupitru", "input_kind": "file", "uri": "cinestudy/Before You Accuse Me (Mix).wav", "angle": "unknown", "rights": "written_consent", "start_position_s": 0, "offset_s": 0}
   ]
 }
