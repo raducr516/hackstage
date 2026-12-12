@@ -30,3 +30,28 @@ def combine(parts: dict[str, float], cfg: dict) -> float:
             x *= cfg.get("flash_scale", 1.0)
         s += w * max(0.0, x)
     return round(1.0 - math.exp(-s / cfg.get("scale", 4.0)), 4)
+
+
+def music_parts(raw: dict, cfg: dict) -> dict[str, float]:
+    """Block A8U: the music's parts of the curve from one second's raw change
+    values (`rise_db`, `onset_ratio`, `bright_db`, `above_usual_db`; None = not
+    known yet). What any concert recording has: no audience needed."""
+    m = cfg.get("music", {})
+
+    def val(k):
+        v = raw.get(k)
+        return None if v is None else float(v)
+    out = {"rise": 0.0, "onset": 0.0, "bright": 0.0}
+    rise, onset, bright, above = (val(k) for k in ("rise_db", "onset_ratio", "bright_db",
+                                                   "above_usual_db"))
+    if rise is not None and (above is None or above >= -m.get("under_usual_db", 1.0)):
+        out["rise"] = min(m.get("rise_max", 8.0),
+                          max(0.0, (rise - m.get("rise_from_db", 2.0)) / m.get("rise_db_per_unit", 2.0)))
+    if rise is not None and rise < -m.get("fall_db", 3.0):
+        return out  # the sound falls (a pause, the end of a song): nothing enters
+    if onset is not None:
+        out["onset"] = min(m.get("onset_max", 3.0), max(0.0, (onset - 1.0) / m.get("onset_per_unit", 0.15)))
+    if bright is not None:
+        out["bright"] = min(m.get("bright_max", 1.0),
+                            max(0.0, (bright - m.get("bright_from_db", 2.0)) / m.get("bright_db_per_unit", 2.0)))
+    return out

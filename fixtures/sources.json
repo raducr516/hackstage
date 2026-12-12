@@ -18,7 +18,8 @@
     "fps": 30.0,
     "has_audio": true,
     "message": "",
-    "proxy_url": "/media/sources/src-wide/proxy.m3u8"
+    "proxy_url": "/media/sources/src-wide/proxy.m3u8",
+    "continuous": false
   },
   {
     "id": "src-close",
@@ -39,7 +40,8 @@
     "fps": 30.0,
     "has_audio": true,
     "message": "",
-    "proxy_url": "/media/sources/src-close/proxy.m3u8"
+    "proxy_url": "/media/sources/src-close/proxy.m3u8",
+    "continuous": false
   },
   {
     "id": "src-tv",
@@ -77,6 +79,7 @@
     "fps": 25.0,
     "has_audio": true,
     "message": "",
-    "proxy_url": "/media/sources/src-tv/proxy.m3u8"
+    "proxy_url": "/media/sources/src-tv/proxy.m3u8",
+    "continuous": false
   }
 ]

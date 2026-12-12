@@ -22,6 +22,16 @@ Pure logic: `plan(EditInput) -> Edit`. The same input always gives the same edit
 5. The reason of each cut is written in Romanian from the cost term that decided
    it against the best alternative.
 
+Block A8U: nothing needs an audience. "After the peak, the audience" is a
+preference only when a crowd shot is among the candidates of the clip; without
+one the slots after the peak prefer the stage seen wide (`after_stage` in
+config/edit.json). A reason names the hall only when the hall's reaction is in
+the moment's score, and a single camera says that there was no other angle.
+Review A7, no. 1: the clip keeps to the continuous stretch of the reference's
+sound that holds the peak; a moment past the end of that sound is an EditError.
+A separate camera (`continuous`) is one continuous shot: its angle label comes
+from its shots, and the label changing is not a director's cut.
+
 Times are on the show clock. Cut boundaries are rounded once to the millisecond
 and shared by neighbouring cuts, so the cuts are contiguous with no gap and no
 overlap; block A8 rounds the cumulative boundaries to output frames.
@@ -49,6 +59,7 @@ WORD = {"wide": "planul larg", "medium": "planul mediu", "closeup": "prim-planul
 SHORT = {"wide": "plan larg", "medium": "plan mediu", "closeup": "prim-plan",
          "crowd": "cadru de public", "aerial": "vedere de sus"}
 CAUSE = {"crowd_roar": "sala urlă", "drop": "cade basul", "surge": "urcă muzica",
+         "entry": "intră ceva nou în muzică",
          "marker": "omul a apăsat „Asta!”", "speech": "se vorbește"}
 
 
@@ -86,10 +97,11 @@ class SourceInfo:
     width: int | None = 1280
     height: int | None = 720
     archive: list[tuple[float, float]] = field(default_factory=list)  # show clock spans
+    continuous: bool = False   # A8U: a separate camera, one continuous shot (no director)
 
     @property
     def edited(self) -> bool:
-        return self.angle in EDITED
+        return self.angle in EDITED and not self.continuous
 
     def covers(self, a: float, b: float) -> bool:
         return any(s <= a + 1e-6 and e >= b - 1e-6 for s, e in self.archive)
@@ -192,13 +204,21 @@ class Planner:
 
     # ------------------------------------------------------------ step 1
     def coverage(self) -> tuple[float, float]:
+        """The stretch the clip may use: the continuous span of the reference's
+        sound that holds the peak (review A7, no. 1: the sound runs under the
+        whole clip, so a hole in it or its end bounds the clip), inside the
+        picture of the evening."""
         audio = self.src.get(self.inp.audio_source_id)
         video = [s for s in self.inp.sources if s.has_video and s.archive]
         if audio is None or not audio.archive or not video:
             raise EditError("nu există arhivă cu sunet și imagine pentru această fază")
-        lo = max(min(a for a, _ in audio.archive), min(min(a for a, _ in s.archive) for s in video))
-        hi = min(max(b for _, b in audio.archive), max(max(b for _, b in s.archive) for s in video))
-        if hi - lo < 1.0:
+        peak = self.m["peak_t"]
+        span = next(((a, b) for a, b in audio.archive if a - 1e-6 <= peak <= b + 1e-6), None)
+        if span is None:
+            raise EditError("sunetul serii nu acoperă vârful fazei (s-a terminat sau are un gol acolo)")
+        lo = max(span[0], min(min(a for a, _ in s.archive) for s in video))
+        hi = min(span[1], max(max(b for _, b in s.archive) for s in video))
+        if hi - lo < 1.0 or not lo - 1e-6 <= peak <= hi + 1e-6:
             raise EditError("arhiva nu acoperă faza")
         return lo, hi
 
@@ -339,6 +359,12 @@ class Planner:
         s = cand.src
         if not s.covers(a, b):
             return None
+        if s.continuous:  # A8U: the label of the camera's own shot (it may zoom); one picture
+            sh = self.shot_at(s.id, a, b)
+            if sh is not None and sh.angle in EDITABLE:
+                return sh.angle, sh.confidence, s.id
+            angle = s.angle if s.angle in EDITABLE else None
+            return (angle, 0.5, s.id) if angle else None
         if not s.edited:
             angle = s.angle if s.angle in EDITABLE else None
             return (angle, 1.0, s.id) if angle else None
@@ -369,12 +395,16 @@ class Planner:
 
     def slot_terms(self, cand: Cand, angle: str, conf: float, role: str) -> dict[str, float]:
         cfg = self.cfg
+        if role == "after" and not getattr(self, "crowd_here", True):
+            role_row = cfg["role_angle"].get("after_stage", cfg["role_angle"]["after"])
+        else:
+            role_row = cfg["role_angle"][role]
         s = cand.src
         if s.reference or not self._synced(s):
             sync = 0.0 if s.reference else cfg["unsynced"]
         else:
             sync = cfg["sync_weight"] * max(0.0, 1 - s.sync_confidence / cfg["sync_good"])
-        return {"role": cfg["role_weight"][role] * cfg["role_angle"][role].get(angle, 0.5),
+        return {"role": cfg["role_weight"][role] * role_row.get(angle, 0.5),
                 "vis": cfg["visibility_weight"] * (1 - cfg["visibility"].get(angle, 0.5)),
                 "conf": cfg["angle_conf_weight"] * (1 - max(0.0, min(1.0, conf))),
                 "sync": sync}
@@ -393,6 +423,8 @@ class Planner:
         pts, on_bar, period = self.grid(a, b, rhythmic)
         cands = self.candidates(a, b)
         view = [[self.look(cd, pts[k], pts[k + 1]) for k in range(len(pts) - 1)] for cd in cands]
+        # A8U: the audience after the peak only when a crowd shot is among the candidates
+        self.crowd_here = any(v is not None and v[0] == "crowd" for row in view for v in row)
         covered = [any(row[k] is not None for row in view) for k in range(len(pts) - 1)]
         if not all(covered):
             pts, on_bar, view = self._trim(pts, on_bar, view, covered)
@@ -543,7 +575,8 @@ class Planner:
                     cut_t = self._regie_cut_in(cd.src.id, pts[k - 1], pts[k + 1]) or pts[k]
                     pieces.append([i, start, cut_t, view[i][k - 1][0], kf, k, start != pts[k0]])
                     start, kf = cut_t, k
-            pieces.append([i, start, pts[k1], view[i][k1 - 1][0], kf, k1, start != pts[k0]])
+            angle = (self._most(view[i], kf, k1) if cd.src.continuous else view[i][k1 - 1][0])
+            pieces.append([i, start, pts[k1], angle, kf, k1, start != pts[k0]])
         # one rounded boundary list: neighbouring cuts share their boundary exactly;
         # a piece shorter than one output frame goes to its neighbour
         for p in pieces:
@@ -586,6 +619,12 @@ class Planner:
                       audio_source_id=self.inp.audio_source_id, cuts=cuts)
 
     @staticmethod
+    def _most(row, k0: int, k1: int) -> str:
+        """The angle a continuous camera shows longest over slots k0..k1-1 (A8U)."""
+        seen = [row[k][0] for k in range(k0, k1) if row[k] is not None]
+        return max(seen, key=lambda a: (seen.count(a), -seen.index(a))) if seen else "wide"
+
+    @staticmethod
     def _top_role(roles: list[str], k0: int, k1: int) -> str:
         return min((roles[k] for k in range(k0, max(k1, k0 + 1))),
                    key=["peak", "after", "open", "build", "tail"].index)
@@ -597,7 +636,7 @@ class Planner:
     def _reason(self, cands, i, k0, k1, view, roles, prev_angle, chosen) -> str:
         """The cost term that decided this piece against the best alternative."""
         cfg, cd = self.cfg, cands[i]
-        angle = view[i][k0][0]
+        angle = self._most(view[i], k0, k1) if cd.src.continuous else view[i][k0][0]
         role = self._top_role(roles, k0, k1)
         if cd.borrowed:
             return self._role_text(role, f"{SHORT[angle]} din "
@@ -625,6 +664,13 @@ class Planner:
         alts = [(sum(p.values()), j, p) for j in range(len(cands))
                 if j not in (i, before) and (p := parts(j)) is not None]
         if not alts:
+            tracks = [cj for cj in cands if not cj.borrowed]
+            if len(cands) == 1 and len(tracks) == 1:
+                if cd.src.edited:
+                    return f"{when}; o singură sursă, deja montată: urmează regia"
+                return f"{when}; o singură cameră, fără alt unghi: rămâne același cadru"
+            if before is not None and before != i:
+                return f"{when}; schimbă unghiul: e singura altă imagine de aici"
             return f"{when}; e singura imagine de aici"
         _, j, alt = min(alts, key=lambda x: (x[0], x[1]))
         term = max(alt, key=lambda name: (alt[name] - mine[name], name))
@@ -642,11 +688,18 @@ class Planner:
             return f"deschiderea: {phrase}"
         if role == "peak":
             return f"vârful, chiar când {CAUSE.get(self.m.get('kind', ''), 'vine vârful')}: {phrase}"
+        hall = (float((self.m.get("score") or {}).get("reaction", 0) or 0) > 0
+                or self.m.get("kind") == "crowd_roar")  # the hall is in the moment's score
         if role == "after":
-            return f"la o bătaie după vârf, sala răspunde: {phrase}"
+            when = "la o bătaie după vârf" if getattr(self, "rhythmic_", True) else "imediat după vârf"
+            if hall and getattr(self, "crowd_here", False):
+                return f"{when}, sala răspunde: {phrase}"
+            return f"{when}: {phrase}"
         if role == "build":
             return f"înaintea vârfului: {phrase}"
-        return f"finalul, cât se liniștește sala: {phrase}"
+        if hall:
+            return f"finalul, cât se liniștește sala: {phrase}"
+        return f"finalul, după vârf: {phrase}"
 
 
 def crop_width(src: SourceInfo) -> float:

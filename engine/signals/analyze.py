@@ -20,7 +20,13 @@ the live path.
   the beats from where the previous one stopped up to 7.5 s before its end (the
   last window commits to the end), counting the bar on from the previous
   window. A stretch without music is marked without rhythm and keeps no beats;
-- step 6, journal lines on changes that matter.
+- step 6, journal lines on changes that matter;
+- block A8U, what any concert recording has (no audience needed): every second,
+  the 4 s ending there against the 8 s before them: `rise_db` (level, power
+  means), `onset_ratio` (mean spectral flux: denser attacks, an instrument
+  coming in), `bright_db` (high band minus level: a brighter sound), and
+  `above_usual_db` (the 4 s level against the usual level of the past 90 s;
+  null while there is no past). Silence (under SILENCE_DB) gives no change.
 """
 from __future__ import annotations
 
@@ -57,6 +63,8 @@ TEMPO_CHANGE_BPM = 3.0
 SPEECH_ON = 0.5
 SINGING_ON, SINGING_OFF = 0.20, 0.08
 SAME_KIND_GAP_S = 4.0          # at most one line per kind and reason in this long
+CHANGE_NOW_S, CHANGE_BEFORE_S = 4.0, 8.0  # A8U: the 4 s ending at t against the 8 s before
+SILENCE_DB = -50.0             # A8U: under this level a window is silence, not music
 
 Classify = Callable[[list[np.ndarray]], dict[str, np.ndarray]]
 TrackBeats = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
@@ -156,6 +164,7 @@ class AudioAnalyzer:
         self.committed_to: float | None = None
         self.prev_mag: np.ndarray | None = None
         self.fast_hist: deque[tuple[float, float, float]] = deque()  # (t, level dB, bass dB)
+        self.feat_hist: deque[tuple[float, float, float, float]] = deque()  # (t, level, flux, high)
         self.slow_hist: deque[tuple[float, dict]] = deque()
         self.last_line: dict[str, float] = {}
         self.crowd_on = False
@@ -238,6 +247,9 @@ class AudioAnalyzer:
             if t0 is None:
                 t0 = t
             self.fast_hist.append((t, vals["level"], vals["bass"]))
+            self.feat_hist.append((t, vals["level"], flux, vals["high"]))
+            while self.feat_hist and self.feat_hist[0][0] < t - CHANGE_NOW_S - CHANGE_BEFORE_S - 1:
+                self.feat_hist.popleft()
             while self.fast_hist and self.fast_hist[0][0] < t - 12:
                 self.fast_hist.popleft()
             self._drop(up, t + 1 / RATE, vals["bass"])
@@ -277,7 +289,7 @@ class AudioAnalyzer:
         probs = (self.classify([self._samples(e - AST_WINDOW_S, e) for e in ends])
                  if self.classify else None)
         names = ("music", "speech", "cheer", "singing", "crowd", "crowd_dev", "level_1s",
-                 "level_dev", "bass_dev")
+                 "level_dev", "bass_dev", "rise_db", "onset_ratio", "bright_db", "above_usual_db")
         out = {k: [] for k in names}
         for i, e in enumerate(ends):
             p = ({k: float(v[i]) for k, v in probs.items()} if probs
@@ -295,6 +307,7 @@ class AudioAnalyzer:
                 devs[k] = self.base[k].deviation(e, x)
                 self.base[k].add(e, x)
             p["crowd_dev"], p["level_dev"], p["bass_dev"] = (devs[k][0] for k in ("crowd", "level", "bass"))
+            p.update(self._change(e))
             self.slow_hist.append((e, p))
             while self.slow_hist and self.slow_hist[0][0] < e - 30:
                 self.slow_hist.popleft()
@@ -304,6 +317,29 @@ class AudioAnalyzer:
                 out[k].append(None if v is None or (isinstance(v, float) and np.isnan(v))
                               else round(float(v), 4))
         up.slow_t0, up.slow = ends[0], out
+
+    def _change(self, e: float) -> dict:
+        """A8U: the 4 s ending at e against the 8 s before them (see the module text)."""
+        now = [x for x in self.feat_hist if e - CHANGE_NOW_S <= x[0] < e]
+        bef = [x for x in self.feat_hist if e - CHANGE_NOW_S - CHANGE_BEFORE_S <= x[0] < e - CHANGE_NOW_S]
+        out = {"rise_db": None, "onset_ratio": None, "bright_db": None, "above_usual_db": None}
+        if len(now) < CHANGE_NOW_S * RATE * 0.75 or len(bef) < CHANGE_BEFORE_S * RATE * 0.75:
+            return out
+        pw = lambda v: 10 * np.log10(np.mean([10 ** (x / 10) for x in v]) + 1e-12)  # noqa: E731
+        lv_now, lv_bef = pw([x[1] for x in now]), pw([x[1] for x in bef])
+        usual = self.base["level"].median()
+        if usual is not None and len(self.base["level"].values) >= BASELINE_MIN_S:
+            out["above_usual_db"] = float(lv_now - usual)
+        if lv_now < SILENCE_DB:
+            out.update(rise_db=0.0, onset_ratio=1.0, bright_db=0.0)
+            return out
+        out["rise_db"] = float(lv_now - lv_bef)
+        if lv_bef < SILENCE_DB:  # out of silence: the level says it all, the rest is noise
+            out.update(onset_ratio=1.0, bright_db=0.0)
+            return out
+        out["onset_ratio"] = float(np.mean([x[2] for x in now]) / max(np.mean([x[2] for x in bef]), 1e-3))
+        out["bright_db"] = float((pw([x[3] for x in now]) - lv_now) - (pw([x[3] for x in bef]) - lv_bef))
+        return out
 
     def _smooth(self, key: str, e: float, span: float = 3.0) -> float | None:
         v = [p[key] for t, p in self.slow_hist if e - span < t <= e and p.get(key) is not None

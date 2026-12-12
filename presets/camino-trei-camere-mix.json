@@ -1,0 +1,46 @@
+{
+ "name": "Camino Fuente: trei camere separate și mixul (verificare pe a doua piesă, A8U)",
+ "speed": 4,
+ "sources": [
+  {
+   "id": "cam1",
+   "name": "Camera 1",
+   "input_kind": "file",
+   "uri": "cinestudy/Camino Fuente Cam 1_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 0,
+   "continuous": true
+  },
+  {
+   "id": "cam3",
+   "name": "Camera 3",
+   "input_kind": "file",
+   "uri": "cinestudy/Camino Fuente Cam 3_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 0,
+   "continuous": true
+  },
+  {
+   "id": "cam4",
+   "name": "Camera 4",
+   "input_kind": "file",
+   "uri": "cinestudy/Camino Fuente Cam 4_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 0,
+   "continuous": true
+  },
+  {
+   "id": "mix",
+   "name": "Mixul de la pupitru",
+   "input_kind": "file",
+   "uri": "cinestudy/Camino Fuente (Mix).wav",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 0,
+   "sync_reference": true
+  }
+ ]
+}

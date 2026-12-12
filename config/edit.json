@@ -1,10 +1,11 @@
 {
-  "_": "Ponderile montajului pe bătăi (fișa A7, pasul 3). Costul unei variante e suma termenilor de mai jos; montajul ales e cel cu costul cel mai mic. Se schimbă aici, fără cod. Unghiurile: wide larg, medium mediu, closeup prim-plan, crowd public, aerial aerian.",
+  "_": "Ponderile montajului pe bătăi (fișa A7, pasul 3). Costul unei variante e suma termenilor de mai jos; montajul ales e cel cu costul cel mai mic. Se schimbă aici, fără cod. A8U: `after_stage` e rândul de după vârf când printre candidați nu e niciun cadru de public (publicul e o preferință, nu o cerință). Unghiurile: wide larg, medium mediu, closeup prim-plan, crowd public, aerial aerian.",
   "role_weight": {"open": 2.0, "peak": 2.0, "after": 2.5, "build": 0.5, "tail": 0.5},
   "role_angle": {
     "open":  {"wide": 0.0, "aerial": 0.1, "crowd": 0.5, "medium": 0.4, "closeup": 0.6},
     "peak":  {"closeup": 0.0, "medium": 0.1, "wide": 0.5, "aerial": 0.7, "crowd": 0.8},
     "after": {"crowd": 0.0, "aerial": 0.5, "wide": 0.6, "medium": 0.8, "closeup": 0.9},
+    "after_stage": {"wide": 0.0, "aerial": 0.1, "medium": 0.4, "closeup": 0.5},
     "build": {"closeup": 0.1, "medium": 0.1, "wide": 0.2, "crowd": 0.3, "aerial": 0.3},
     "tail":  {"wide": 0.1, "crowd": 0.15, "closeup": 0.2, "medium": 0.2, "aerial": 0.2}
   },
