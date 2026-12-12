@@ -125,6 +125,16 @@ CREATE TABLE IF NOT EXISTS people (     -- A9: people detected on a source's sma
     data TEXT NOT NULL,                  -- JSON list of [x0, y0, x1, y1, score], normalised
     PRIMARY KEY (source_id, source_ms)
 );
+CREATE TABLE IF NOT EXISTS uploads (    -- A12: Upload as JSON (contract), in arrival order
+    id TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (     -- A12: events the WebSocket sends as they are written
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    data TEXT NOT NULL
+);
 """
 
 

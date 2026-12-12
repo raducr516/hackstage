@@ -12,14 +12,27 @@ FPS = 30
 
 def frame_times(start: float, end: float, cfg: dict[str, Any]) -> list[float]:
     """Clip times to look at inside one cut, away from its edges: the middle
-    first, then (long cuts only) points at one and two thirds."""
+    first, then (long cuts only) points spread from the cut's start to its end.
+
+    AC: a long close-up can lose the face for half its length (a performer who
+    leans out of a held frame); with `frame_every_s` the extra points cover the
+    whole cut about that often (up to `max_frames_per_cut` in all), instead of
+    only its middle third."""
     length = end - start
     margin = min(float(cfg["edge_margin_s"]), length / 4)
     lo, hi = start + margin, end - margin
-    times = [start + length / 2]
-    if length >= float(cfg["long_cut_s"]) and int(cfg["max_frames_per_cut"]) > 1:
-        extra = [start + length / 3, start + 2 * length / 3]
-        times += extra[: int(cfg["max_frames_per_cut"]) - 1]
+    mid = start + length / 2
+    times = [mid]
+    per_cut = int(cfg["max_frames_per_cut"])
+    if length >= float(cfg["long_cut_s"]) and per_cut > 1:
+        every = float(cfg.get("frame_every_s") or 0.0)
+        if every > 0:
+            n = max(2, min(per_cut - 1, 1 + int((hi - lo) / every + 1e-9)))
+            grid = [lo + i * (hi - lo) / (n - 1) for i in range(n)]
+            times += [t for t in grid if abs(t - mid) > every / 2][: per_cut - 1]
+        else:
+            extra = [start + length / 3, start + 2 * length / 3]
+            times += extra[: per_cut - 1]
     return [min(hi, max(lo, t)) for t in times]
 
 

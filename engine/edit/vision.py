@@ -406,14 +406,22 @@ def check(answer: dict, cameras: list[str], idx: list[int]) -> dict:
     return {"performers": perf, "states": states, "views": good}
 
 
-def reconcile(part: dict) -> dict:
+def reference_faces(ref: list[dict]) -> int:
+    """How many faces the reference picture names (one labelled block each)."""
+    return sum(1 for b in ref if b.get("type") == "text"
+               and str(b.get("text", "")).startswith("REFERENCE: performer"))
+
+
+def reconcile(part: dict, n_faces: int | None = None) -> dict:
     """AF (review AQ no. 4): a chunk's letters put onto the letters fixed by the
     reference picture. A performer whose `ref_face` is k > 0 is letter k (A, B, ...)
     in every chunk, so chunks that swapped A and B agree again. A chunk whose mapping
     is ambiguous (two letters on one reference face, or a performer outside the
     reference taking a reference face's letter) raises VisionError and its instants
     go to the local measure. An answer without `ref_face` (stored before AF) is kept
-    as it is."""
+    as it is. A12 (review AF, Codex): with `n_faces` (the faces in the reference
+    picture) a position beyond them is refused, and the reference letters are
+    reserved in every chunk: a performer outside the reference may not hold one."""
     perf = part["performers"]
     if not any("ref_face" in p for p in perf):
         return part
@@ -421,6 +429,12 @@ def reconcile(part: dict) -> dict:
         raise VisionError("nu toți interpreții au poziția din imaginea de referință")
     if len({p["id"] for p in perf}) != len(perf):
         raise VisionError("o literă e dată la doi interpreți")
+    if n_faces is not None:
+        if any(p["ref_face"] > n_faces for p in perf):
+            raise VisionError("un interpret are o poziție care nu există în imaginea de referință")
+        reserved = set(PERFORMERS[:n_faces])
+        if any(p["ref_face"] == 0 and p["id"] in reserved for p in perf):
+            raise VisionError("un interpret din afara imaginii de referință are litera unei fețe din ea")
     to: dict[str, str] = {}
     for p in perf:
         if p["ref_face"] > 0:
@@ -589,6 +603,7 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
         if not sent:
             raise VisionError("nicio cameră nu are imagine în fereastra fazei")
         ids = [s.id for s in cams if s.id in sent]
+        n_faces = reference_faces(ref)
         # AQ: one request per `chunk` instants, all sent at once (the same reference
         # picture in each), so a dense table still comes back in about one request's time
         size = max(1, int(cfg.get("chunk", len(times))))
@@ -603,7 +618,7 @@ def look(conn: sqlite3.Connection, root: Path, moment_id: str, sources: list[c.S
             except claude.ClaudeError as exc:
                 return None, None, str(exc)
             try:
-                return reply, reconcile(check(reply.answer, ids, idx)), None
+                return reply, reconcile(check(reply.answer, ids, idx), n_faces), None
             except VisionError as exc:
                 claude.reject(reply, str(exc))  # its cost stays counted
                 return reply, None, str(exc)
@@ -727,6 +742,12 @@ class Table:
 
     def views(self, sid: str, a: float, b: float) -> list[dict]:
         return [self.view[(sid, i)] for i in self.near(a, b) if (sid, i) in self.view]
+
+    def covers(self, sid: str, a: float, b: float) -> bool:
+        """A12 (review AQ no. 3, AF no. 2): a valid answer describes this camera at an
+        instant of [a, b]. Where none does (a request that missed the deadline, or was
+        refused), the planner scores and frames this camera as without the table."""
+        return sid in self.cameras and bool(self.views(sid, a, b))
 
     def who_sings(self, a: float, b: float) -> str:
         """The performer singing over [a, b] (held over the phrase: the most named

@@ -45,7 +45,11 @@ class AudioWatcher:
         self.done = False
         self.cfg = pot.load_config()
         self.pot_next: float | None = None
-        self.parts: dict[int, dict] = {}   # show second -> {crowd_dev, level_dev}
+        # A12 (review A8U): music parts per second, indexed from the series origin
+        # (the first sample's fractional show time), so an offset of +0.5 s keeps
+        # 11.5 and 12.5 apart
+        self.parts: dict[int, dict] = {}
+        self.parts_origin: float | None = None
         self.drops: list[float] = []       # show times
         self.audio_end_show: float | None = None
         self.read_fails: dict[int, int] = {}  # segment idx -> passes it failed to read
@@ -157,10 +161,24 @@ class AudioWatcher:
             raw_names = ("rise_db", "onset_ratio", "bright_db", "above_usual_db")
             for i, (cd, ld) in enumerate(zip(up.slow.get("crowd_dev", []), up.slow.get("level_dev", []))):
                 raw = {k: (up.slow.get(k) or [None] * (i + 1))[i] for k in raw_names}
-                self.parts[int(round(up.slow_t0 + i + off))] = {
-                    "crowd": cd or 0.0, "level": ld or 0.0, **pot.music_parts(raw, self.cfg)}
+                self._keep_part(up.slow_t0 + i, off, {
+                    "crowd": cd or 0.0, "level": ld or 0.0, **pot.music_parts(raw, self.cfg)})
         self.drops += [t + off for t in up.drops]
         self.audio_end_show = self.analyzer.t_end + off
+
+    def _keep_part(self, source_t: float, off: float, part: dict) -> None:
+        t = float(source_t) + float(off)
+        if self.parts_origin is None:
+            self.parts_origin = t
+        self.parts[int(round(t - self.parts_origin))] = part
+
+    def _part_at(self, t: float) -> dict:
+        return self.parts.get(int(np.floor(t - (self.parts_origin or 0.0) + 1e-9)), {})
+
+    def _parts_start(self) -> float | None:
+        if not self.parts:
+            return None
+        return (self.parts_origin or 0.0) + min(self.parts)
 
     # ------------------------------------------------------------ step 7
     CHUNK_REACH_S = 120.0  # a video chunk never spans more than this (8 s batches, a buffer)
@@ -198,7 +216,8 @@ class AudioWatcher:
             return
         end = self.audio_end_show - (0.0 if final else 1.0)
         if self.pot_next is None:
-            self.pot_next = float(np.ceil(min(self.parts or [end]) * 2) / 2)
+            start = self._parts_start()
+            self.pot_next = float(np.ceil((end if start is None else start) * 2) / 2)
         if end < self.pot_next:
             return
         ts = np.arange(self.pot_next, end + 1e-9, pot.DT)
@@ -207,7 +226,7 @@ class AudioWatcher:
         series, crowd_shots = self._video(ts[0], ts[-1])
         out = []
         for t in ts:
-            p = dict(self.parts.get(int(np.floor(t)), {}))
+            p = dict(self._part_at(t))
             p["drop"] = (self.cfg.get("drop_value", 3.0)
                          if any(0 <= t - d < self.cfg.get("drop_hold_s", 4.0) for d in self.drops) else 0.0)
             flash, motion, stage = 0.0, 0.0, 0.0

@@ -68,7 +68,7 @@ def test_the_model_overall_opinion_is_never_asked():
 
 def test_normalise_needs_every_frame():
     raw = {"frames": [{"frame": 1, "slate": False, "person": True, "face": True, "eyes_inside": True,
-                       "mouth_chin_inside": True, "side_edge_cuts_face": False, "singing": True,
+                       "mouth_chin_inside": True, "edge_cuts_face": False, "singing": True,
                        "shows": "face"}]}
     assert normalise(raw, 1)[0]["shows"] == "face"
     with pytest.raises(BackendError):
@@ -88,7 +88,8 @@ def test_frames_stay_away_from_cut_edges():
             assert t - a >= min(cfg["edge_margin_s"], (b - a) / 4) - 1e-9
             assert b - t >= min(cfg["edge_margin_s"], (b - a) / 4) - 1e-9
     assert len(frame_times(0.0, 2.0, cfg)) == 1
-    assert len(frame_times(0.0, 8.0, cfg)) == 2
+    assert len(frame_times(0.0, 8.0, cfg)) == 5   # AC: about one every 2 s on a long cut
+    assert len(frame_times(0.0, 16.0, cfg)) == 7
 
 
 def test_plan_one_per_cut_first_then_long_cuts():

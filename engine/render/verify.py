@@ -106,7 +106,10 @@ def check_clip(path: Path, duration_s: float, width: int, height: int, fps: int,
         problems.append("nu are sunet")
     else:
         a_dur = float(audio[0].get("duration") or 0)
-        if abs(a_dur - duration_s) > frame + 1e-6:
+        # A12: AAC comes in 1024-sample frames (21.3 ms at 48 kHz), more than one frame
+        # of a 60 fps picture; the sound may end up to one of them early
+        rate = float(audio[0].get("sample_rate") or 48000)
+        if abs(a_dur - duration_s) > max(frame, 1024 / rate) + 1e-6:
             problems.append(f"sunetul are {a_dur:.3f} s, nu {duration_s:.3f} s")
     if check_first_second and video and first_second_black(path, fps):
         problems.append("prima secundă e neagră")

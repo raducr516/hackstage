@@ -55,6 +55,7 @@ BORROWABLE = ("crowd", "wide", "aerial")  # card A7, step 4: a close-up is never
 EDITED = ("broadcast", "unknown")  # sources cut by a director: the angle comes from each shot
 INF = float("inf")
 
+OTHER_CONF = 0.3  # AC: an `other` shot used as the picture of last resort: a low angle confidence
 TIGHTER = {"wide": "medium", "medium": "closeup"}  # A9: the virtual camera's framing of an angle
 WORD = {"wide": "planul larg", "medium": "planul mediu", "closeup": "prim-planul",
         "crowd": "publicul", "aerial": "vederea de sus"}
@@ -153,6 +154,12 @@ class EditInput:
     # use the source's own picture there (another camera, a borrowed shot, or,
     # when nothing else exists, the wider framing of engine/edit/data.py)
     forbidden: list[tuple] | None = None  # (source id, start, end[, widest crop])
+    # AC: stretches (show clock) of speech without music (a slate call, talk before
+    # the music), from the reference's sound classes
+    talk: list = field(default_factory=list)
+    # AC: nothing else covers the window (one source with picture, or the evening's
+    # clip of last resort): shots labelled `other` (dark footage CLIP cannot name) are used
+    other_ok: bool = False
 
 
 # ---------------------------------------------------------------- helpers
@@ -424,7 +431,7 @@ class Planner:
             return max(here, key=lambda tr: (sum(1 for t in near if t in tr.boxes), tr.area, -tr.id))
         key = cand.src.id
         vt = self.inp.vision
-        if vt is not None and key in vt.cameras:
+        if vt is not None and vt.covers(key, a, b):
             sung = vt.who_sings(a, b) in ("A", "B", "C", "D") or (
                 vt.dense and any(vt.said.get(i) in ("A", "B", "C", "D") for i in vt.near(a, b)))
             # AQ: a wide shot in which someone sings is framed on the singer
@@ -546,6 +553,8 @@ class Planner:
             sh = self.shot_at(s.id, a, b)
             if sh is not None and sh.angle in EDITABLE:
                 return sh.angle, sh.confidence, s.id
+            if sh is not None and self.other_usable(sh.angle):
+                return "wide", OTHER_CONF, s.id
             if vt is not None and vt.dense and s.id in vt.cameras:
                 # AQ: no label yet (the shot detection is behind on a fourth camera): what
                 # Claude saw there, a face close, the performers together wide
@@ -560,12 +569,19 @@ class Planner:
             angle = s.angle if s.angle in EDITABLE else None
             return (angle, 1.0, s.id) if angle else None
         for sh in self.shots_of.get(s.id, []):
-            if sh.angle not in EDITABLE and min(b, sh.end_t) - max(a, sh.start_t) > SAME_CUT:
+            if sh.angle not in EDITABLE and not self.other_usable(sh.angle) \
+                    and min(b, sh.end_t) - max(a, sh.start_t) > SAME_CUT:
                 return None  # a black frame or a card inside the slot
         sh = self.shot_at(s.id, a, b)
+        if sh is not None and self.other_usable(sh.angle):
+            return "wide", OTHER_CONF, sh.id
         if sh is None or sh.angle not in EDITABLE:
             return None
         return sh.angle, sh.confidence, sh.id
+
+    def other_usable(self, angle: str) -> bool:
+        """AC: a shot labelled `other` is used only when nothing else covers the window."""
+        return angle == "other" and bool(getattr(self.inp, "other_ok", False))
 
     # ------------------------------------------------------------ costs
     def roles(self, pts: list[float]) -> list[str]:
@@ -626,10 +642,20 @@ class Planner:
         without the singer (a detail, a face not seen) costs `not_singer`."""
         pc = self.cfg.get("performer") or {}
         vt = self.inp.vision
-        if pc and not cand.borrowed and vt is not None and cand.src.id in vt.cameras:
+        if pc and not cand.borrowed and vt is not None and vt.covers(cand.src.id, a, b):
             return self._performer_seen(vt, cand, angle, a, b, pc)
         if not pc or cand.borrowed or not self.people_of(cand.src.id) or not self.vocal_at(a, b):
             return 0.0
+        if self.local_unclear(a, b):
+            # AC: only the local measure says who sings, and it names nobody clearly:
+            # the framing that holds every performer is preferred, and one performer's
+            # close shot is a short detail at most (never held on this evidence alone)
+            if angle in ("wide", "aerial") and not cand.virtual:
+                return 0.0
+            if angle in ("closeup", "medium") or cand.virtual:
+                long = (b - a) > float(pc.get("local_tight_max_s", 4.5)) + 1e-6
+                return float(pc.get("local_tight", 0.8)) + (float(pc.get("local_tight_long", 3.0))
+                                                           if long else 0.0)
         tr = self.slot_subject(cand, angle, a, b)
         if tr is None:
             return pc["not_singer"]
@@ -722,6 +748,50 @@ class Planner:
             total += cost
         return total / len(rows)
 
+    def performers_seen(self) -> int:
+        """AC: how many performers one camera shows together over the clip's window
+        (the most any separate camera shows; people at least half the time, and not
+        tiny next to the main one)."""
+        if getattr(self, "n_performers_", None) is None:
+            a, b = self.window_
+            n = 0
+            for s in self.inp.sources:
+                if not s.has_video or s.edited or not self.people_of(s.id):
+                    continue
+                times = [t for t in sorted(self.people_of(s.id)) if a - 1e-6 <= t <= b + 1e-6]
+                live = [tr for tr in self.tracks_for(s.id) if rf.presence(tr, times) >= 0.5]
+                if not live:
+                    continue
+                big = max(tr.area for tr in live)
+                n = max(n, sum(1 for tr in live if tr.area >= 0.3 * big))
+            self.n_performers_ = n
+        return self.n_performers_
+
+    def voiced_s(self, a: float, b: float) -> float:
+        return sum(max(0.0, min(b, e) - max(a, s)) for s, e in (self.inp.vocal or []))
+
+    def local_unclear(self, a: float, b: float, some_voice: bool = False) -> bool:
+        """AC: a voice is heard in [a, b] (over most of it; with `some_voice`, for two
+        seconds or more), two performers or more are on stage, and no camera's local
+        measure names one of them clearly as the singer (the caller uses this only
+        where Claude's table says nothing)."""
+        heard = (self.voiced_s(a, b) >= min(2.0, b - a) - 1e-6) if some_voice else self.vocal_at(a, b)
+        if not heard or self.performers_seen() < 2:
+            return False
+        if getattr(self, "local_clear_", None) is None:
+            self.local_clear_ = any(
+                self.singer_of(s) is not None for s in self.inp.sources
+                if s.has_video and not s.edited and len(self.tracks_for(s.id)) >= 2)
+        return not self.local_clear_
+
+    def hold_all(self, cd: "Cand", angle: str, a: float, b: float) -> bool:
+        """AC: a wide cut chosen on unclear local evidence is shown holding everyone."""
+        vt = self.inp.vision
+        return (not cd.virtual and not cd.borrowed and angle in ("wide", "aerial")
+                and bool(self.cfg.get("performer")) and len(self.tracks_for(cd.src.id)) >= 2
+                and not (vt is not None and vt.covers(cd.src.id, a, b))
+                and self.local_unclear(a, b, some_voice=True))
+
     def singer_of(self, src: SourceInfo) -> int | None:
         """The track of the person singing, when a camera shows two faces or more
         over the clip and one mouth opens clearly more while the voice is heard
@@ -731,8 +801,13 @@ class Planner:
             vt = self.vocal_times(src.id)
             sing = {tr.id: rf.performing(tr, vt) for tr in trs}
             known = sorted(((v, k) for k, v in sing.items() if v is not None), reverse=True)
+            # AC: clearly the singer: the mouth opens clearly more than the other's AND
+            # as much as a singing mouth does (a beard or a microphone can make a silent
+            # face measure a little open)
+            least = float((self.cfg.get("performer") or {}).get("local_clear_min", 0.0))
             self.singers[src.id] = (known[0][1] if len(known) >= 2
-                                    and known[0][0] - known[1][0] >= rf.SING_MARGIN else None)
+                                    and known[0][0] - known[1][0] >= rf.SING_MARGIN
+                                    and known[0][0] >= least else None)
         return self.singers[src.id]
 
     def slot_terms(self, cand: Cand, angle: str, conf: float, role: str,
@@ -793,6 +868,17 @@ class Planner:
         the music's entry: the last bar start at most one bar before it whose first
         second is loud enough (without beats, the entry itself, on the 0.1 s grid);
         the length is kept by moving the end (within the recording and the profile)."""
+        got = self._level_start(a, b, lo, hi, rhythmic, ends)
+        talk_end = self.talk_end(a)
+        if talk_end is not None and talk_end > got[0] + 1e-6:
+            # AC: the window opens on talk without music: the later of the two entries
+            moved = self._start_at(talk_end, lo, hi, rhythmic, ends, after=True)
+            if moved[0] > got[0] + 1e-6:
+                return moved
+        return got
+
+    def _level_start(self, a: float, b: float, lo: float, hi: float, rhythmic: bool,
+                     ends: tuple[float, float]) -> tuple[float, float]:
         calm = self.calm or {}
         quiet = float(calm.get("quiet_db", 12.0))
         secs = [(t, self.second_level(t)) for t in [a + k for k in range(int(b - a))]]
@@ -811,10 +897,33 @@ class Planner:
         entry = next((t for t in grid if (self.second_level(t) or -999) >= loud), None)
         if entry is None:
             return ends
+        return self._start_at(entry, lo, hi, rhythmic, ends, loud=loud)
+
+    def talk_end(self, a: float) -> float | None:
+        """AC: when the clip's first seconds are speech without music (the studio's
+        slate call, talk before the song), where that talk ends; else None."""
+        spans = [(s, e) for s, e in (getattr(self.inp, "talk", None) or []) if s <= a + 1.0 and e > a + 1.0]
+        if not spans:
+            return None
+        end = max(e for _, e in spans)
+        limit = float((self.calm or {}).get("talk_max_s", 15.0))
+        if end - a > limit or end > float(self.m["peak_t"]) - 2.0:
+            return None
+        return end
+
+    def _start_at(self, entry: float, lo: float, hi: float, rhythmic: bool,
+                  ends: tuple[float, float], loud: float | None = None,
+                  after: bool = False) -> tuple[float, float]:
+        """The clip's start moved to the music's entry (on a bar start when there is
+        rhythm: the last loud one at most a bar before it, or with `after` the first
+        one from the entry on), the length kept by moving the end."""
         r = self.inp.rhythm
         bar = 4 * 60.0 / r.tempo if (rhythmic and r.tempo) else 1.5
         start = None
-        if rhythmic:
+        if rhythmic and after:
+            downs = [d for d in r.downbeats if entry - 0.3 <= d <= entry + bar + 1e-6 and d >= lo]
+            start = downs[0] if downs else None
+        elif rhythmic:
             downs = [d for d in r.downbeats if entry - bar - 1e-6 <= d <= entry + 0.5 and d >= lo]
             ok = [d for d in downs if (self.second_level(d) or -999) >= loud]
             start = ok[-1] if ok else None
@@ -908,7 +1017,7 @@ class Planner:
         if cd.borrowed:
             return float(rc["other"])
         vt = self.inp.vision
-        known = vt is not None and cd.src.id in vt.cameras
+        known = vt is not None and vt.covers(cd.src.id, a, b)
         if cd.virtual:
             return float(rc["virtual"])
         if angle in ("wide", "aerial"):
@@ -1315,6 +1424,8 @@ class Planner:
                                 cd.src.height, self.cfg.get("reframe"), hint["subject_cx"],
                                 hint["shift"], hint["vocal"])
             hint["seen1"] = fr.visibility  # the 1-per-second visibility (None: not measured)
+            if self.hold_all(cd, angle, s0, e0):
+                hint["hold_all"] = True
             self.hints.append(hint)
             if cd.virtual:
                 reason = self._virtual_reason(cands, i, kf, kt, view, roles, chosen, angle)
@@ -1341,7 +1452,7 @@ class Planner:
             return None
         trs = self.tracks_for(src.id)
         vt = self.inp.vision
-        if vt is not None and src.id in vt.cameras:
+        if vt is not None and vt.covers(src.id, a, b):
             if vt.who_sings(a, b) not in ("A", "B", "C", "D"):
                 return None  # nobody named: the framing keeps everyone
             x = vt.singer_x(src.id, a, b)

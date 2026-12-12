@@ -1,6 +1,6 @@
 # Contractul Grefier
 
-Versiunea `0.14.0` (blocul A10; `0.13.0` era AW, `0.12.0` era A9T, `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.15.0` (blocul A12; `0.14.0` era A10, `0.13.0` era AW, `0.12.0` era A9T, `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -250,13 +250,16 @@ Foaia pe care un om notează tăieturile unei transmisii montate și unghiul fie
   Le citește `tools/measure_audio.py` (cifrele din fișa A5): `.venv/bin/python -m tools.measure_audio <probă> <adevăr>`.
 - Din 0.7.0 (fișa A6, testul scurt C2), opțional: `moments`: ferestrele în care omul a notat o fază, `[{"start_s": 128.0, "end_s": 150.0, "note": "refrenul, sala sare"}]`, în secunde de la începutul fișierului. Testul scurt cere cel puțin o fază în fiecare fereastră; cât lipsește câmpul, cere o singură fază „gata” pe un vârf de sală construit (132-140 s). Le citește `tools/measure_moments.py`: `.venv/bin/python -m tools.measure_moments <probă> <adevăr>`. **B3: foaia oamenilor are nevoie de o coloană pentru fazele notate (început, sfârșit, notă).**
 
-## 10. Unghi adăugat și filmare trimisă de pe telefon (0.12.0, planificat, motorul vine în A12)
+## 10. Cameră adăugată și filmare trimisă de pe telefon (0.12.0 formele; 0.15.0 motorul, A12)
 
-**Planificat, motorul vine în A12.** Formele de mai jos sunt fixate acum, ca B să poată face dialogul „Adaugă un unghi” (spațiul Montaj) și butonul „Trimite o filmare” (pagina de telefon) înaintea motorului. Până la A12 rutele nu există (`404`), iar `State.uploads` e gol în live. Exemplele: `fixtures/uploads.json` (câte unul din fiecare capăt: adăugat, aliniat, aceeași imagine, refuzat, în încărcare) și `fixtures/upload_events.json` (evenimentele a două încărcări, în ordine; serverul exemplu **nu** le redă pe `/ws`, iar `uploads` apare în `hello` și în `GET /api/uploads` al modului exemplu).
+**Din 0.15.0 (A12) motorul există**, iar butonul de pe calculator se numește **„Adaugă o cameră”** (nu „Adaugă un unghi”). O cameră se poate și scoate („Scoate camera”), iar o încărcare refuzată sau cu aceeași imagine se poate închide. Ce e nou în 0.15.0 e la sfârșitul secțiunii, în „Scoaterea (0.15.0)”.
+
+
+Formele au fost fixate în 0.12.0, ca B să poată face dialogul (spațiul Montaj) și butonul „Trimite o filmare” (pagina de telefon) înaintea motorului. Din 0.15.0 rutele există în live, iar `State.uploads` se umple. Exemplele: `fixtures/uploads.json` (câte unul din fiecare capăt: adăugat, aliniat, aceeași imagine, refuzat, în încărcare) și `fixtures/upload_events.json` (evenimentele a două încărcări, în ordine; serverul exemplu **nu** le redă pe `/ws`, iar `uploads` apare în `hello` și în `GET /api/uploads` al modului exemplu).
 
 Același drum pentru amândouă: un fișier video ales de om (de pe calculator sau filmat cu telefonul) e primit, verificat, aliniat pe sunetul serii (ca `python -m engine.sync align`, A3), comparat cu imaginea surselor existente (CLIP pe cadrele aliniate) și, dacă e o imagine nouă, devine o sursă nouă (`Source`, `source.updated`) care intră printre candidații montajului fără să fie mutată în timp. Singura diferență e `origin`.
 
-**Upload** (`id` = `upload-<nnnn>`): `origin` (`desktop` „Adaugă un unghi” · `phone` „Trimite o filmare”), `file_name`, `name` (numele arătat), `angle` (implicit `unknown`), `rights`, `bytes_total?`, `bytes_received`, `status`, `duration_s?`, `start_t?`, `end_t?` (unde cade pe ceasul serii), `offset_s?` (`timpul serii = timpul fișierului + offset_s`, ca la o sursă), `confidence?` (aceeași scară ca `Source.sync_confidence`; găsit de la 2,5), `same_as_source_id?`, `similarity?` (0..1, CLIP pe cadrele aliniate), `source_id?` (sursa în care a devenit, la `added`), `message` (în română, se arată direct), `created_at`.
+**Upload** (`id` = `upload-<nnnn>`): `origin` (`desktop` „Adaugă o cameră” · `phone` „Trimite o filmare”), `file_name`, `name` (numele arătat), `angle` (implicit `unknown`), `rights`, `bytes_total?`, `bytes_received`, `status`, `duration_s?`, `start_t?`, `end_t?` (unde cade pe ceasul serii), `offset_s?` (`timpul serii = timpul fișierului + offset_s`, ca la o sursă), `confidence?` (aceeași scară ca `Source.sync_confidence`; găsit de la 2,5), `same_as_source_id?`, `similarity?` (0..1, CLIP pe cadrele aliniate), `source_id?` (sursa în care a devenit, la `added`), `message` (în română, se arată direct), `created_at`.
 
 | `Upload.status` | Text în interfață | Ce înseamnă |
 |---|---|---|
@@ -288,3 +291,25 @@ Evenimentele pe `/ws` (planificate; toate, în afară de progres, poartă `Uploa
 | `upload.refused` | Upload (`refused`, motivul în `message`) | nu se poate folosi |
 
 Un upload `added` aduce și un `source.updated` cu sursa nouă (`input_kind` `file`, `continuous: true`, `offset_s` = cel găsit, `sync_state` `locked`).
+
+**Ce face motorul (0.15.0, A12).** Fișierul vine prin `PUT` direct pe disc, în `<datele serii>/uploads/<id>/` (numele curățat: doar litere, cifre, `.`, `-`, `_`); limita (cel mult `bytes_total` anunțat și 4 GB) se verifică în timp ce vine, iar un fișier prea mare e oprit, șters și trecut pe `refused`. Apoi un proces separat:
+1. verifică fișierul: refuzat doar ce nu se poate folosi (nu e video, nu are imagine, nu are sunet, prea mare, sunetul nu se potrivește cu seara). **Codecul nu e motiv de refuz.**
+2. îl convertește când motorul nu-l poate citi așa cum e (HEVC, număr variabil de cadre, rotit, latura mică peste 1080 px, peste 30 de cadre pe secundă) în H.264 + AAC, cu număr constant de cadre, latura mică cel mult 1080 px, cel mult 30 de cadre pe secundă, pe codorul hardware. Cât a durat apare ca linie de sistem în jurnal. Cât se convertește, `upload.updated` are starea `checking` și mesajul „Se convertește filmarea…”.
+3. îl aliniază pe sunetul serii (încredere de la 2,5) și trimite `upload.aligned`;
+4. compară imaginea cu fiecare sursă cu imagine care îl acoperă, pe 6 clipe aliniate (CLIP, mediana asemănării); de la 0,9 e `same_picture`; altfel `similarity` păstrează cea mai mare asemănare găsită;
+5. altfel îl face sursă: `source.updated` cu sursa nouă (`id` = `src-<id upload>`, niciodată un id care există deja), `input_kind: "file"`, `continuous: true`, `capture_state: "ended"`, `sync_state: "locked"`, `offset_s` = cel găsit, `angle`, `rights` și `name` din încărcare; apoi `upload.updated` cu `added` și `source_id`. Montajele planificate după aceea o au printre candidați, ca pe orice cameră.
+
+**Scoaterea (0.15.0).**
+
+| Cerere | Răspuns |
+|---|---|
+| `DELETE /api/sources/<source_id>` | `200 {source_id}` (`SourceRemoved`) și `source.removed` pe `/ws`. Sursa iese din `State.sources`, procesul ei de captură se oprește, segmentele și secvențele ei nu mai apar în stare, iar montajele planificate după aceea nu o mai folosesc. Clipurile deja făcute rămân cum sunt. Încărcarea din care venea (dacă e cazul) pleacă și ea, cu `upload.removed`. Erori: `404 not_found`; `409 invalid_state` cu mesaj în română când e singura sursă a serii sau sunetul după care merge ceasul serii (`sync_reference`). |
+| `DELETE /api/uploads/<upload_id>` | `200 {upload_id}` (`UploadRemoved`) și `upload.removed` pe `/ws`. Anulează o încărcare în curs (fișierul parțial se șterge, iar `PUT`-ul aflat în curs primește `404`) sau închide una refuzată, cu aceeași imagine ori aflată la verificare (verificarea se oprește). Erori: `404 not_found`; `409 invalid_state` pentru una `added`, cu mesajul să fie scoasă camera („Scoate camera”), nu încărcarea. |
+
+| `type` | `data` | Când |
+|---|---|---|
+| `source.removed` | `{source_id}` (`SourceRemoved`) | după `DELETE /api/sources/<id>`; clientul scoate sursa, segmentele și secvențele ei |
+| `upload.removed` | `{upload_id}` (`UploadRemoved`) | după `DELETE /api/uploads/<id>` sau când camera în care devenise e scoasă |
+
+Exemplele: `fixtures/upload_events.json` se termină acum cu un `upload.removed` (încărcarea refuzată, închisă) și un `source.removed` (camera adăugată, scoasă).
+

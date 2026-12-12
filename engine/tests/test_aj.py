@@ -207,10 +207,10 @@ def test_the_schema_asks_exactly_the_questions_the_rule_reads():
     item = SCHEMA["properties"]["frames"]["items"]
     assert set(item["properties"]) == {"frame", "shows", *BOOL_KEYS} == set(item["required"])
     raw = {"frame": 1, "slate": False, "person": True, "face": True, "eyes_inside": True,
-           "mouth_chin_inside": True, "side_edge_cuts_face": False, "singing": True, "shows": "face"}
+           "mouth_chin_inside": True, "edge_cuts_face": False, "singing": True, "shows": "face"}
     a = normalise({"frames": [raw]}, 1)[0]
     assert a["face_complete"] and not a["face_cut"] and frame_defects(a) == []
-    a = normalise({"frames": [dict(raw, side_edge_cuts_face=True)]}, 1)[0]
+    a = normalise({"frames": [dict(raw, edge_cuts_face=True)]}, 1)[0]
     assert frame_defects(a) == ["face_cut"]
     a = normalise({"frames": [dict(raw, mouth_chin_inside=False)]}, 1)[0]
     assert frame_defects(a) == ["face_cut"]
@@ -222,7 +222,7 @@ def test_a_close_up_whole_in_one_frame_and_at_the_edge_in_the_other_is_not_a_cut
     """1:35: the close-up's frame at 8,0 s is whole, the one at 8,8 s has an eye at
     the edge; the cut is judged by its frames together (EDIT's cut 2 lasts 3 s, so
     the long-cut setting gives it two frames here)."""
-    cfg = load_config(long_cut_s=2.5)
+    cfg = load_config(long_cut_s=2.5, frame_every_s=0, max_frames_per_cut=2)
 
     class TwoAnswers(Fake):
         def ask(self, frames, timeout_s):

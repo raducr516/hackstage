@@ -66,6 +66,10 @@ DT = 0.5               # the curve's step (A5)
 LIVE = ("detected", "pending", "ready")
 
 
+LAST_RESORT_MIN_S = 12.0  # AC: the clip of last resort: at least this long when the footage allows
+LAST_RESORT_MAX_S = 20.0  # ... and at most this long
+
+
 @dataclass
 class Snapshot:
     """The evening on the show clock, as far as the analysis got."""
@@ -174,6 +178,7 @@ class Detector:
         self.episode_start: float | None = None
         self.n = 0
         self.triggers: list[tuple[float, str]] = []  # (show time, moment id): for the Redactor
+        self.resorted = False         # A12: the clip of last resort was cut
 
     # ------------------------------------------------------------ helpers
     def _new_id(self) -> str:
@@ -212,6 +217,88 @@ class Detector:
                 self._wait_reaction(m, snap, changed)
         self._merge(changed, snap)
         return list(changed.values())
+
+    def last_resort(self, snap: Snapshot) -> Moment | None:
+        """A12: an evening whose sources have all ended without a single moment that
+        became a clip (none ready, none edited, none still open) gets one: the window
+        of the profile's target length where the curve is strongest, inside the
+        archive that has both picture and sound. Once per evening; never while
+        sources run. The moment is `ready` whatever its score; `reason` says why."""
+        if not snap.ended or self.resorted or not len(snap.pot):
+            return None
+        if any(m.status in LIVE or m.status == "edited" for m in self.moments):
+            return None
+        lo, hi = self.rules.get("min_len_s", 15.0), self.rules.get("max_len_s", 35.0)
+        want = min(max(self.rules.get("target_len_s", 25.0), lo), hi)
+        # AC: the clip of last resort aims at 12-20 s (`last_resort_max_s`)
+        want = min(want, float(self.rules.get("last_resort_max_s", LAST_RESORT_MAX_S)))
+        whole = [snap.archive] if snap.archive is not None else [(snap.pot_t0, snap.data_end)]
+        spans = []
+        for a, b in snap.picture or whole:
+            for c_, d in snap.sound or whole:
+                x, y = max(a, c_, snap.pot_t0), min(b, d, snap.data_end)
+                if y - x >= 1.0:
+                    spans.append((x, y))
+        usable = sorted((a, b) for a, b, ang in snap.shots if ang != "other")
+        least = float(self.rules.get("last_resort_min_s", LAST_RESORT_MIN_S))
+
+        def longest(ss):
+            return max((y - x for x, y in ss), default=0.0)
+        before = list(spans)
+        if usable:  # never on a stretch the edit cannot use (a black frame, graphics)
+            joined: list[list[float]] = []
+            for a, b in usable:
+                if joined and a <= joined[-1][1] + 1e-6:
+                    joined[-1][1] = max(joined[-1][1], b)
+                else:
+                    joined.append([a, b])
+            spans = [(max(x, a), min(y, b)) for x, y in spans for a, b in joined]
+            spans = [(x, y) for x, y in spans if y - x >= 1.0]
+            if longest(spans) < least <= longest(before):
+                # AC: dark footage CLIP labels `other` almost throughout: nothing else
+                # covers the evening, so the edit uses those shots (engine/edit `other_ok`)
+                spans = before
+        downs = np.asarray(snap.downbeats, float)
+        if len(downs) >= 2 and downs[-1] - downs[0] >= lo:
+            # the edit cuts on bars: the window stays where the downbeats are
+            spans = [(max(x, float(downs[0])), min(y, float(downs[-1]))) for x, y in spans]
+            spans = [(x, y) for x, y in spans if y - x >= 1.0]
+        if not spans:
+            return None
+        best = None  # (slots, mean, start, length)
+        for a, b in spans:
+            length = min(want, b - a)
+            n = max(1, int(round(length / DT)))
+            i0 = int(math.ceil((a - snap.pot_t0) / DT - 1e-9))
+            i1 = int(math.floor((b - snap.pot_t0) / DT + 1e-9))
+            seg = np.asarray(snap.pot[max(0, i0):min(len(snap.pot), i1)], float)
+            n = min(n, len(seg))  # a span cut between two curve slots
+            if n < 2:
+                continue
+            sums = np.convolve(seg, np.ones(n), "valid")
+            k = int(np.argmax(sums))  # the first of equal windows
+            mean = float(sums[k]) / n
+            # the longest window first (up to the target length), then the strongest
+            if best is None or (n, mean) > (best[0], best[1] + 1e-12):
+                best = (n, mean, snap.pot_t0 + (max(0, i0) + k) * DT, n * DT)
+        if best is None:
+            return None
+        _, _, start, length = best
+        end = start + length
+        i = int(round((start - snap.pot_t0) / DT))
+        win = np.asarray(snap.pot[i:i + int(round(length / DT))], float)
+        peak = start + float(np.argmax(win)) * DT if len(win) else start
+        m = Moment(id=self._new_id(), origin="local", trigger_t=peak, start_t=start, peak_t=peak,
+                   end_t=end, episode_t=start, created_at=self.clock_iso())
+        m.peak_pot = snap.pot_at(peak)
+        if self.scorer is not None:
+            self.scorer(m, snap, self.rules)
+        m.status = "ready"
+        m.reason = ("Clip de rezervă: seara s-a terminat fără nicio fază, așa că s-a tăiat "
+                    "fereastra în care curba e cea mai puternică." + (f" {m.reason}" if m.reason else ""))
+        self.resorted = True
+        self.moments.append(m)
+        return m
 
     def _scan(self, snap: Snapshot, changed: dict) -> None:
         if not len(snap.pot):

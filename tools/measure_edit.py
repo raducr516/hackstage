@@ -56,6 +56,13 @@ def check_edit(ed, moment: dict, regie: list[float], beats: list[float], downs: 
     return lines, bad
 
 
+
+def replay_twice(ev, ed):
+    """Plan the edit's moment twice on the same data with the edit's own id (A12,
+    review AF): ids come from a counter, so the comparison checks the edit itself."""
+    from engine.edit import data as edit_data
+    return tuple(edit_data.make_edit(ev, ed.moment_id, edit_id=ed.id) for _ in range(2))
+
 def main(argv=None) -> int:
     from engine.capture.evening import Evening
     from engine.edit import data as edit_data
@@ -87,7 +94,7 @@ def main(argv=None) -> int:
         bad += bd
         # the brain made it live, on the data of that moment; now the data is whole,
         # so the determinism check plans twice on the same (final) data
-        one, two = (edit_data.make_edit(ev, ed.moment_id) for _ in range(2))
+        one, two = replay_twice(ev, ed)
         if one.model_dump_json() != two.model_dump_json():
             bad.append(f"{ed.id}: același set de date nu dă același montaj")
         same = one.model_copy(update={"id": ed.id}).model_dump_json() == ed.model_dump_json()

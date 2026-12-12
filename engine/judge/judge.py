@@ -31,7 +31,8 @@ from .rules import REASONS, frame_defects
 from .sound import check_sound, read_audio
 
 GOOD, REDO, UNCHECKED = "bun", "de refăcut", "necontrolat"
-QUESTIONS_VERSION = 3  # the closed questions asked; stored answers of another version are not reused
+QUESTIONS_VERSION = 4  # the closed questions asked; stored answers of another version are not reused
+# 4 (AC): eyes need room to every edge (top included), edge_cuts_face for any edge
 # 3 (AJ): face_complete / face_cut (face whole, not head whole), blur; head_cut, face_split, headless_torso gone
 
 
@@ -239,10 +240,13 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
     # other frames of the same cut, is a moving close-up on the border, not a cut
     # face: the cut is judged by its frames together (the answer that a careful
     # person would give twice)
+    # AC: ... unless the face stays cut: two frames in a row of the same cut (about
+    # two seconds with `frame_every_s`) with the face cut is a face leaving the shot
     for cut in out["cuts"]:
         n_cut = sum(1 for f in cut["frames"] if "face_cut" in f["defects"])
         n_whole = sum(1 for f in cut["frames"] if f["answers"].get("face_complete"))
-        if n_cut and n_whole >= n_cut and "face_cut" in cut["defects"]:
+        if n_cut and n_whole >= n_cut and "face_cut" in cut["defects"] \
+                and not _cut_in_a_row(cut["frames"]):
             cut["defects"].remove("face_cut")
             cut["face_cut_overruled"] = n_cut
     hard = False
@@ -285,6 +289,12 @@ def _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store: bool) -> dict[s
         except OSError:
             out["store_error"] = True
     return out
+
+
+def _cut_in_a_row(frames: list[dict[str, Any]]) -> bool:
+    """Two frames next to each other in time, both with the face cut."""
+    flags = ["face_cut" in f["defects"] for f in sorted(frames, key=lambda f: f["t"])]
+    return any(a and b for a, b in zip(flags, flags[1:]))
 
 
 def needs_person(v: dict[str, Any], cfg: dict[str, Any]) -> bool:

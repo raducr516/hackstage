@@ -13,9 +13,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
+from engine.capture import uploads as up_store
 from engine.capture.evening import Evening, data_dir, now_iso
 from engine.core import contract as c
 from engine.core import db
@@ -128,7 +129,8 @@ class LiveView:
 
     def shots(self, after_seq: int = 0) -> list[c.Shot]:
         rows = self.ev.conn.execute(
-            "SELECT * FROM shots WHERE updated_seq > ? ORDER BY start_t, id", (after_seq,)).fetchall()
+            "SELECT * FROM shots WHERE updated_seq > ? AND source_id IN (SELECT id FROM sources) "
+            "ORDER BY start_t, id", (after_seq,)).fetchall()
         return [shot_model(r) for r in rows]
 
     def shots_seq(self) -> int:
@@ -244,6 +246,7 @@ class LiveView:
             signals=self.signals(), chat=c.Chat(), cost=self.cost(),
             processes=self.processes(),
             figures=self.figures(sources, journal),
+            uploads=up_store.all_uploads(self.ev.conn),  # A12
         )
 
     def figures(self, sources, journal) -> c.Figures:
@@ -319,6 +322,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         "moments": lambda: [m.model_dump(mode="json") for m in view.moments()],
         "edits": lambda: [e.model_dump(mode="json") for e in view.edits()],
         "cost": lambda: view.cost().model_dump(mode="json"),
+        "uploads": lambda: [u.model_dump(mode="json") for u in up_store.all_uploads(view.ev.conn)],
     }
 
     # endpoints are async on purpose: they all run on the event loop thread,
@@ -547,6 +551,122 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             return error_response(404, "not_found", "Fișierul nu există.", name=name)
         return FileResponse(path, media_type=CLIP_MEDIA_TYPES[path.suffix])
 
+    # ------------------------------------------------------------ A12: cameras added and removed
+
+    @app.post("/api/uploads")
+    async def create_upload(body: dict = Body(default={})):
+        """CONTRACT §10: an upload announced; the file comes with PUT put_url."""
+        if db.get_meta(view.ev.conn, "started_epoch") is None:
+            return error_response(409, "invalid_state", "Nu rulează nicio seară.")
+        try:
+            req = c.UploadRequest.model_validate(body)
+        except Exception as exc:  # noqa: BLE001
+            return error_response(422, "invalid_request", "Cererea nu are forma cerută.",
+                                  errors=str(exc)[:400])
+        if req.bytes_total > up_store.MAX_BYTES:
+            return error_response(413, "too_large", "Fișierul e prea mare (cel mult 4 GB).",
+                                  max_bytes=up_store.MAX_BYTES)
+        rights = req.rights or (c.Rights.own if req.origin == c.UploadOrigin.phone else None)
+        if rights is None:
+            return error_response(422, "invalid_request",
+                                  "Alegeți drepturile filmării înainte de a o trimite.")
+        uid = up_store.next_upload_id(view.ev.conn)
+        import re
+        base = re.split(r"[\\/]", req.file_name)[-1].rsplit(".", 1)[0].strip()
+        name = (req.name or "").strip() or base[:60] or uid
+        up = c.Upload(id=uid, origin=req.origin, file_name=req.file_name[:200], name=name[:80],
+                      angle=req.angle, rights=rights, bytes_total=req.bytes_total,
+                      bytes_received=0, status=c.UploadStatus.uploading,
+                      message="Se încarcă filmarea.", created_at=now_iso())
+        up_store.upload_dir(view.root, uid).mkdir(parents=True, exist_ok=True)
+        up_store.save(view.ev.conn, up, "upload.created")
+        return JSONResponse(status_code=201, content=c.UploadAccepted(
+            upload_id=uid, put_url=f"/api/uploads/{uid}/file",
+            max_bytes=up_store.MAX_BYTES).model_dump(mode="json"))
+
+    @app.put("/api/uploads/{upload_id}/file")
+    async def put_upload(upload_id: str, request: Request):
+        """The file's bytes, streamed to disk; the size limit holds while it comes."""
+        up = up_store.load(view.ev.conn, upload_id)
+        if up is None:
+            return error_response(404, "not_found", "Încărcarea nu există.", upload_id=upload_id)
+        if up.status != c.UploadStatus.uploading:
+            return error_response(409, "invalid_state", "Fișierul a fost deja primit.",
+                                  upload_id=upload_id)
+        limit = min(up_store.MAX_BYTES, int(up.bytes_total or up_store.MAX_BYTES))
+        path = up_store.received_path(view.root, up)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        got, last = 0, 0.0
+        loop = asyncio.get_running_loop()
+        try:
+            with open(path, "wb") as fh:
+                async for chunk in request.stream():
+                    got += len(chunk)
+                    if got > limit:
+                        raise OverflowError
+                    fh.write(chunk)
+                    now = loop.time()
+                    if now - last >= up_store.PROGRESS_EVERY_S:
+                        last = now
+                        if up_store.load(view.ev.conn, upload_id) is None:
+                            raise LookupError  # removed (DELETE) while it came
+                        up_store.emit(view.ev.conn, "upload.progress", c.UploadProgress(
+                            upload_id=upload_id, bytes_received=got,
+                            bytes_total=up.bytes_total).model_dump(mode="json"))
+        except LookupError:
+            path.unlink(missing_ok=True)
+            return error_response(404, "not_found", "Încărcarea a fost anulată.", upload_id=upload_id)
+        except OverflowError:
+            path.unlink(missing_ok=True)
+            up_store.save(view.ev.conn, up.model_copy(update={
+                "status": c.UploadStatus.refused, "bytes_received": got,
+                "message": "Fișierul e mai mare decât s-a anunțat sau decât 4 GB; a fost oprit."}))
+            return error_response(413, "too_large", "Fișierul e prea mare.", max_bytes=limit)
+        except Exception:  # noqa: BLE001  the client went away: the partial file goes
+            path.unlink(missing_ok=True)
+            raise
+        cur = up_store.load(view.ev.conn, upload_id)
+        if cur is None:  # removed while it came
+            path.unlink(missing_ok=True)
+            return error_response(404, "not_found", "Încărcarea a fost anulată.", upload_id=upload_id)
+        up_store.emit(view.ev.conn, "upload.progress", c.UploadProgress(
+            upload_id=upload_id, bytes_received=got, bytes_total=up.bytes_total).model_dump(mode="json"))
+        up = up_store.save(view.ev.conn, cur.model_copy(update={
+            "status": c.UploadStatus.checking, "bytes_received": got,
+            "message": "Primit; se verifică filmarea."}))
+        if os.environ.get("GREFIER_UPLOAD_PROCESS", "1") != "0":
+            up_store.spawn(view.root, upload_id)
+        return JSONResponse(status_code=202, content=up.model_dump(mode="json"))
+
+    @app.delete("/api/uploads/{upload_id}")
+    async def delete_upload(upload_id: str):
+        up = up_store.load(view.ev.conn, upload_id)
+        if up is None:
+            return error_response(404, "not_found", "Încărcarea nu există.", upload_id=upload_id)
+        if up.status == c.UploadStatus.added:
+            return error_response(409, "invalid_state", "Filmarea a devenit deja o cameră; "
+                                  "scoateți camera („Scoate camera”), nu încărcarea.",
+                                  source_id=up.source_id)
+        up_store.remove(view.ev.conn, upload_id)  # a check under way sees it gone and stops
+        if up.status in (c.UploadStatus.uploading, c.UploadStatus.refused,
+                         c.UploadStatus.same_picture):
+            import shutil
+            shutil.rmtree(up_store.upload_dir(view.root, upload_id), ignore_errors=True)
+        return {"upload_id": upload_id}
+
+    @app.delete("/api/sources/{source_id}")
+    async def delete_source(source_id: str):
+        """CONTRACT 0.15.0: the source leaves the evening; edits planned afterwards do
+        not use it; clips already made stay as they are."""
+        from engine.capture.evening import remove_source
+        try:
+            remove_source(view.ev, source_id)
+        except KeyError:
+            return error_response(404, "not_found", "Sursa nu există.", source_id=source_id)
+        except ValueError as exc:
+            return error_response(409, "invalid_state", str(exc), source_id=source_id)
+        return {"source_id": source_id}
+
     @app.get("/api/{name}")
     async def get_collection(name: str):
         if name in parts:
@@ -616,6 +736,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     "edits": view.edits_seq(),
                     "cost": st.cost.model_dump_json(),
                     "judged": len(db.get_meta(view.ev.conn, "judgements") or []),
+                    "events": up_store.events_seq(view.ev.conn),  # A12
                 }
             return st, cur
 
@@ -628,6 +749,12 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
                     if cur["src"].get(s.id) != s.model_dump_json():
                         cur["src"][s.id] = s.model_dump_json()
                         out.append(("source.updated", s.model_dump(mode="json")))
+                # A12: events written as they happen (uploads, a source removed)
+                for eseq, kind, data in up_store.events_after(view.ev.conn, cur["events"]):
+                    cur["events"] = eseq
+                    if kind == "source.removed":
+                        cur["src"].pop(data.get("source_id"), None)
+                    out.append((kind, data))
                 for r in view.ev.segments(after_rowid=cur["seg"]):
                     cur["seg"] = r["rowid"]
                     out.append(("segment.added", segment_model(r).model_dump(mode="json")))

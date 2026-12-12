@@ -111,7 +111,11 @@
     "quiet_face": 0.3,
     "wide_move_known": 0.6,
     "dense_role": 0.3,
-    "quiet_wide_bowed": 0.8
+    "quiet_wide_bowed": 0.8,
+    "local_clear_min": 0.12,
+    "local_tight": 0.8,
+    "local_tight_max_s": 4.5,
+    "local_tight_long": 3.0
   },
   "_vision": "A9T, decizia oamenilor de la 16:55: înainte de montajul unei faze, Claude (prin API) privește camerele: la fiecare every_s secunde (cel mult max_instants clipe) un cadru mic din fiecare cameră și fețele mărite (cel mult faces_per_frame). O singură cerere pe fază, păstrată cu faza. enabled=false (sau GREFIER_VISION=0) o oprește; fără cheie, cu GREFIER_NO_CALLS, peste plafon, la timeout_s sau la refuz decide măsura locală.",
   "vision": {

@@ -238,6 +238,7 @@ class Brain:
         snap = self.snap = snapshot(self.ev, self.rd, self.cfg)
         changed = self.det.update(snap)
         self._write(changed)
+        self._last_resort(snap)
         self._edit_ready(snap)
         if snap.markers:
             with db.write(self.ev.conn):
@@ -245,6 +246,27 @@ class Brain:
                                          [(i,) for i, _ in snap.markers])
         self._schedule(snap)
         return len(changed)
+
+    def _last_resort(self, snap: detect.Snapshot) -> None:
+        """A12: every source has ended and no automatic clip was queued (no edit, no
+        clip of a moment, no moment ready or still open): the strongest window of the
+        curve becomes one moment, with a line in the journal. Once per evening."""
+        if not snap.ended or os.environ.get("GREFIER_LAST_RESORT", "1") == "0" or \
+                db.get_meta(self.ev.conn, "last_resort"):
+            return
+        conn = self.ev.conn
+        if conn.execute("SELECT 1 FROM edits LIMIT 1").fetchone() or conn.execute(
+                "SELECT 1 FROM clips WHERE json_extract(data, '$.moment_id') IS NOT NULL "
+                "LIMIT 1").fetchone():
+            return
+        m = self.det.last_resort(snap)
+        if m is None:
+            return
+        self._write([m])
+        db.set_meta(conn, "last_resort", m.id)
+        span = f"{_clock(m.start_t)}–{_clock(m.end_t)}"
+        self._system(f"Seara s-a terminat fără nicio fază: aplicația taie ca clip de rezervă "
+                     f"fereastra {span}, unde curba e cea mai puternică ({m.id}).")
 
     # -------------------------------------------------------- the edit (A7)
     EDIT_RETRY_S = 5.0   # show clock between two tries of a failed edit
@@ -565,6 +587,11 @@ class Brain:
             else:
                 idle_since = None
             time.sleep(interval_s)
+
+
+def _clock(t: float) -> str:
+    m, s = divmod(max(0.0, float(t)), 60)
+    return f"{int(m)}:{int(s):02d}"
 
 
 def _span(item: dict) -> str:

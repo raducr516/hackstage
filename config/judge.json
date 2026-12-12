@@ -8,10 +8,11 @@
   "estimate_base_s": 8.0,
   "estimate_frame_s": 0.5,
   "extract_reserve_s": 1.5,
-  "max_frames": 16,
+  "max_frames": 18,
   "edge_margin_s": 0.4,
   "long_cut_s": 4.0,
-  "max_frames_per_cut": 2,
+  "max_frames_per_cut": 8,
+  "frame_every_s": 2.0,
   "weights": {
     "slate": 1.0,
     "face_cut": 1.0,
