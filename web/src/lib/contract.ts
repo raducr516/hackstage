@@ -1,10 +1,10 @@
-// Tipurile din CONTRACT.md, versiunea 0.3.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.6.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.3.0";
+export const CONTRACT_VERSION = "0.6.0";
 
 export type InputKind = "file" | "device" | "stream_url";
-export type Angle = "wide" | "medium" | "closeup" | "crowd" | "broadcast" | "unknown";
+export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
 export type Rights = "own" | "written_consent" | "organizer_preview";
 export type SyncState = "searching" | "locked" | "lost";
 export type CaptureState = "idle" | "starting" | "running" | "ended" | "failed" | "refused";
@@ -23,14 +23,17 @@ export interface Source {
   start_position_s: number; offset_s: number;
   /** raport ≥ 0, fără limită de sus (0.3.0); nu se afișează ca procent */
   sync_confidence: number;
-  sync_state: SyncState; avoid_regions: Region[]; capture_state: CaptureState;
+  sync_state: SyncState;
+  /** 0.4.0: sunetul acestei surse e ceasul serii; e `locked` de la pornire, cu încrederea 0 */
+  sync_reference?: boolean;
+  avoid_regions: Region[]; capture_state: CaptureState;
   width?: number | null; height?: number | null; fps?: number | null;
   has_audio: boolean; message: string; proxy_url?: string | null;
 }
 
 export interface Segment { source_id: string; index: number; start_t: number; end_t: number; file: string; track: "archive" | "proxy" | "audio" }
-export interface Shot { id: string; source_id: string; start_t: number; end_t: number; angle: Angle; confidence: number; thumbnail?: string | null }
-export interface JournalLine { seq: number; t: number; kind: JournalKind; source_id?: string | null; angle?: Angle | null; text: string; values: Record<string, number>; confidence: number }
+export interface Shot { id: string; source_id: string; start_t: number; end_t: number; angle: Angle; confidence: number; thumbnail?: string | null; open?: boolean }
+export interface JournalLine { seq: number; t: number; kind: JournalKind; source_id?: string | null; angle?: Angle | null; text: string; values: Record<string, number>; confidence: number; source_t?: number | null }
 export interface ScoreParts { hook: number; strength: number; clarity: number; reaction: number; quality: number }
 
 export interface Moment {
@@ -60,7 +63,7 @@ export interface Clip {
 }
 
 export interface Beats { source_id: string; window: { start_t: number; end_t: number }; tempo_bpm?: number | null; beats: number[]; downbeats: number[]; no_rhythm: { start_t: number; end_t: number }[] }
-export interface SignalSeries { name: string; unit: string; t0: number; dt: number; values: number[] }
+export interface SignalSeries { name: string; unit: string; t0: number; dt: number; values: number[]; source_id?: string | null }
 export interface Signals { series: SignalSeries[] }
 export interface ChatRequest { id: string; text: string; clip_id?: string | null; moment_id?: string | null; created_at: string }
 export interface ChatReply { request_id: string; text: string; action: "recut" | "restyle" | "retext" | "new_moment" | "none"; clip_id?: string | null; status: "working" | "done" | "failed"; created_at: string }

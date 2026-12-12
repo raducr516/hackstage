@@ -1,0 +1,209 @@
+{
+  "format": "grefier-truth/1",
+  "video": "proba-montata-provizorie.mp4",
+  "duration_s": 180.0132,
+  "made_by": "B3, exemplu din date (nu de la om)",
+  "note": "Exemplu. Tăieturile și unghiurile sunt cele din presets/proba-montata-provizorie.json (adevărul probei montate provizorii; rotunjite la cadru, exact ca în fișierul scris de tools.make_edited_probe). Fazele, vârfurile și tempoul sunt luate din fixtures/ (moments.json, beats.json), deci NU sunt adevărate pentru această filmare: servesc doar ca A5/A6 să aibă forma.",
+  "tempo_bpm": 128.0,
+  "tempo_note": "din fixtures/beats.json",
+  "shots": [
+    {
+      "start_s": 0.0,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 6.006,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 9.5095,
+      "angle": "closeup",
+      "source": "cam4"
+    },
+    {
+      "start_s": 11.2195,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 19.019,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 20.6039,
+      "angle": "closeup",
+      "source": "cam4"
+    },
+    {
+      "start_s": 24.9833,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 36.9953,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 41.4998,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 44.0023,
+      "angle": "closeup",
+      "source": "cam4"
+    },
+    {
+      "start_s": 50.0083,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 55.5138,
+      "angle": "wide",
+      "source": "cam4"
+    },
+    {
+      "start_s": 60.5188,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 62.1037,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 70.9876,
+      "angle": "closeup",
+      "source": "cam4"
+    },
+    {
+      "start_s": 73.9906,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 89.0056,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 92.5091,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 94.094,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 98.0146,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 106.4814,
+      "angle": "closeup",
+      "source": "cam4"
+    },
+    {
+      "start_s": 111.9869,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 113.6135,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 118.9939,
+      "angle": "closeup",
+      "source": "cam4"
+    },
+    {
+      "start_s": 126.0009,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 132.0069,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 140.0149,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 141.6832,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 145.9792,
+      "angle": "wide",
+      "source": "cam4"
+    },
+    {
+      "start_s": 157.9912,
+      "angle": "closeup",
+      "source": "cam3"
+    },
+    {
+      "start_s": 162.4957,
+      "angle": "wide",
+      "source": "cam1"
+    },
+    {
+      "start_s": 164.0806,
+      "angle": "closeup",
+      "source": "cam2"
+    },
+    {
+      "start_s": 170.0032,
+      "angle": "wide",
+      "source": "cam4"
+    },
+    {
+      "start_s": 176.5097,
+      "angle": "other",
+      "source": "cam1"
+    }
+  ],
+  "phases": [
+    {
+      "start_s": 78.0,
+      "peak_s": 92.0,
+      "end_s": 108.0,
+      "kind": "drop",
+      "strength": 3,
+      "note": "Drop-ul vine după o creștere lungă, iar publicul sare și strigă în aceeași secundă."
+    },
+    {
+      "start_s": 132.0,
+      "peak_s": 141.0,
+      "end_s": 150.0,
+      "kind": "singalong",
+      "strength": 2,
+      "note": "Publicul cântă refrenul singur, dar imaginea e mai slabă decât la drop."
+    }
+  ],
+  "crowd_peaks": [
+    {
+      "t_s": 92.0,
+      "note": "vârful fazei mom-0001"
+    },
+    {
+      "t_s": 141.0,
+      "note": "vârful fazei mom-0002"
+    }
+  ]
+}

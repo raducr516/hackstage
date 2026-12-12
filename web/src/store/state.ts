@@ -12,6 +12,16 @@ interface Store {
   link: Link;
   serverUrl: string;
   lastError: string | null;
+  /** clipul arătat în Program; null = cel mai nou clip gata sau de văzut */
+  selectedClipId: string | null;
+  /** faza selectată în cronologie (poate fi și una fără clip încă) */
+  selectedMomentId: string | null;
+  /** salt cerut în Program (clic pe un cadru din cronologie) */
+  programSeek: { clipId: string; offsetS: number; cutIndex: number | null; nonce: number } | null;
+  selectClip: (id: string | null) => void;
+  selectMoment: (id: string | null) => void;
+  seekProgram: (clipId: string, offsetS: number, cutIndex?: number | null) => void;
+  addLocalMarker: (t: number, text?: string) => void;
   setLink: (link: Link, error?: string | null) => void;
   apply: (ev: GrefierEvent) => void;
 }
@@ -26,18 +36,63 @@ function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
 }
 
 function mergeSignals(cur: Signals, inc: Signals): Signals {
-  // exemplu: seriile întregi; live: doar valorile noi, continuate de la t0
+  // Contract 0.5.0: fiecare serie nouă se lipește la seria cu același name și source_id,
+  // la poziția (t0 - t0_serie) / dt, păstrând istoricul și la suprapuneri sau goluri.
   const series = cur.series.slice();
   for (const s of inc.series) {
-    const i = series.findIndex((x) => x.name === s.name);
+    const i = series.findIndex((x) => x.name === s.name && (x.source_id ?? null) === (s.source_id ?? null));
     if (i < 0) { series.push(s); continue; }
     const old = series[i];
-    const expected = old.t0 + old.values.length * old.dt;
-    series[i] = Math.abs(s.t0 - expected) < old.dt / 2 && s.t0 > old.t0
-      ? { ...old, values: [...old.values, ...s.values] }
-      : s;
+    if (!s.values.length) continue;
+    if (!old.values.length || old.dt <= 0 || s.dt <= 0 || Math.abs(old.dt - s.dt) > 1e-6) {
+      series[i] = s;
+      continue;
+    }
+    const dt = old.dt;
+    const offset = Math.round((s.t0 - old.t0) / dt);
+    if (offset >= 0) {
+      const len = Math.max(old.values.length, offset + s.values.length);
+      const values = new Array<number>(len).fill(Number.NaN);
+      for (let k = 0; k < old.values.length; k++) values[k] = old.values[k];
+      for (let k = 0; k < s.values.length; k++) values[offset + k] = s.values[k];
+      series[i] = { ...old, values };
+    } else {
+      const shift = -offset;
+      const len = Math.max(s.values.length, shift + old.values.length);
+      const values = new Array<number>(len).fill(Number.NaN);
+      for (let k = 0; k < old.values.length; k++) values[shift + k] = old.values[k];
+      for (let k = 0; k < s.values.length; k++) values[k] = s.values[k];
+      series[i] = { ...old, t0: s.t0, values };
+    }
   }
   return { series };
+}
+
+/** Contract 0.4.0–0.6.0: un decalaj nou mută segmentele, semnalele, liniile de jurnal cu source_t
+ *  și bătăile sursei cu diferența; ordinea din jurnal rămâne după seq. */
+function applySource(state: State, src: Source): State {
+  const old = state.sources.find((x) => x.id === src.id);
+  const sources = upsert(state.sources, src, (x) => x.id);
+  const delta = old ? src.offset_s - old.offset_s : 0;
+  if (delta === 0) return { ...state, sources };
+  const segments = state.segments.map((g) => g.source_id === src.id
+    ? { ...g, start_t: g.start_t + delta, end_t: g.end_t + delta } : g);
+  // 0.5.0: seriile de semnale ale sursei se mută la fel (secvențele vin retrimise ca shot.updated)
+  const series = state.signals.series.map((x) => x.source_id === src.id ? { ...x, t0: x.t0 + delta } : x);
+  // 0.6.0: liniile de jurnal ale sursei care au source_t se mută pe loc (păstrând ordinea după seq)
+  const journal = state.journal.map((j) => (j.source_id === src.id && j.source_t != null)
+    ? { ...j, t: j.t + delta } : j);
+  // 0.6.0: bătăile sursei se mută cu diferența până la următorul beats.updated
+  const beats = state.beats.map((b) => b.source_id === src.id
+    ? {
+      ...b,
+      window: { start_t: b.window.start_t + delta, end_t: b.window.end_t + delta },
+      beats: b.beats.map((t) => t + delta),
+      downbeats: b.downbeats.map((t) => t + delta),
+      no_rhythm: b.no_rhythm.map((nr) => ({ start_t: nr.start_t + delta, end_t: nr.end_t + delta })),
+    }
+    : b);
+  return { ...state, sources, segments, signals: { series }, journal, beats };
 }
 
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
@@ -46,9 +101,10 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
   const d = ev.data;
   switch (ev.type) {
     case "clock": return { ...state, clock: d as ShowClock };
-    case "source.updated": return { ...state, sources: upsert(state.sources, d as Source, (x) => x.id) };
+    case "source.updated": return applySource(state, d as Source);
     case "segment.added": return { ...state, segments: [...state.segments, d as Segment] };
-    case "shot.added": return { ...state, shots: upsert(state.shots, d as Shot, (x) => x.id) };
+    case "shot.added":
+    case "shot.updated": return { ...state, shots: upsert(state.shots, d as Shot, (x) => x.id) };
     case "journal.appended": {
       const line = d as JournalLine;
       if (state.journal.some((j) => j.seq === line.seq)) return state;
@@ -76,6 +132,44 @@ export const useGrefier = create<Store>((set) => ({
   link: "connecting",
   serverUrl,
   lastError: null,
+  selectedClipId: null,
+  selectedMomentId: null,
+  programSeek: null,
+  selectClip: (id) => set((s) => {
+    const clip = id ? s.state?.clips.find((c) => c.id === id) : null;
+    return { selectedClipId: id, selectedMomentId: clip?.moment_id ?? null, programSeek: null };
+  }),
+  selectMoment: (id) => set((s) => {
+    if (!id) return { selectedMomentId: null };
+    const clip = s.state?.clips.find((c) => c.moment_id === id);
+    return clip
+      ? { selectedMomentId: id, selectedClipId: clip.id, programSeek: null }
+      : { selectedMomentId: id };
+  }),
+  seekProgram: (clipId, offsetS, cutIndex = null) => set((s) => {
+    const clip = s.state?.clips.find((c) => c.id === clipId) ?? null;
+    return {
+      selectedClipId: clipId,
+      selectedMomentId: clip?.moment_id ?? null,
+      programSeek: { clipId, offsetS: Math.max(0, offsetS), cutIndex, nonce: (s.programSeek?.nonce ?? 0) + 1 },
+    };
+  }),
+  addLocalMarker: (t, text = "Asta!") => set((s) => {
+    if (!s.state) return s;
+    const maxSeq = s.state.journal.reduce((acc, j) => Math.max(acc, j.seq), 100000);
+    const line: JournalLine = {
+      seq: maxSeq + 1,
+      t,
+      kind: "marker",
+      source_id: null,
+      angle: null,
+      text,
+      values: {},
+      confidence: 1,
+      source_t: null,
+    };
+    return { state: { ...s.state, journal: [...s.state.journal, line] } };
+  }),
   setLink: (link, error = null) => set({ link, lastError: error }),
   apply: (ev) => {
     if (ev.type === "error") {
@@ -83,6 +177,38 @@ export const useGrefier = create<Store>((set) => ({
       set({ lastError: body.message ?? "eroare" });
       return;
     }
-    set((s) => ({ state: reduce(s.state, ev) }));
+    set((s) => {
+      const next = reduce(s.state, ev);
+      // seară nouă (alt started_at): selecția veche nu mai înseamnă nimic
+      const fresh = ev.type === "hello" && !!s.state && !!next && s.state.clock.started_at !== next.clock.started_at;
+      return fresh ? { state: next, selectedClipId: null, selectedMomentId: null, programSeek: null } : { state: next };
+    });
   },
 }));
+
+// poziția vie a <video> din Program (fără re-render React la fiecare cadru video)
+export interface ProgramPlayback { clipId: string | null; currentTime: number | null; playing: boolean }
+let programPlayback: ProgramPlayback = { clipId: null, currentTime: null, playing: false };
+const playbackListeners = new Set<() => void>();
+
+export function getProgramPlayback(): ProgramPlayback {
+  return programPlayback;
+}
+
+export function setProgramPlayback(clipId: string | null, currentTime: number | null, playing: boolean) {
+  if (
+    programPlayback.clipId === clipId &&
+    programPlayback.currentTime === currentTime &&
+    programPlayback.playing === playing
+  ) return;
+  programPlayback = { clipId, currentTime, playing };
+  for (const fn of playbackListeners) fn();
+}
+
+export function subscribeProgramPlayback(fn: () => void): () => void {
+  playbackListeners.add(fn);
+  return () => { playbackListeners.delete(fn); };
+}
+
+// testele e2e citesc și împing evenimente prin depozit (doar în dev)
+if (import.meta.env.DEV) (window as unknown as { __grefier: typeof useGrefier }).__grefier = useGrefier;

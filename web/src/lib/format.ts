@@ -25,3 +25,39 @@ export function num(x: number, digits = 1): string {
 export function usd(x: number): string {
   return `${num(x, 2)} $`;
 }
+
+/** Timpul scurs de la detectarea unei faze (secunde), fără valori absurde pe modul exemplu. */
+export function momentElapsedSeconds(
+  createdAt: string,
+  peakT: number,
+  clock: { mode: "example" | "live"; now_t: number; started_at: string },
+  realNowMs = Date.now(),
+): number {
+  const createdMs = Date.parse(createdAt);
+  const startedMs = Date.parse(clock.started_at);
+  const eveningNowMs = Number.isFinite(startedMs) ? startedMs + clock.now_t * 1000 : Number.NaN;
+
+  if (clock.mode === "live" && Number.isFinite(createdMs)) {
+    const realDiff = (realNowMs - createdMs) / 1000;
+    if (realDiff >= -5 && realDiff < 86400) return Math.max(0, realDiff);
+  }
+  if (Number.isFinite(eveningNowMs) && Number.isFinite(createdMs)) {
+    const evDiff = (eveningNowMs - createdMs) / 1000;
+    if (evDiff >= -5 && evDiff < 86400) return Math.max(0, evDiff);
+  }
+  return Math.max(0, clock.now_t - peakT);
+}
+
+/** Format scurt al timpului scurs: „acum 12 s”, „acum 1m 24s”, „acum 1h 05m”. */
+export function elapsedLabel(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `acum ${s} s`;
+  if (s < 3600) {
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `acum ${m}m ${String(rem).padStart(2, "0")}s`;
+  }
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `acum ${h}h ${String(m).padStart(2, "0")}m`;
+}

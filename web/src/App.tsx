@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { LinkBanner, TopBar } from "@/components/TopBar";
 import { EmptySpace } from "@/pages/Empty";
 import { Phone } from "@/pages/Phone";
+import { Montaj } from "@/pages/montaj/Montaj";
 import { connect } from "@/lib/live";
 
 function Workspace() {
@@ -20,7 +21,7 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Workspace />}>
-        <Route path="/montaj" element={<EmptySpace title="Montaj" block="B1" />} />
+        <Route path="/montaj" element={<Montaj />} />
         <Route path="/detectare" element={<EmptySpace title="Detectare" block="B10" />} />
         <Route path="/subtitrari" element={<EmptySpace title="Subtitrări" block="B9" />} />
         <Route path="/livrare" element={<EmptySpace title="Livrare" block="B11" />} />
