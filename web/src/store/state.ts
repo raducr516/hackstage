@@ -22,11 +22,23 @@ interface Store {
   selectedMomentId: string | null;
   /** marcaje locale (modul exemplu / fallback); separate de state.journal ca să nu afecteze seq */
   localMarkers: LocalMarker[];
-  /** salt cerut în Program (clic pe un cadru din cronologie) */
-  programSeek: { clipId: string; offsetS: number; cutIndex: number | null; nonce: number } | null;
+  /** salt cerut în Program (clic pe un cadru din cronologie sau din „De ce așa”) */
+  programSeek: {
+    clipId: string | null;
+    editId?: string | null;
+    offsetS: number;
+    cutIndex: number | null;
+    nonce: number;
+    focusTimeline?: boolean;
+  } | null;
   selectClip: (id: string | null) => void;
   selectMoment: (id: string | null) => void;
-  seekProgram: (clipId: string, offsetS: number, cutIndex?: number | null) => void;
+  seekProgram: (
+    clipId: string | null,
+    offsetS: number,
+    cutIndex?: number | null,
+    opts?: { editId?: string | null; focusTimeline?: boolean },
+  ) => void;
   addLocalMarker: (t: number, text?: string) => void;
   setLink: (link: Link, error?: string | null) => void;
   apply: (ev: GrefierEvent) => void;
@@ -148,17 +160,28 @@ export const useGrefier = create<Store>((set) => ({
   }),
   selectMoment: (id) => set((s) => {
     if (!id) return { selectedMomentId: null };
-    const clip = s.state?.clips.find((c) => c.moment_id === id);
+    const matching = s.state?.clips.filter((c) => c.moment_id === id) ?? [];
+    const viewable = matching.filter((c) => c.status !== "rendering" && c.status !== "rejected");
+    const clip = viewable[viewable.length - 1] ?? matching[matching.length - 1] ?? null;
     return clip
       ? { selectedMomentId: id, selectedClipId: clip.id, programSeek: null }
-      : { selectedMomentId: id };
+      : { selectedMomentId: id, programSeek: null };
   }),
-  seekProgram: (clipId, offsetS, cutIndex = null) => set((s) => {
-    const clip = s.state?.clips.find((c) => c.id === clipId) ?? null;
+  seekProgram: (clipId, offsetS, cutIndex = null, opts) => set((s) => {
+    const clip = clipId ? s.state?.clips.find((c) => c.id === clipId) ?? null : null;
+    const editId = opts?.editId ?? clip?.edit_id ?? null;
+    const edit = editId ? s.state?.edits.find((e) => e.id === editId) ?? null : null;
     return {
       selectedClipId: clipId,
-      selectedMomentId: clip?.moment_id ?? null,
-      programSeek: { clipId, offsetS: Math.max(0, offsetS), cutIndex, nonce: (s.programSeek?.nonce ?? 0) + 1 },
+      selectedMomentId: clip?.moment_id ?? edit?.moment_id ?? (clipId ? null : s.selectedMomentId),
+      programSeek: {
+        clipId,
+        editId,
+        offsetS: Math.max(0, offsetS),
+        cutIndex,
+        nonce: (s.programSeek?.nonce ?? 0) + 1,
+        focusTimeline: opts?.focusTimeline,
+      },
     };
   }),
   addLocalMarker: (t, text = "Asta!") => set((s) => {
@@ -186,6 +209,19 @@ export const useGrefier = create<Store>((set) => ({
         const m = ev.data as Moment;
         if (m.status !== "dropped" && m.status !== "expired") {
           return { state: next, selectedMomentId: m.id };
+        }
+      }
+      if (ev.type === "clip.created") {
+        const c = ev.data as Clip;
+        if (c.status === "ready" || c.status === "review") {
+          return { state: next, selectedClipId: c.id, selectedMomentId: c.moment_id ?? null, programSeek: null };
+        }
+      }
+      if (ev.type === "clip.updated") {
+        const c = ev.data as Clip;
+        const prev = s.state?.clips.find((x) => x.id === c.id);
+        if (prev?.status === "rendering" && (c.status === "ready" || c.status === "review")) {
+          return { state: next, selectedClipId: c.id, selectedMomentId: c.moment_id ?? null, programSeek: null };
         }
       }
       return { state: next };

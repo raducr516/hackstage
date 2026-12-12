@@ -3,7 +3,7 @@ import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGrefier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { createMarker, mediaUrl } from "@/lib/api";
-import { activeMoment, ANGLE_LABEL, momentTitle } from "@/lib/derive";
+import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -118,19 +118,37 @@ export function TimelinePanel() {
     return viewable[viewable.length - 1] ?? clips[clips.length - 1] ?? null;
   }, [clips, selectedClipId]);
 
-  const edit = useMemo(
-    () => (edits && clip?.edit_id ? edits.find((e) => e.id === clip.edit_id) ?? null : null),
-    [edits, clip],
-  );
+  const edit = useMemo(() => {
+    if (!edits) return null;
+    if (clip?.edit_id) {
+      const fromClip = edits.find((e) => e.id === clip.edit_id);
+      if (fromClip) return fromClip;
+    }
+    const m = activeMoment(moments ? { moments } : null, selectedMomentId);
+    if (!m) return null;
+    const matches = edits.filter((e) => e.moment_id === m.id);
+    return matches[matches.length - 1] ?? null;
+  }, [edits, clip, moments, selectedMomentId]);
 
   const [mode, setMode] = useState<Mode>("evening");
-  const effectiveMode: Mode = mode === "clip" && !clip ? "evening" : mode;
+  const effectiveMode: Mode = mode === "clip" && !clip && !edit ? "evening" : mode;
   const activeMomentId = useMemo(
     () => activeMoment(moments ? { moments } : null, selectedMomentId)?.id ?? null,
     [moments, selectedMomentId],
   );
-  const selectedCutId = clip && edit && programSeek?.clipId === clip.id && programSeek.cutIndex != null
+  const selectedCutId = edit && programSeek && programSeek.cutIndex != null && (
+    (clip && programSeek.clipId === clip.id) || programSeek.editId === edit.id
+  )
     ? `${edit.id}#${programSeek.cutIndex}` : null;
+
+  // La clic pe un rând din „De ce așa”, comutăm automat Cronologia pe „Clipul” ca evidențierea cadrului să fie vizibilă
+  const seekNonce = programSeek?.nonce ?? 0;
+  const seekFocusTimeline = !!programSeek?.focusTimeline;
+  useEffect(() => {
+    if (seekNonce > 0 && seekFocusTimeline && (clip || edit)) {
+      setMode("clip");
+    }
+  }, [seekNonce, seekFocusTimeline, clip, edit]);
 
   const scene = useMemo<Scene | null>(() => {
     if (!hasState || !shots || !moments || !journal || !signals || !beats || !sources) return null;
@@ -257,12 +275,16 @@ export function TimelinePanel() {
     const playhead = effectiveMode === "clip"
       ? (clip && pb.clipId === clip.id && pb.currentTime != null
         ? scene.start + pb.currentTime
-        : clip && programSeek?.clipId === clip.id
+        : programSeek && ((clip && programSeek.clipId === clip.id) || (edit && programSeek.editId === edit.id))
           ? scene.start + programSeek.offsetS
           : nowT >= scene.start && nowT <= scene.end
             ? nowT
             : scene.start)
       : nowT;
+    const liveCutIdx = effectiveMode === "clip" && edit && clip && pb.clipId === clip.id && pb.currentTime != null && pb.playing
+      ? cutIndexAt(edit, pb.currentTime)
+      : null;
+    const highlightedCutId = liveCutIdx != null && edit ? `${edit.id}#${liveCutIdx}` : selectedCutId;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -274,11 +296,11 @@ export function TimelinePanel() {
       playhead,
       hoverId: hoverIdRef.current,
       selectedMomentId: activeMomentId,
-      selectedCutId,
+      selectedCutId: highlightedCutId,
       thumb,
     });
     ctx.restore();
-  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, programSeek, activeMomentId, selectedCutId]);
+  }, [scene, hasState, clockMode, size.w, canvasH, rows, effectiveMode, clip, edit, programSeek, activeMomentId, selectedCutId]);
 
   useEffect(() => {
     drawNowRef.current = drawNow;
@@ -561,7 +583,7 @@ export function TimelinePanel() {
               Seara
             </button>
             <button type="button" role="tab" aria-selected={effectiveMode === "clip"} data-testid="timeline-mode-clip"
-              disabled={!clip} onClick={() => setMode("clip")}
+              disabled={!clip && !edit} onClick={() => setMode("clip")}
               className={cn("border-l border-rule px-3 py-1 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                 effectiveMode === "clip"
                   ? "bg-accent/20 text-accent ring-1 ring-inset ring-accent/60"
