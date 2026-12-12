@@ -2,7 +2,7 @@
 import { create } from "zustand";
 import type {
   Beats, ChatReply, ChatRequest, Clip, Cost, Edit, Figures, GrefierEvent, JournalLine, Moment, ProcessStatus,
-  Segment, Shot, ShowClock, Signals, Source, State,
+  Segment, Shot, ShowClock, Signals, Source, State, Upload, UploadProgress,
 } from "@/lib/contract";
 
 export type Link = "connecting" | "open" | "closed";
@@ -156,7 +156,10 @@ function applySource(state: State, src: Source): State {
 }
 
 export function reduce(state: State | null, ev: GrefierEvent): State | null {
-  if (ev.type === "hello") return ev.data as State;
+  if (ev.type === "hello") {
+    const incoming = ev.data as State;
+    return { ...incoming, uploads: incoming.uploads ?? [] };
+  }
   if (!state) return state;
   const d = ev.data;
   switch (ev.type) {
@@ -185,6 +188,25 @@ export function reduce(state: State | null, ev: GrefierEvent): State | null {
     case "cost.updated": return { ...state, cost: d as Cost };
     case "process.updated": return { ...state, processes: upsert(state.processes, d as ProcessStatus, (x) => x.name) };
     case "figures.updated": return { ...state, figures: d as Figures };
+    case "upload.created":
+    case "upload.updated":
+    case "upload.aligned":
+    case "upload.same_picture":
+    case "upload.refused": {
+      const u = d as Upload;
+      return { ...state, uploads: upsert(state.uploads ?? [], u, (x) => x.id) };
+    }
+    case "upload.progress": {
+      const p = d as UploadProgress;
+      const list = state.uploads ?? [];
+      if (!list.some((x) => x.id === p.upload_id)) return state;
+      return {
+        ...state,
+        uploads: list.map((x) => (x.id === p.upload_id
+          ? { ...x, bytes_received: p.bytes_received, bytes_total: p.bytes_total ?? x.bytes_total }
+          : x)),
+      };
+    }
     default: return state;
   }
 }

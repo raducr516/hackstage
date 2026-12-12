@@ -1,7 +1,7 @@
-// Tipurile din CONTRACT.md, versiunea 0.10.0 (sursa: engine/core/contract.py).
+// Tipurile din CONTRACT.md, versiunea 0.12.0 (sursa: engine/core/contract.py).
 // Le schimbă doar A; B le copiază aici când se schimbă contractul.
 
-export const CONTRACT_VERSION = "0.10.0";
+export const CONTRACT_VERSION = "0.12.0";
 
 export type InputKind = "file" | "device" | "stream_url";
 export type Angle = "wide" | "medium" | "closeup" | "crowd" | "aerial" | "other" | "broadcast" | "unknown";
@@ -15,6 +15,8 @@ export type ClipStatus = "rendering" | "ready" | "review" | "approved" | "reject
 export type CostMode = "local" | "recorded" | "live";
 export type ProcessName = "capture" | "analysis" | "brain" | "render" | "server";
 export type ProcessState = "idle" | "running" | "stopped" | "failed";
+export type UploadOrigin = "desktop" | "phone";
+export type UploadStatus = "uploading" | "checking" | "aligning" | "aligned" | "same_picture" | "refused" | "added";
 
 export interface Region { kind: "promo_band" | "logo" | "other"; x: number; y: number; w: number; h: number; label: string }
 
@@ -59,6 +61,8 @@ export interface Cut {
   source_id: string; start_t: number; end_t: number; angle: Angle; beats: number;
   borrowed: boolean; crop: CropKey[]; visibility: number; reason: string;
   picture_start_t?: number | null; offset_s?: number | null;
+  /** 0.11.0 (A9): camera virtuală (încadrare mai strânsă a aceluiași cadru) */
+  virtual?: boolean; zoom?: number;
 }
 export interface Edit { id: string; moment_id: string; profile_id: string; tempo_bpm?: number | null; clip_start_t: number; clip_end_t: number; audio_source_id: string; cuts: Cut[] }
 
@@ -94,12 +98,65 @@ export interface Figures {
   clips_ready: number; clips_review: number; clips_approved: number;
   journal_lag_s?: number | null; median_clip_latency_s?: number | null; median_render_s?: number | null;
 }
-export interface ShowClock { mode: "example" | "live"; now_t: number; speed: number; started_at: string }
+export interface ShowClock {
+  mode: "example" | "live";
+  now_t: number;
+  speed: number;
+  started_at: string;
+  /** 0.12.0 (A9T): numele serii (din preset); null când nu a pornit nicio seară */
+  name?: string | null;
+}
+
+/** 0.12.0 (secțiunea 10, planificat pentru A12): unghi adăugat sau filmare de pe telefon */
+export interface Upload {
+  id: string;
+  origin: UploadOrigin;
+  file_name: string;
+  name: string;
+  angle: Angle;
+  rights: Rights;
+  bytes_total?: number | null;
+  bytes_received: number;
+  status: UploadStatus;
+  duration_s?: number | null;
+  start_t?: number | null;
+  end_t?: number | null;
+  offset_s?: number | null;
+  confidence?: number | null;
+  same_as_source_id?: string | null;
+  similarity?: number | null;
+  source_id?: string | null;
+  message: string;
+  created_at: string;
+}
+
+export interface UploadProgress {
+  upload_id: string;
+  bytes_received: number;
+  bytes_total?: number | null;
+}
+
+export interface UploadRequest {
+  origin: UploadOrigin;
+  file_name: string;
+  bytes_total: number;
+  name?: string | null;
+  angle?: Angle;
+  rights?: Rights | null;
+}
+
+export interface UploadAccepted {
+  upload_id: string;
+  put_url: string;
+  max_bytes: number;
+}
 
 export interface State {
   contract_version: string; clock: ShowClock; sources: Source[]; segments: Segment[]; shots: Shot[];
   journal: JournalLine[]; moments: Moment[]; edits: Edit[]; clips: Clip[]; profiles: Profile[];
   beats: Beats[]; signals: Signals; chat: Chat; cost: Cost; processes: ProcessStatus[]; figures: Figures;
+  /** 0.12.0 (A12): încărcările de unghiuri noi / filmări de pe telefon; listă goală până la A12 */
+  uploads?: Upload[];
 }
 
 export interface ErrorBody { code: string; message: string; details?: unknown }
@@ -113,4 +170,13 @@ export const RIGHTS_LABEL: Record<Rights, string> = {
 };
 export const PROCESS_LABEL: Record<ProcessName, string> = {
   capture: "captura", analysis: "analiza", brain: "creierul", render: "randarea", server: "serverul",
+};
+export const UPLOAD_STATUS_LABEL: Record<UploadStatus, string> = {
+  uploading: "se încarcă",
+  checking: "se verifică",
+  aligning: "se aliniază",
+  aligned: "aliniat",
+  same_picture: "aceeași imagine",
+  refused: "refuzat",
+  added: "adăugat",
 };

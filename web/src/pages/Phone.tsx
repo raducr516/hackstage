@@ -2,12 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, Check, ChevronDown, ChevronUp, Download, Film, Flame, Loader2, Lock,
-  MessageSquare, Play, Send, Sparkles, Volume2, VolumeX, X,
+  MessageSquare, Play, Send, Sparkles, Upload, Volume2, VolumeX, X,
 } from "lucide-react";
 import { useGrefier } from "@/store/state";
 import { approveClip, createMarker, isServerUrl, mediaUrl, rejectClip, sendChat } from "@/lib/api";
 import { connect } from "@/lib/live";
 import { StatusBadge } from "@/components/StatusBadge";
+import { PhoneUploadDrawer } from "@/components/PhoneUploadDrawer";
 import {
   CLIP_STATUS_LABEL, clipMoment, momentTitle, RIGHTS_SHORT, STATUS_TONE,
 } from "@/lib/derive";
@@ -892,6 +893,7 @@ export function Phone() {
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   // Notificare „Clip nou gata” când intră un clip ready/review în timp ce utilizatorul e pe alt clip.
   const seenReadyRef = useRef<Set<string> | null>(null);
@@ -1301,7 +1303,7 @@ export function Phone() {
           type="button"
           data-testid="phone-asta-btn"
           onClick={handleAsta}
-          className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#f97316] px-4 text-base font-extrabold text-accent-ink shadow-md ring-1 ring-inset ring-[#fdba74]/50 active:scale-[0.98]"
+          className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#f97316] px-3.5 text-base font-extrabold text-accent-ink shadow-md ring-1 ring-inset ring-[#fdba74]/50 active:scale-[0.98]"
         >
           <Flame className="size-5 shrink-0" />
           <span>Asta!</span>
@@ -1309,11 +1311,23 @@ export function Phone() {
 
         <button
           type="button"
+          data-testid="phone-upload-open"
+          onClick={() => setUploadOpen(true)}
+          aria-label="Trimite o filmare"
+          title="Trimite o filmare"
+          className="flex min-h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rule bg-panel px-3 text-sm font-bold text-ink hover:border-accent/60 hover:text-accent active:scale-[0.98]"
+        >
+          <Upload className="size-4 shrink-0 text-accent" />
+          <span>Filmare</span>
+        </button>
+
+        <button
+          type="button"
           data-testid="phone-chat-open"
           onClick={() => setChatOpen(true)}
-          className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-rule bg-panel px-3.5 text-left text-sm text-ink-soft hover:border-accent/50 hover:text-ink"
+          className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-rule bg-panel px-3 text-left text-sm text-ink-soft hover:border-accent/50 hover:text-ink"
         >
-          <span className="truncate">Spune-i lui Grefier ce vrei…</span>
+          <span className="truncate">Chat…</span>
           <span className="relative flex shrink-0 items-center">
             <MessageSquare className="size-4 text-ink-muted" />
             {chatCount > 0 && (
@@ -1335,6 +1349,9 @@ export function Phone() {
         activeClip={activeClip}
         onJumpToClip={(id) => scrollToClip(id, "smooth")}
       />
+
+      {/* Sertarul „Trimite o filmare” (B11, contract 0.12.0 §10) */}
+      <PhoneUploadDrawer open={uploadOpen} onClose={() => setUploadOpen(false)} />
     </main>
   );
 }

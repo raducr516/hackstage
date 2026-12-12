@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { LinkBanner, TopBar } from "@/components/TopBar";
-import { EmptySpace } from "@/pages/Empty";
+import { Livrare } from "@/pages/Livrare";
+import { Setari } from "@/pages/Setari";
 import { Phone } from "@/pages/Phone";
 import { Detectare } from "@/pages/detectare/Detectare";
 import { Subtitrari } from "@/pages/Subtitrari";
@@ -27,16 +28,9 @@ export default function App() {
         <Route path="/montaj" element={<Montaj />} />
         <Route path="/detectare" element={<Detectare />} />
         <Route path="/subtitrari" element={<Subtitrari />} />
+        <Route path="/livrare" element={<Livrare />} />
+        <Route path="/setari" element={<Setari />} />
         <Route path="/cifre" element={<Cifre />} />
-        <Route
-          path="/livrare"
-          element={
-            <EmptySpace
-              title="Livrare"
-              description="Coada de clipuri pe stări, etichetele de drepturi, pachetul serii și legătura pentru telefon."
-            />
-          }
-        />
       </Route>
       <Route path="/telefon" element={<Phone />} />
       <Route path="*" element={<Navigate to="/montaj" replace />} />

@@ -1,6 +1,8 @@
 // Comenzile către server (contract §5). Erorile au corpul {error: {code, message}}.
 import { serverUrl } from "@/store/state";
-import type { ChatRequest, Clip, SubtitleCue } from "@/lib/contract";
+import type {
+  ChatRequest, Clip, CostMode, ProfileRules, SubtitleCue, Upload, UploadAccepted, UploadRequest,
+} from "@/lib/contract";
 import { getActivePhoneKey } from "@/lib/phoneLink";
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -189,3 +191,164 @@ export const updateClipTexts = (id: string, body: ClipTextsPayload, signal?: Abo
 /** Schimbă stilul unui clip (propunere A10: POST /api/clips/<id>/style). */
 export const updateClipStyle = (id: string, styleId: string, signal?: AbortSignal) =>
   postClipUpdate(`/api/clips/${encodeURIComponent(id)}/style`, { style_id: styleId }, signal);
+
+/** Pornește o încărcare nouă (contract 0.12.0 §10: POST /api/uploads).
+ *  Fără succes fictiv când ruta lipsește: 404/405 aruncă o eroare clară în română. */
+export async function createUpload(body: UploadRequest, signal?: AbortSignal): Promise<UploadAccepted> {
+  let res: Response;
+  try {
+    res = await fetch(serverUrl.replace(/\/$/, "") + "/api/uploads", {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      throw signal?.reason ?? err;
+    }
+    throw new Error("Serverul nu răspunde.");
+  }
+  const data = await readJson(res, signal);
+  if (res.ok && data && typeof data === "object") {
+    const rec = data as Partial<UploadAccepted>;
+    if (typeof rec.upload_id === "string" && typeof rec.put_url === "string") {
+      return {
+        upload_id: rec.upload_id,
+        put_url: rec.put_url,
+        max_bytes: typeof rec.max_bytes === "number" ? rec.max_bytes : 4 * 1024 * 1024 * 1024,
+      };
+    }
+  }
+  const err = errorBody(data);
+  if (res.status === 404 || res.status === 405) {
+    throw new Error("Trimiterea de filmări și unghiuri noi nu este pornită încă pe server.");
+  }
+  if (res.status === 413) {
+    throw new Error(err.message ?? "Fișierul este prea mare pentru limita acceptată de server.");
+  }
+  if (res.status === 409) {
+    throw new Error(err.message ?? "Nu rulează nicio seară în care să fie adăugat unghiul.");
+  }
+  throw new Error(err.message ?? "Serverul a refuzat cererea de încărcare.");
+}
+
+/** Trimite octeții fișierului video (contract 0.12.0 §10: PUT /api/uploads/<id>/file). */
+export function uploadFileBytes(
+  putUrl: string,
+  file: Blob,
+  onProgress?: (loaded: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<Upload> {
+  const fullUrl = /^https?:/.test(putUrl) ? putUrl : serverUrl.replace(/\/$/, "") + putUrl;
+  return new Promise<Upload>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", fullUrl, true);
+    const headers = authHeaders({ "content-type": "application/octet-stream" });
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+
+    const onAbort = () => {
+      xhr.abort();
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    xhr.upload.onprogress = (ev) => {
+      if (onProgress) onProgress(ev.loaded, ev.lengthComputable ? ev.total : file.size);
+    };
+    xhr.onerror = () => {
+      signal?.removeEventListener("abort", onAbort);
+      reject(new Error("Legătura s-a întrerupt în timpul trimiterii fișierului."));
+    };
+    xhr.onload = () => {
+      signal?.removeEventListener("abort", onAbort);
+      let parsed: unknown = null;
+      try {
+        parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        parsed = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && parsed && typeof parsed === "object") {
+        resolve(parsed as Upload);
+        return;
+      }
+      const err = errorBody(parsed);
+      if (xhr.status === 404 || xhr.status === 405) {
+        reject(new Error(err.message ?? "Trimiterea fișierului nu este pornită încă pe server."));
+        return;
+      }
+      if (xhr.status === 413) {
+        reject(new Error(err.message ?? "Fișierul depășește limita de mărime a serverului."));
+        return;
+      }
+      if (xhr.status === 409) {
+        reject(new Error(err.message ?? "Fișierul a fost deja primit sau încărcarea a fost închisă."));
+        return;
+      }
+      reject(new Error(err.message ?? "Fișierul nu a putut fi primit de server."));
+    };
+    xhr.send(file);
+  });
+}
+
+export type SettingsApplyResult =
+  | { kind: "applied" }
+  | { kind: "unsupported"; message: string };
+
+async function postSettings(
+  path: string,
+  body: unknown,
+  unsupportedMessage: string,
+  signal?: AbortSignal,
+): Promise<SettingsApplyResult> {
+  let res: Response;
+  try {
+    res = await fetch(serverUrl.replace(/\/$/, "") + path, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+      throw signal?.reason ?? err;
+    }
+    throw new Error("Serverul nu răspunde.");
+  }
+  const data = await readJson(res, signal);
+  if (res.ok) return { kind: "applied" };
+  const err = errorBody(data);
+  if (res.status === 404 || res.status === 405) {
+    return { kind: "unsupported", message: unsupportedMessage };
+  }
+  throw new Error(err.message ?? "Serverul a respins modificarea.");
+}
+
+/** Aplică profilul și stilul pe server (rută planificată; fără aplicare falsă când serverul nu o acceptă). */
+export const applyProfileSettings = (
+  profileId: string,
+  body: { rules: ProfileRules; style_id?: string | null },
+  signal?: AbortSignal,
+) =>
+  postSettings(
+    `/api/profiles/${encodeURIComponent(profileId)}`,
+    body,
+    "Serverul nu permite încă schimbarea profilului din interfață. Valorile active ale motorului rămân neschimbate.",
+    signal,
+  );
+
+/** Aplică plafonul și modul de cost pe server (rută planificată; fără aplicare falsă când serverul nu o acceptă). */
+export const applyCostSettings = (
+  body: { mode: CostMode; cap_total_usd: number; cap_hour_usd: number },
+  signal?: AbortSignal,
+) =>
+  postSettings(
+    "/api/cost",
+    body,
+    "Serverul nu permite încă schimbarea modului sau a plafonului de cost din interfață. Valorile active ale motorului rămân neschimbate.",
+    signal,
+  );
