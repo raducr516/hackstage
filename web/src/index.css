@@ -1,0 +1,30 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo";
+
+/* Tema din schița „Montaj”: gri închis, un singur accent galben, text alb-gri. */
+@theme {
+  --font-sans: "Archivo Variable", Arial, Helvetica, sans-serif;
+  --color-bg: #121212;
+  --color-panel: #1c1c1c;
+  --color-panel-2: #262626;
+  --color-rule: #333333;
+  --color-ink: #f0efec;
+  --color-ink-soft: #c9c7c2;
+  --color-ink-muted: #9a9893;
+  --color-accent: #f2d24b;
+  --color-accent-ink: #1a1600;
+  --color-ok: #7fc97f;
+  --color-warn: #f2a33a;
+  --color-bad: #ff5b3a;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+.tabular { font-variant-numeric: tabular-nums; }
