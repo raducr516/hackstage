@@ -5,7 +5,7 @@
     "profile_id": "label",
     "tempo_bpm": 128.0,
     "clip_start_t": 78.0,
-    "clip_end_t": 109.875,
+    "clip_end_t": 108.0,
     "audio_source_id": "src-wide",
     "cuts": [
       {
@@ -178,10 +178,10 @@
       },
       {
         "start_t": 96.75,
-        "end_t": 98.625,
+        "end_t": 100.5,
         "source_id": "src-wide",
         "angle": "medium",
-        "beats": 4.0,
+        "beats": 8.0,
         "borrowed": false,
         "crop": [
           {
@@ -197,63 +197,35 @@
             "w": 0.2409
           },
           {
-            "t": 98.625,
+            "t": 100.5,
             "cx": 0.66,
             "cy": 0.39,
             "w": 0.2409
           }
         ],
         "visibility": 1.0,
-        "reason": "finalul, după vârf: planul mediu, o încadrare mai strânsă a aceluiași cadru din „Camera largă” (camera virtuală, ×1,31, mărire 3,5×); o singură cameră: fără ea ar rămâne același cadru",
+        "reason": "finalul, după vârf: planul mediu, o încadrare mai strânsă a aceluiași cadru din „Camera largă” (camera virtuală, ×1,31, mărire 3,5×); „Camera apropiată” nu arată pe cine cântă",
         "picture_start_t": null,
         "offset_s": 0.0,
         "virtual": true,
         "zoom": 1.312
       },
       {
-        "start_t": 98.625,
-        "end_t": 102.375,
-        "source_id": "src-wide",
-        "angle": "crowd",
-        "beats": 8.0,
-        "borrowed": false,
-        "crop": [
-          {
-            "t": 98.625,
-            "cx": 0.5,
-            "cy": 0.5,
-            "w": 0.316
-          },
-          {
-            "t": 102.375,
-            "cx": 0.54,
-            "cy": 0.5,
-            "w": 0.316
-          }
-        ],
-        "visibility": 0.7,
-        "reason": "publicul strigă refrenul",
-        "picture_start_t": null,
-        "offset_s": 0.0,
-        "virtual": false,
-        "zoom": 1.0
-      },
-      {
-        "start_t": 102.375,
-        "end_t": 109.875,
+        "start_t": 100.5,
+        "end_t": 108.0,
         "source_id": "src-close",
         "angle": "closeup",
         "beats": 16.0,
         "borrowed": false,
         "crop": [
           {
-            "t": 102.375,
+            "t": 100.5,
             "cx": 0.5,
             "cy": 0.5,
             "w": 0.316
           },
           {
-            "t": 109.875,
+            "t": 108.0,
             "cx": 0.54,
             "cy": 0.5,
             "w": 0.316

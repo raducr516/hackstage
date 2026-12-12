@@ -200,10 +200,9 @@ def edits() -> list[c.Edit]:
         ("src-close", "closeup", 4, "ultimele bătăi înainte de drop"),
         ("src-wide", "wide", 8, "drop-ul, cadru larg cu confetti"),
         ("src-close", "closeup", 8, "solistul pe marginea scenei"),
-        ("src-wide", "medium", 4, "finalul, după vârf: planul mediu, o încadrare mai strânsă a aceluiași "
+        ("src-wide", "medium", 8, "finalul, după vârf: planul mediu, o încadrare mai strânsă a aceluiași "
                                   "cadru din „Camera largă” (camera virtuală, ×1,31, mărire 3,5×); "
-                                  "o singură cameră: fără ea ar rămâne același cadru"),
-        ("src-wide", "crowd", 8, "publicul strigă refrenul"),
+                                  "„Camera apropiată” nu arată pe cine cântă"),
         ("src-close", "closeup", 16, "încheiere pe solist"),
     ]
     start = 78.0
