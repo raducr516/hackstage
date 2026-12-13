@@ -188,7 +188,12 @@ export function reduce(state: State | null, ev: GreffierEvent): State | null {
     case "clock": return { ...state, clock: d as ShowClock };
     case "source.removed": {
       const { source_id } = d as { source_id: string };
-      return { ...state, sources: state.sources.filter((s) => s.id !== source_id) };
+      return {
+        ...state,
+        sources: state.sources.filter((s) => s.id !== source_id),
+        segments: state.segments.filter((x) => x.source_id !== source_id),
+        shots: state.shots.filter((x) => x.source_id !== source_id),
+      };
     }
     case "source.updated": return applySource(state, d as Source);
     case "segment.added": return { ...state, segments: [...state.segments, d as Segment] };
@@ -215,6 +220,10 @@ export function reduce(state: State | null, ev: GreffierEvent): State | null {
     }
     case "beats.updated": return { ...state, beats: upsert(state.beats, d as Beats, (x) => x.source_id) };
     case "signals.appended": return { ...state, signals: mergeSignals(state.signals, d as Signals) };
+    case "chat.request": {
+      const request = d as ChatRequest;
+      return { ...state, chat: { ...state.chat, requests: upsert(state.chat.requests, request, (x) => x.id) } };
+    }
     case "chat.reply": {
       const reply = d as ChatReply;
       const key = (r: ChatReply) => `${r.request_id}::${r.created_at}::${r.status}`;

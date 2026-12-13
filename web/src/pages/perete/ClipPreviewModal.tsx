@@ -462,7 +462,7 @@ export function ClipPreviewModal({
                   )}
                 </div>
               ) : (
-                <p className="text-sm text-ink-muted">Clip tăiat la comandă (fără scor automat).</p>
+                <p className="text-sm text-ink-muted">{clip.rehearsal ? "Clip păstrat de la repetiție: faza și scorul lui sunt din seara aceea." : "Clip tăiat la comandă (fără scor automat)."}</p>
               )}
             </div>
 

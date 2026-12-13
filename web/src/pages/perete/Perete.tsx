@@ -68,6 +68,7 @@ export function Perete() {
 
   const allItems = useMemo(() => buildWallItems(state), [state]);
   const counts = useMemo(() => computeWallCounts(state?.clips ?? []), [state]);
+  const rehearsalCount = useMemo(() => (state?.clips ?? []).filter((c) => c.rehearsal).length, [state]);
   const visibleItems = useMemo(
     () => filterAndSortWallItems(allItems, statusFilter, sortKey),
     [allItems, statusFilter, sortKey],
@@ -189,6 +190,14 @@ export function Perete() {
             >
               <span className="size-2 rounded-full bg-ok" />
               Rezultate live
+            </span>
+          )}
+          {rehearsalCount > 0 && (
+            <span
+              data-testid="wall-rehearsal-count"
+              className="tabular inline-flex items-center rounded-sm bg-white/5 px-2.5 py-1 text-[13px] font-semibold text-ink-soft ring-1 ring-inset ring-white/20"
+            >
+              {rehearsalCount === 1 ? "1 clip de la repetiție" : `${rehearsalCount} clipuri de la repetiție`}
             </span>
           )}
           {!state && (

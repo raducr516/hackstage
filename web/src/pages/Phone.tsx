@@ -399,6 +399,9 @@ function PhoneSlide({
           <StatusBadge testId="phone-clip-status" tone={STATUS_TONE[clip.status]}>
             {CLIP_STATUS_LABEL[clip.status]}
           </StatusBadge>
+          {clip.rehearsal && (
+            <StatusBadge testId="phone-clip-rehearsal" tone="neutral" className="bg-black/75 text-ink">de la repetiție</StatusBadge>
+          )}
           <span
             data-testid="phone-ai-disclosure"
             className="truncate rounded-sm bg-black/75 px-2 py-0.5 text-[13px] font-semibold text-ink ring-1 ring-inset ring-white/20"

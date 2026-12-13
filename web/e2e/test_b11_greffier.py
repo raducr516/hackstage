@@ -26,7 +26,7 @@ RESOLUTIONS = [(1920, 1080), (1440, 900)]
 
 READY_JS = (
     "() => { const s = window.__greffier?.getState().state; return !!s && s.moments.length === 2"
-    " && s.clips.length === 3 && s.clock.now_t >= 170; }"
+    " && s.clips.length === 4 && s.clock.now_t >= 170; }"
 )
 
 JARGON = (
@@ -505,7 +505,8 @@ def test_remove_camera_and_ended_thumbnail(app_url):
                 g.apply({type:'source.removed',seq:410,t:171,data:{source_id}});
             }""", camera)
             assert page.locator(".cameras article").count() == 1
-            assert page.get_by_test_id("clip-row").count() == 3
+            # trei clipuri ale serii și clipul de rezervă al exemplului (0.20.0)
+            assert page.get_by_test_id("clip-row").count() == 4
             assert not errors
         finally:
             browser.close()

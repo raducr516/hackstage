@@ -366,6 +366,7 @@ export function Livrare() {
                           <StatusBadge testId="delivery-clip-status" tone={STATUS_TONE[clip.status]}>
                             {CLIP_STATUS_LABEL[clip.status]}
                           </StatusBadge>
+                          {clip.rehearsal && <StatusBadge testId="delivery-clip-rehearsal" tone="neutral">de la repetiție</StatusBadge>}
                           <StatusBadge
                             testId="delivery-clip-rights"
                             tone={allowed ? "neutral" : "warn"}
@@ -547,6 +548,7 @@ export function Livrare() {
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-ink-muted">
                             <span>{RIGHTS_LABEL[clip.rights]}</span>
+                            {clip.rehearsal && <span data-testid="delivery-kit-rehearsal" className="font-semibold text-ink-soft">· de la repetiție</span>}
                             {clip.texts.top_text.trim() && (
                               <span>· Titlu: {clip.texts.top_text.trim()}</span>
                             )}

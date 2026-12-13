@@ -14,6 +14,23 @@ import type { Segment, Source, SyncState } from "@/lib/contract";
 import { cn } from "@/lib/utils";
 
 const NO_SOURCES: Source[] = [];
+
+const PLAYLIST_ID = /^p(\d+)-/;
+
+/** Seara cu listă de redare (0.17.0): sursele înregistrărilor încheiate rămân în stare (`p<k>-<id>`),
+ *  pentru clipurile lor. Panoul arată înregistrarea de acum, plus sursele adăugate în timpul serii. */
+function currentSources(all: Source[]): Source[] {
+  let last = 0;
+  for (const s of all) {
+    const m = PLAYLIST_ID.exec(s.id);
+    if (m) last = Math.max(last, Number(m[1]));
+  }
+  if (!last) return all;
+  return all.filter((s) => {
+    const m = PLAYLIST_ID.exec(s.id);
+    return !m || Number(m[1]) === last;
+  });
+}
 const NO_SEGMENTS: Segment[] = [];
 /** stările în care lista HLS are ce reda: în curs sau încheiată (rămâne ultimul cadru) */
 const PLAYABLE = new Set(["running", "ended"]);
@@ -71,7 +88,8 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
   const [live, setLive] = useState(false);
   const [pos, setPos] = useState<number | null>(null);
   const onState = useCallback((s: "playing" | "failed") => setLive(s === "playing"), []);
-  const sync: { label: string; tone: Tone } = src.sync_reference ? { label: "referință", tone: "ok" } : SYNC[src.sync_state];
+  const sync: { label: string; tone: Tone } = src.sync_reference ? { label: "referință", tone: "ok" }
+    : src.fill ? { label: "umplutură", tone: "neutral" } : SYNC[src.sync_state];
   const down = src.capture_state !== "running" ? CAPTURE_DOWN[src.capture_state] : null;
   // sursa doar de sunet (mixul) n-are copie mică; după verificarea de pornire n-are lățime
   const audioOnly = PLAYABLE.has(src.capture_state) && !src.width && !src.proxy_url && !image;
@@ -85,9 +103,10 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
   const frameTime = startedAt && frameT !== null ? wallClock(startedAt, frameT) : null;
   const syncTitle = src.sync_reference
     ? "Referința: sunetul acestei surse e ceasul serii"
+    : src.fill ? "Imagine de umplutură: nu are sunet comun cu seara, deci nu se aliniază pe sunet"
     : `Sincronizarea: ${sync.label}, decalaj ${signedSeconds(src.offset_s)}, raportul vârfului ${num(src.sync_confidence, 1)}`;
 
-  const offsetInBadge = !src.sync_reference && src.sync_state === "locked";
+  const offsetInBadge = !src.sync_reference && !src.fill && src.sync_state === "locked";
 
   return (
     <article
@@ -134,10 +153,10 @@ function Monitor({ src, span, startedAt, example, single, selected, toggle, posi
         </StatusBadge>
       </div>
       <div className="tabular flex min-w-0 items-center gap-2 text-sm text-ink-muted">
-        {!offsetInBadge && (
+        {!offsetInBadge && !src.fill && (
           <span data-testid="offset" title="Decalajul față de ceasul serii" className="shrink-0 text-ink-soft">{signedSeconds(src.offset_s)}</span>
         )}
-        {!src.sync_reference && (
+        {!src.sync_reference && !src.fill && (
           <span className="shrink-0">{!offsetInBadge ? "· " : ""}raport {src.sync_confidence > 0 ? num(src.sync_confidence, 1) : "–"}</span>
         )}
         <span data-testid="source-rights" title={src.rights === "organizer_preview" ? "Material organizator: doar previzualizare, fără descărcare" : undefined}
@@ -225,12 +244,15 @@ function CutButton() {
 
 export function SourcesPanel() {
   const [addAngleOpen, setAddAngleOpen] = useState(false);
-  const sources = useGreffier((s) => s.state?.sources) ?? NO_SOURCES;
+  const allSources = useGreffier((s) => s.state?.sources) ?? NO_SOURCES;
+  const sources = useMemo(() => currentSources(allSources), [allSources]);
   const segments = useGreffier((s) => s.state?.segments) ?? NO_SEGMENTS;
   const startedAt = useGreffier((s) => s.state?.clock.started_at) ?? null;
   const example = useGreffier((s) => s.state?.clock.mode === "example");
   const spans = useMemo(() => new Map(sources.map((s) => [s.id, proxySpan(segments, s.id)])), [sources, segments]);
-  const locked = sources.filter((s) => s.sync_state === "locked").length;
+  // imaginea de umplutură nu se aliniază pe sunet: nu intră în numărătoarea surselor prinse
+  const syncable = sources.filter((s) => !s.fill);
+  const locked = syncable.filter((s) => s.sync_state === "locked").length;
   const single = sources.length <= 3;
   const [picked, setPicked] = useState("");
   const focus = sources.find((s) => s.id === picked);
@@ -239,7 +261,7 @@ export function SourcesPanel() {
     <PanelFrame testId="panel-sources" title="Surse"
       aside={
         <>
-          <span className="tabular shrink-0" title={`${locked} din ${sources.length} prinse`}>{locked}/{sources.length}</span>
+          <span className="tabular shrink-0" title={`${locked} din ${syncable.length} prinse`}>{locked}/{syncable.length}</span>
           <CutButton />
         </>
       }>

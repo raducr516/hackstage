@@ -34,6 +34,8 @@ export interface Source {
   has_audio: boolean; message: string; proxy_url?: string | null;
   /** 0.10.0: cameră separată, un singur cadru continuu, fără regie */
   continuous?: boolean;
+  /** 0.19.0 (AFE): imagine de umplutură, fără sunet comun cu seara; nu se aliniază pe sunet */
+  fill?: boolean;
 }
 
 export interface Segment { source_id: string; index: number; start_t: number; end_t: number; file: string; track: "archive" | "proxy" | "audio" }
@@ -64,6 +66,8 @@ export interface Cut {
   picture_start_t?: number | null; offset_s?: number | null;
   /** 0.11.0 (A9): camera virtuală (încadrare mai strânsă a aceluiași cadru) */
   virtual?: boolean; zoom?: number;
+  /** 0.12.0: numărul cadrului ținut (de la 1); bucățile aceluiași cadru au același `shot` */
+  shot?: number;
 }
 export interface Edit { id: string; moment_id: string; profile_id: string; tempo_bpm?: number | null; clip_start_t: number; clip_end_t: number; audio_source_id: string; cuts: Cut[] }
 
@@ -138,6 +142,8 @@ export interface Clip {
   text_rev?: number;
   text_state?: string;
   text_error?: string | null;
+  /** 0.20.0 (A15): clip bun păstrat de la o repetiție, pus în coadă la pornirea demo-ului */
+  rehearsal?: boolean;
 }
 
 export interface Beats { source_id: string; window: { start_t: number; end_t: number }; tempo_bpm?: number | null; beats: number[]; downbeats: number[]; no_rhythm: { start_t: number; end_t: number }[] }
@@ -153,6 +159,10 @@ export interface Cost {
   cap_total_usd: number;
   cap_hour_usd: number;
   calls: number;
+  /** 0.20.0 (A15): seara merge acum fără Claude (fără internet sau răspuns prea lent) */
+  offline?: boolean;
+  offline_reason?: string | null;
+  offline_since?: string | null;
   /** 0.13.0 (AW): registrul unic pe tot proiectul + defalcarea serii curente */
   requests_total?: number;
   evening_spent_usd?: number;

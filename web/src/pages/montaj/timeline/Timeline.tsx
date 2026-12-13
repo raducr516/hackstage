@@ -3,7 +3,7 @@ import { Flag, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { getProgramPlayback, subscribeProgramPlayback, useGreffier } from "@/store/state";
 import { PanelFrame } from "@/components/PanelFrame";
 import { createMarker, mediaUrl } from "@/lib/api";
-import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle, playbackOffsetS, programTarget } from "@/lib/derive";
+import { activeMoment, ANGLE_LABEL, cutIndexAt, momentTitle, playbackOffsetS, programTarget, shotCountLabel } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -120,7 +120,8 @@ export function TimelinePanel() {
   const edit = target.edit;
 
   const [mode, setMode] = useState<Mode>("evening");
-  const effectiveMode: Mode = mode === "clip" && !clip && !edit ? "evening" : mode;
+  // un clip de la repetiție nu are montaj în seara aceasta: cronologia rămâne pe seară
+  const effectiveMode: Mode = mode === "clip" && !edit && (!clip || clip.rehearsal) ? "evening" : mode;
   const activeMomentId = useMemo(
     () => activeMoment(moments ? { moments } : null, selectedMomentId)?.id ?? null,
     [moments, selectedMomentId],
@@ -562,7 +563,7 @@ export function TimelinePanel() {
           Cronologie
           {effectiveMode === "clip" && (edit || clip) && (
             <span className="tabular ml-2 text-sm font-semibold text-ink-muted">
-              {edit ? `${edit.cuts.length} cadre · ${num(edit.clip_end_t - edit.clip_start_t, 1)} s` : clip ? `${num(clip.duration_s, 1)} s` : ""}
+              {edit ? `${shotCountLabel(edit)} · ${num(edit.clip_end_t - edit.clip_start_t, 1)} s` : clip ? `${num(clip.duration_s, 1)} s` : ""}
             </span>
           )}
         </>

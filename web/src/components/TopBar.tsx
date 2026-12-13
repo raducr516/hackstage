@@ -158,7 +158,9 @@ export function TopBar({
         <Wallet className="size-4 shrink-0 text-ink-muted" />
         <span className="font-semibold">{cost ? usd(cost.spent_usd) : "–"}</span>
         <span className="text-ink-muted">/ {cost ? usd(cost.cap_total_usd) : "–"}</span>
-        {cost?.mode === "recorded" && (
+        {cost?.offline ? (
+          <StatusBadge testId="offline-mode" tone="warn" title={cost.offline_reason ?? "Seara merge fără Claude"}>fără internet</StatusBadge>
+        ) : cost?.mode === "recorded" && (
           <StatusBadge testId="recorded-mode" tone="accent">răspunsuri înregistrate</StatusBadge>
         )}
         {cost?.mode === "local" && <span className="text-[13px] text-ink-muted 2xl:text-sm">scor local</span>}

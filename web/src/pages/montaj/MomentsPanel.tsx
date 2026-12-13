@@ -6,7 +6,7 @@ import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   activeMoment, KIND_LABEL, MOMENT_ORIGIN_LABEL, MOMENT_STATUS_LABEL, MOMENT_STATUS_TONE,
-  momentTitle, SAFETY_FLAG_LABEL, SCORE_PARTS,
+  momentTitle, partMax, SAFETY_FLAG_LABEL, SCORE_PARTS,
 } from "@/lib/derive";
 import { duration, elapsedLabel, momentElapsedSeconds, num, wallClock } from "@/lib/format";
 import type { Moment, ShowClock } from "@/lib/contract";
@@ -78,17 +78,18 @@ function MomentCard({ moment, clock }: { moment: Moment; clock: ShowClock }) {
         <ul data-testid="moment-card-parts" className="flex flex-col gap-0.5">
           {SCORE_PARTS.map((p) => {
             const v = moment.score?.[p.key] ?? 0;
+            const max = partMax(moment, p.key, p.max);
             return (
               <li key={p.key} className="grid grid-cols-[96px_minmax(0,1fr)_48px] items-center gap-x-2">
                 <span className="truncate text-[14px] leading-none text-ink-soft 2xl:leading-tight">{p.shortLabel}</span>
                 <div className="h-2 overflow-hidden rounded-full bg-panel-2">
                   <div
                     className={cn("h-full rounded-full", scoreTotal >= 70 ? "bg-accent/80" : "bg-ink-soft/65")}
-                    style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }}
+                    style={{ width: `${max > 0 ? Math.min(100, (v / max) * 100) : 0}%` }}
                   />
                 </div>
                 <span className="tabular text-right text-[14px] font-semibold leading-none text-ink 2xl:leading-tight">
-                  {num(v, 0)}<span className="text-ink-muted">/{p.max}</span>
+                  {max > 0 ? <>{num(v, 0)}<span className="text-ink-muted">/{num(max, 0)}</span></> : <span className="text-ink-muted">–</span>}
                 </span>
               </li>
             );

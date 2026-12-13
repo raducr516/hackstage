@@ -33,7 +33,7 @@ RESOLUTIONS = [(1920, 1080), (1440, 900)]
 
 READY_JS = (
     "() => { const s = window.__greffier?.getState().state; return !!s && s.moments.length === 2"
-    " && s.clips.length === 3 && s.clock.now_t >= 170; }"
+    " && s.clips.length === 4 && s.clock.now_t >= 170; }"
 )
 
 JARGON = (

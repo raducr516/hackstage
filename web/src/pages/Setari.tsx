@@ -147,7 +147,9 @@ function ClipJudgePanel({ clips }: { clips: Clip[] }) {
                   </>
                 ) : (
                   <p className="text-[13px] text-ink-muted">
-                    {clip.moment_id
+                    {clip.rehearsal
+                      ? "Clip păstrat de la repetiție, fără verdict păstrat."
+                      : clip.moment_id
                       ? "Verdictul nu a sosit încă sau clipul nu a fost verificat."
                       : "Clip tăiat la cerere: nu trece prin judecătorul automat."}
                   </p>

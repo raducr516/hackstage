@@ -4,7 +4,7 @@ import { getProgramPlayback, subscribeProgramPlayback, useGreffier } from "@/sto
 import { EmptyState } from "@/components/EmptyState";
 import { PanelFrame } from "@/components/PanelFrame";
 import { StatusBadge } from "@/components/StatusBadge";
-import { ANGLE_LABEL, barAt, cutIndexAt, playbackOffsetS, programTarget } from "@/lib/derive";
+import { ANGLE_LABEL, barAt, cutIndexAt, playbackOffsetS, programTarget, shotCountLabel } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +41,8 @@ export function WhyPanel() {
   const sources = state?.sources ?? [];
   const beats = edit ? state?.beats.find((b) => b.source_id === edit.audio_source_id) : undefined;
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
+  // imaginea de umplutură (0.19.0) nu are oră pe ceasul serii: nu e „împrumutată” din alt moment al ei
+  const isFill = (id: string) => sources.find((s) => s.id === id)?.fill === true;
 
   const jumpToCut = (index: number, startT: number) => {
     if (!edit) return;
@@ -55,7 +57,7 @@ export function WhyPanel() {
     <PanelFrame testId="panel-why" title="De ce așa"
       aside={edit && (
         <span className="tabular">
-          {edit.tempo_bpm ? `${num(edit.tempo_bpm, 0)} BPM` : "fără ritm"} · {edit.cuts.length} cadre
+          {edit.tempo_bpm ? `${num(edit.tempo_bpm, 0)} BPM` : "fără ritm"} · {shotCountLabel(edit)}
         </span>
       )}>
       {!edit ? (
@@ -63,8 +65,10 @@ export function WhyPanel() {
           compact
           testId="why-empty"
           icon={<Film className="size-6" />}
-          title={clip ? "Clip tăiat dintr-o singură sursă" : "Niciun montaj selectat"}
-          description={clip
+          title={clip?.rehearsal ? "Clip de la repetiție" : clip ? "Clip tăiat dintr-o singură sursă" : "Niciun montaj selectat"}
+          description={clip?.rehearsal
+            ? "Cadrele și motivele lui au rămas în seara repetiției."
+            : clip
             ? "Clipul din Program nu are tăieturi între unghiuri."
             : "Alege un clip din listă ca să vezi cadrele și motivul fiecărei tăieturi."}
         />
@@ -119,7 +123,9 @@ export function WhyPanel() {
                   <td className="px-3 py-1 text-ink">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span>{c.reason}</span>
-                      {c.borrowed && state && (
+                      {isFill(c.source_id) ? (
+                        <StatusBadge testId="fill-cut" tone="neutral">umplutură</StatusBadge>
+                      ) : c.borrowed && state && (
                         <StatusBadge testId="borrowed" tone="warn">
                           împrumutat · {wallClock(state.clock.started_at, c.picture_start_t ?? c.start_t)}
                         </StatusBadge>

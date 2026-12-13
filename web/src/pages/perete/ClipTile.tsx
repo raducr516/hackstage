@@ -107,13 +107,20 @@ export const ClipTile = memo(function ClipTile({
 
         {/* Rândul de sus: stare + scor */}
         <div className="absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-1.5">
-          <StatusBadge
-            testId="wall-tile-status"
-            tone={STATUS_TONE[clip.status]}
-            className="backdrop-blur-[2px]"
-          >
-            {CLIP_STATUS_LABEL[clip.status]}
-          </StatusBadge>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <StatusBadge
+              testId="wall-tile-status"
+              tone={STATUS_TONE[clip.status]}
+              className="backdrop-blur-[2px]"
+            >
+              {CLIP_STATUS_LABEL[clip.status]}
+            </StatusBadge>
+            {clip.rehearsal && (
+              <StatusBadge testId="wall-tile-rehearsal" tone="neutral" className="bg-black/70 text-ink backdrop-blur-[2px]">
+                de la repetiție
+              </StatusBadge>
+            )}
+          </div>
 
           {score != null ? (
             <span

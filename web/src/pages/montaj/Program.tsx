@@ -7,7 +7,7 @@ import { SafeZones } from "@/components/SafeZones";
 import { approveClip, mediaUrl, rejectClip } from "@/lib/api";
 import { StatusBadge, type Tone } from "@/components/StatusBadge";
 import {
-  ANGLE_LABEL, CLIP_STATUS_LABEL, momentTitle, programTarget,
+  ANGLE_LABEL, CLIP_STATUS_LABEL, momentTitle, partMax, programTarget,
   programWorkState, RIGHTS_SHORT, STATUS_TONE, type ProgramWorkState,
 } from "@/lib/derive";
 import { duration, num, wallClock } from "@/lib/format";
@@ -309,6 +309,7 @@ export function ProgramPanel() {
               <>
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <StatusBadge key={clip.status} testId="clip-status" tone={STATUS_TONE[clip.status]}>{CLIP_STATUS_LABEL[clip.status]}</StatusBadge>
+                  {clip.rehearsal && <StatusBadge testId="clip-rehearsal" tone="neutral">de la repetiție</StatusBadge>}
                   <span title={RIGHTS_LABEL[clip.rights]} className={clip.rights === "organizer_preview" ? "text-warn" : "text-ink-muted"}>{RIGHTS_SHORT[clip.rights]}</span>
                   <span className="tabular text-ink-muted">{num(clip.duration_s, 1)} s</span>
                 </div>
@@ -349,12 +350,17 @@ export function ProgramPanel() {
               <ul data-testid="score-parts" className="flex flex-col gap-1.5 2xl:gap-2.5">
                 {PARTS.map((p) => {
                   const v = moment.score?.[p.key] ?? 0;
+                  const max = partMax(moment, p.key, p.max);
                   return (
                     <li key={p.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 2xl:gap-y-1">
                       <span className="truncate text-[14px] text-ink-soft 2xl:text-[15px]">{p.label}</span>
-                      <span className="tabular text-[14px] font-semibold text-ink 2xl:text-[15px]">{num(v, 0)}<span className="text-ink-muted">/{p.max}</span></span>
+                      {max > 0 ? (
+                        <span className="tabular text-[14px] font-semibold text-ink 2xl:text-[15px]">{num(v, 0)}<span className="text-ink-muted">/{num(max, 0)}</span></span>
+                      ) : (
+                        <span title="Nemăsurată: punctele ei trec la celelalte părți" className="tabular text-[14px] font-semibold text-ink-muted 2xl:text-[15px]">–</span>
+                      )}
                       <div className="col-span-2 h-2 overflow-hidden rounded-full bg-panel-2">
-                        <div className="h-full rounded-full bg-accent/75" style={{ width: `${Math.min(100, (v / p.max) * 100)}%` }} />
+                        <div className="h-full rounded-full bg-accent/75" style={{ width: `${max > 0 ? Math.min(100, (v / max) * 100) : 0}%` }} />
                       </div>
                     </li>
                   );
@@ -364,7 +370,7 @@ export function ProgramPanel() {
               <p className="text-[14px] leading-snug text-ink-soft 2xl:text-base 2xl:leading-relaxed">{moment.reason}</p>
             </>
           ) : (
-            clip && <p className="text-ink-muted">Clip tăiat la cerere, fără fază: nu are scor.</p>
+            clip && <p className="text-ink-muted">{clip.rehearsal ? "Clip păstrat de la repetiție: faza și scorul lui sunt din seara aceea." : "Clip tăiat la cerere, fără fază: nu are scor."}</p>
           )}
 
           <div className="decisions flex flex-col gap-1.5 border-t border-rule pt-2.5 2xl:gap-2 2xl:pt-4">

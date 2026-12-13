@@ -61,6 +61,29 @@ export const SCORE_PARTS: { key: keyof ScoreParts; label: string; shortLabel: st
   { key: "quality", label: "Imagine și sunet", shortLabel: "Calitate", max: 15 },
 ];
 
+/** Câte cadre ținute are un montaj: după `Cut.shot` (bucățile aceluiași cadru mișcă doar camera virtuală),
+ *  altfel după numărul tăieturilor (montaje mai vechi, fără `shot`). */
+export function shotCount(edit: Edit): number {
+  const held = new Set<number>();
+  for (const c of edit.cuts) {
+    if (typeof c.shot !== "number") return edit.cuts.length;
+    held.add(c.shot);
+  }
+  return held.size || edit.cuts.length;
+}
+
+export function shotCountLabel(edit: Edit): string {
+  const n = shotCount(edit);
+  return n === 1 ? "1 cadru" : `${n} cadre`;
+}
+
+/** Maximul unei părți a scorului pentru faza dată: cel trimis de motor (`score_max`, 0.10.0), altfel cel fix.
+ *  Fără public măsurat, reacția are maximul 0 și punctele ei trec la celelalte părți. */
+export function partMax(m: Moment | null | undefined, key: keyof ScoreParts, fallback: number): number {
+  const v = m?.score_max?.[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
+
 /** Faza activă pentru Cartonașul fazei și cronologie: cea selectată, altfel cea mai recentă fază activă. */
 export function activeMoment(
   state: Pick<State, "moments"> | null | undefined,

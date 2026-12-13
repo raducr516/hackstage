@@ -50,7 +50,10 @@ export function ClipListPanel() {
                   className={cn("cursor-pointer border-b border-rule/80 outline-none focus-visible:bg-panel-2",
                     active ? "bg-accent/[0.18] shadow-[inset_4px_0_0_var(--color-accent)]" : "even:bg-white/[0.02] hover:bg-panel-2")}>
                   <td className="whitespace-nowrap px-3 py-2 text-ink-soft">{wallClock(c.created_at)}</td>
-                  <td className="max-w-0 truncate px-2 py-2 font-semibold text-ink" title={momentTitle(m, c)}>{momentTitle(m, c)}</td>
+                  <td className="max-w-0 truncate px-2 py-2 font-semibold text-ink" title={momentTitle(m, c)}>
+                    {c.rehearsal && <StatusBadge testId="clip-row-rehearsal" tone="neutral" className="mr-1.5 align-middle">de la repetiție</StatusBadge>}
+                    {momentTitle(m, c)}
+                  </td>
                   <td className="whitespace-nowrap px-2 py-2 text-right text-ink">{m ? Math.round(m.score_total) : "–"}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right text-ink-soft">{num(c.duration_s, 1)} s</td>
                   <td className="whitespace-nowrap px-2 py-2">

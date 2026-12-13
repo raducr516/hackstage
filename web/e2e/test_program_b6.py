@@ -39,7 +39,7 @@ def _wait_replay_done(page) -> None:
     """Așteaptă explicit finalizarea reluării exemplului (fără pauze fixe)."""
     page.wait_for_function(
         "window.__greffier && window.__greffier.getState().state !== null"
-        " && window.__greffier.getState().state.clips.length === 3"
+        " && window.__greffier.getState().state.clips.length === 4"
         " && window.__greffier.getState().state.moments.length === 2"
         " && window.__greffier.getState().state.edits.length === 1"
         " && window.__greffier.getState().state.clock.now_t >= 180"

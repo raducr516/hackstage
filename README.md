@@ -94,7 +94,7 @@ Cifrele probei lungi (A13, [`docs/cifre.md`](docs/cifre.md)): 65,9 minute la vit
 
 ## Limite cunoscute
 
-- **Interfața e în urma motorului.** Interfața a fost scrisă pe contractul 0.14.0. Ce a adus motorul după aceea merge prin API, dar nu are încă etichete în interfață: sunetul serii și adăugarea unei intrări de sunet, eticheta „umplutură”, imaginea corectată și eticheta „de la repetiție”. Fără internet, bara de sus arată „răspunsuri înregistrate”.
+- **Interfața e în urma motorului.** Interfața a fost scrisă pe contractul 0.14.0 și adusă la zi doar în parte: arată scorul pe maximele fazei, eticheta „de la repetiție” pe clipurile de rezervă, „fără internet” lângă cost și „umplutură” pe filmările fără sunet comun cu seara. Sunetul serii, adăugarea unei intrări de sunet, imaginea corectată și ora filmării unei surse merg prin API, dar nu au încă loc în interfață.
 - **Filmări de festival.** Pe filmări făcute din mână, clipul iese bine cât interpretul rămâne în cadru. Rămân greșeli pe care le prinde doar judecătorul, iar uneori nici el: interpretul care iese din cadru la sfârșitul filmării, cadrul în contralumină, oameni din echipă sau paznici prinși în imaginile cu publicul.
 - **Postarea** pe TikTok, Instagram și YouTube Shorts nu e construită. Kitul serii dă fișierele și textele de postare.
 - **Intrarea de sunet de pe un dispozitiv** (placă de sunet) e verificată doar prin teste: pe laptopul de lucru, macOS nu a dat procesului acces la microfon. Intrarea de sunet din fișier e verificată pe filmările de test.
