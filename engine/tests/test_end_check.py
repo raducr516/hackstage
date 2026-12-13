@@ -218,3 +218,20 @@ def test_after_points_only_for_a_first_edit_with_the_check_on(tmp_path):
     assert r.after_points(ed, dict(load_config(), end_check=False)) is None
     assert r.after_points(ed.model_copy(update={"id": "edit-0001-r"}), load_config()) is None
     assert r.after_points(ed, load_config()) is None      # nothing recorded after the end
+
+
+def test_after_frames_are_read_on_the_segment_own_timestamps(tmp_path):
+    """An archive segment starts at its source time, not at 0 (the live run's first
+    try sent nothing because the timestamps were shifted to 0)."""
+    import subprocess
+    from engine.capture.media import ffmpeg_bin
+    from engine.judge.frames import extract_after
+    seg = tmp_path / "000011.ts"
+    subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "testsrc2=size=320x180:rate=25:duration=2", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-output_ts_offset", "22.0", "-f", "mpegts", str(seg)],
+                   check=True)
+    got = extract_after([{"dt": 1.5, "file": str(seg), "pts": 22.5},
+                         {"dt": 3.5, "file": str(seg), "pts": 99.0}], 160, tmp_path / "out")
+    assert [dt for dt, _ in got] == [1.5]                 # the point past the segment is left out
+    assert got[0][1].stat().st_size > 0
