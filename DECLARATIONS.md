@@ -27,7 +27,7 @@ Pentru B, sursele sunt evidența firelor din Cloudroom (proiectul „HACKSTAGE B
 | Recenziile de design ale capturilor B | Gemini 4 Neon, doar citire | evidența Cloudroom, `STATE-B.md` |
 | Planurile de dinainte de concurs (`docs/continuare aplicatie plan *.md`) | Claude, Codex și Gemini, doar text (fără cod) | planul de lucru, secțiunea Surse |
 
-Autorul git al commiturilor este membrul echipei pe al cărui laptop a rulat sesiunea (Tudor Gavriliu sau Radu Cristian), nu agentul. Modificările pentru telefon și QR sunt în `598a8f4`. La integrarea din 13 decembrie, Codex a actualizat numele Greffier, materialele de prezentare, compatibilitatea cu datele existente și testele interfeței.
+Autorul git al commiturilor este membrul echipei pe al cărui laptop a rulat sesiunea (Tudor Gavriliu sau Radu Cristian), nu agentul. Punctele de control `c15` și `c16` sunt câte un singur commit făcut de coordonator (`Co-Authored-By: Claude Fable 5.2`); codul din ele, blocurile pentru filmările de festival și pentru demo, a fost scris de Claude Opus 5.5 și recenzat de Codex (`reviews/afe.md`, `reviews/a15.md`). Modificările pentru telefon și QR sunt în `598a8f4`. La integrarea din 13 decembrie, Codex a actualizat numele Greffier, materialele de prezentare, compatibilitatea cu datele existente și testele interfeței.
 
 ### AI în aplicație (art. 9.2, 9.4, 9.5)
 
@@ -141,7 +141,7 @@ Filmările de lucru, probele și etichetele lor de drepturi sunt documentate în
 ## Necunoscute (de lămurit înainte de predare)
 
 1. **CLIP ViT-L/14**: licența ponderilor nu este declarată în metadatele Hugging Face (câmpul `license` lipsește); MIT-ul codului OpenAI nu acoperă automat ponderile. De lămurit sau de înlocuit înainte de predare.
-2. **`ffmpeg-full` pe laptopul lui Cristi**: versiunea și opțiunile de compilare (`--enable-nonfree`) nu sunt verificate de pe acest laptop (de verificat cu `ffmpeg -version`; nu distribuim binarul).
+2. **`ffmpeg-full` pe laptopul lui Cristi**: verificat pe 13 decembrie cu `ffmpeg -version`: versiunea 9.1 din Homebrew, compilată cu `--enable-gpl --enable-version3`, fără `--enable-nonfree`. Nu distribuim binarul.
 3. **Sursa filmărilor `cinestudy`**: cinestudy permite oricui să le folosească, cu menționarea sursei dacă sunt publicate (spus de Cristi pe 12 dec; trecut în [`docs/date.md`](docs/date.md)). Durata exactă și frecvența mixului rămân de completat acolo.
 4. **Atribuire AI parțial neconfirmabilă**: B0 (model nenotat), firul Codex „B10 detectare înaintea orarului” (neverificat dacă a produs cod în commiturile B10) și B11 (`b3cf792`, fără `Co-Authored-By`; titlul menționează „Opus”, dar configurarea curentă a firului în Cloudroom este Gemini 4 Neon).
 5. **Dependențe tranzitive.** Pachetele adăugate în C4–C6 sunt instalate pe Mac. Inventarul inițial nu detaliază încă toate dependențele lor tranzitive.

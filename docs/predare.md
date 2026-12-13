@@ -6,8 +6,8 @@ Pregătită în blocul B16 (12 decembrie 2026), conform secțiunii 16 din [`docs
 
 ## Integrare din 13 decembrie
 
-- Motorul și interfața folosesc [contractul 0.14.0](../CONTRACT.md). Versiunea integrată include `work-a` până la `e751839`, `work-v` până la `4063c0e` și blocurile B0–B16, inclusiv comenzile pentru camere.
-- Pentru demo, pornește camerele dintr-un [preset](filmari-de-test.md). Motorul nu are încă rutele de adăugare și eliminare a camerelor din interfață.
+- Motorul e la [contractul 0.20.0](../CONTRACT.md), la punctul de control `c16` (blocurile A0–A15, AS și filmările de festival). Interfața B0–B16 a fost scrisă pe contractul 0.14.0 și merge cu motorul de acum; ce nu arată încă e scris în README, la „Limite cunoscute”.
+- Demo-ul pornește cu `./demo` și se oprește cu `./demo reset`; pașii sunt în [`docs/demo-scenariu.md`](demo-scenariu.md), secțiunea 0b. Motorul are rutele pentru adăugarea și scoaterea camerelor (A12), iar butonul „Adaugă o cameră” e în Montaj.
 - [Site-ul Greffier](../landing/index.html), [PDF-ul cu 7 slide-uri](prezentare/greffier-juriu.pdf) și [varianta PowerPoint cu 5 slide-uri](prezentare/greffier-juriu.pptx) sunt incluse.
 
 ## 1. Verificat local în repo (dovezi automate, `work-b`)
@@ -19,7 +19,7 @@ Pregătită în blocul B16 (12 decembrie 2026), conform secțiunii 16 din [`docs
 
 ## 2. Integrări și artefacte tehnice rămase înainte de `final`
 
-- [ ] **Testul scurt `./smoke` complet** pe mașina cu `ffmpeg-full` (cu `libass`), inclusiv verificarea că niciun test nu face apeluri API.
+- [x] **Testul scurt `./smoke` complet** pe mașina cu `ffmpeg-full` (cu `libass`): trecut de două ori la rând la punctul de control `c16` (153 s și 155 s), împreună cu testele rapide (607 trecute), toate fără apeluri API.
 - [ ] **Cifrele reale (A13)**: generare `docs/cifre.md` și completarea valorilor `[de completat după A13]` în [`README.md`](../README.md) și pe slide-ul 5 din HTML și PDF și pe slide-ul 4 din PowerPoint.
 - [x] **Capturi B15 generate și legate în `README.md`**: [`01-montaj.png`](demo/01-montaj.png), [`02-detectare.png`](demo/02-detectare.png), [`03-subtitrari.png`](demo/03-subtitrari.png), [`04-livrare.png`](demo/04-livrare.png), [`05-perete.png`](demo/05-perete.png), [`06-cifre.png`](demo/06-cifre.png), [`07-telefon.png`](demo/07-telefon.png) și [`docs/demo/README.md`](demo/README.md) există pe disc și sunt legate din [`README.md`](../README.md) (de inclus în commitul final și de confirmat vizual de echipă, art. 9.5).
 - [ ] **Video demo (≤ 2 minute, link privat)**: există doar varianta locală de rezervă din B15 (sintetic, fără sunet, ≤ 2 min, în afara git — vezi [`docs/demo/README.md`](demo/README.md)); rămâne de înregistrat prima repetiție umană (sau de ales varianta de rezervă) și de încărcat la link privat (fără materiale nepermise în afara evenimentului, art. 9.1–9.3).
