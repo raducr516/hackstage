@@ -113,6 +113,7 @@ Cifrele probei lungi (A13, [`docs/cifre.md`](docs/cifre.md)): 65,9 minute la vit
 - **Site de prezentare** — [Greffier](landing/index.html)
 - **Link public/privat prezentare**: `[de completat de oameni]`
 - **Video demo (link privat pentru juriu/organizator)**: `[de completat de oameni — încărcare privată pending]`
+- **Clipuri făcute de aplicație**: patru clipuri de probă (trei din filmări de festival, unul din demo-ul de studio) sunt pe ramura [`clipuri-demo`](https://github.com/raducr516/hackstage/tree/clipuri-demo), lângă o notă despre filmările originale. Acestea nu sunt în depozit: sunt mari și nu știam dacă avem voie să le facem publice.
 - **Demo local de rezervă (B15, sintetic, fără sunet, ≤ 2 min)**: generat local în afara git (`~/Movies/Greffier-B15/greffier-demo-rezerva-b15.mp4`, doar interfață pe date sintetice, fără media reale); detalii și comandă de regenerare în [`docs/demo/README.md`](docs/demo/README.md).
 - **Capturi aplicație (B15, date sintetice)**:
   - [Montaj](docs/demo/01-montaj.png) · [Detectare](docs/demo/02-detectare.png) · [Subtitrări](docs/demo/03-subtitrari.png) · [Livrare](docs/demo/04-livrare.png) · [Perete](docs/demo/05-perete.png) · [Cifre](docs/demo/06-cifre.png) · [Telefon](docs/demo/07-telefon.png)

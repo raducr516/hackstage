@@ -18,7 +18,7 @@ Scris pe 12 decembrie 2026, la 13:35, din `STATE-A.md`, `presets/` și `docs/`, 
 
 Decalajele camerelor BYAM față de mix (A3, pe eșantion): cam1 +3,7084 s, cam2 +5,1682 s, cam3 +6,7948 s, cam4 +4,1672 s. Camerele poartă același sunet mixat, nu microfoane proprii, deci materialul nu are surse sonore cu adevărat separate (important pentru A12).
 
-Filmările de festival sunt folosite doar pe laptopul de lucru. Clipurile făcute din ele poartă eticheta „Folosit doar la HACKSTAGE” și nu se pot descărca din interfață. Niciun cadru, niciun clip și niciun nume de fișier din ele nu intră în depozit. Demo-ul și testele din depozit merg pe filmările `cinestudy`.
+Filmările de festival sunt folosite doar pe laptopul de lucru. Clipurile făcute din ele poartă eticheta „Folosit doar la HACKSTAGE” și nu se pot descărca din interfață. Din ele, în depozit sunt doar trei clipuri scurte făcute de aplicație, pe ramura separată `clipuri-demo`, puse acolo pentru juriu. Filmările originale, cadrele și numele fișierelor nu intră în depozit. Demo-ul și testele din depozit merg pe filmările `cinestudy`.
 
 Hărți „cele mai reluate momente”: **nu au venit odată cu filmările** (nimic în `STATE-A.md` sau `docs/`). A13 a notat lipsa în `README.md`, la „Limite cunoscute”.
 

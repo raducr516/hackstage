@@ -43,4 +43,4 @@ Pregătită în blocul B16 (12 decembrie 2026), conform secțiunii 16 din [`docs
 ## 4. Obligații după predare și după eveniment (regulament)
 
 - [ ] **Disponibilitate 12 luni** (art. 5.5 și art. 8.4): repository-ul, prototipul și materialele predate rămân accesibile Organizatorului pe toată Perioada de opțiune (12 luni).
-- [ ] **Ștergerea materialelor organizatorului** (art. 9.1–9.3): după anunțarea câștigătorilor, materialele puse la dispoziție de Organizator și clipurile generate din ele se șterg, dacă Organizatorul nu indică altfel.
+- [ ] **Ștergerea materialelor organizatorului** (art. 9.1–9.3): după anunțarea câștigătorilor, materialele puse la dispoziție de Organizator și clipurile generate din ele se șterg, dacă Organizatorul nu indică altfel. Asta include ramura `clipuri-demo`, care ține trei clipuri făcute din filmările de festival.
