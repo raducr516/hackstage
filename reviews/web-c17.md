@@ -62,6 +62,13 @@ Clasele:
 | 5 | în Setări, un clip de rezervă fără verdict apare ca „tăiat la cerere” | reparat |
 | 6 | după scoaterea unei surse de umplutură, tăieturile ei din clipurile vechi apar ca „împrumutat” | pe lista de mai jos: se întâmplă doar când cineva scoate o sursă de umplutură și apoi deschide un clip vechi al ei |
 
+## După recenzii
+
+Două reparații găsite din capturi, după `c17`, necitite de Codex:
+
+- pagina „Subtitrări” arăta titlul de două ori până la apăsarea pe redare (afișul clipului are textele arse în imagine); acum arată primul cadru al clipului curat;
+- previzualizarea de pe perete are și ea eticheta „de la repetiție” lângă stare.
+
 ## Rămas deschis în interfață
 
 - Tăieturile unei surse de umplutură scoase din seară apar ca „împrumutat” în „De ce așa”.

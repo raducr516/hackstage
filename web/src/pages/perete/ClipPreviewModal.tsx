@@ -253,6 +253,7 @@ export function ClipPreviewModal({
             <StatusBadge testId="preview-status" tone={STATUS_TONE[clip.status]}>
               {CLIP_STATUS_LABEL[clip.status]}
             </StatusBadge>
+            {clip.rehearsal && <StatusBadge testId="preview-rehearsal" tone="neutral">de la repetiție</StatusBadge>}
             <h2 data-testid="preview-title" className="truncate text-base font-bold text-ink">
               {current.title}
             </h2>

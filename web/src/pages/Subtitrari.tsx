@@ -504,7 +504,9 @@ export function Subtitrari() {
 
   const durationS = Math.max(1, clip?.duration_s ?? 20);
   const videoSrc = mediaUrl(clip?.files.clean ?? clip?.files.final);
-  const posterSrc = mediaUrl(clip?.files.poster);
+  // afișul e un cadru din clipul final, cu textele arse în imagine: peste el, textele paginii s-ar vedea de două ori.
+  // Când există clipul curat, primul lui cadru ține loc de afiș.
+  const posterSrc = clip?.files.clean ? null : mediaUrl(clip?.files.poster);
   const hasVideo = !!videoSrc && !videoBroken;
 
   const issues = useMemo(() => cueIssues(shown.subtitles, durationS), [shown.subtitles, durationS]);
