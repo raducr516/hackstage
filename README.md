@@ -35,6 +35,8 @@ Proiect construit pentru **HACKSTAGE 2026** (12–13 decembrie 2026). Tot codul 
 
 Cerințe: macOS pe Apple Silicon, Python 3.11 cu `uv`, Node 20+, `ffmpeg-full` din Homebrew (cu `libass` și `h264_videotoolbox`, implicit `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` sau prin `GREFFIER_FFMPEG`).
 
+Cerințele sunt pentru laptopul pe care rulează motorul. Interfața se deschide în orice browser, de pe orice calculator sau telefon din aceeași rețea.
+
 ```sh
 uv sync --extra ml                         # motorul și modelele (din cache-ul local)
 ./run                                      # serverul în mod exemplu, http://127.0.0.1:8701
@@ -96,6 +98,7 @@ Cifrele probei lungi (A13, [`docs/cifre.md`](docs/cifre.md)): 65,9 minute la vit
 
 - **Interfața e în urma motorului.** Interfața a fost scrisă pe contractul 0.14.0 și adusă la zi doar în parte: arată scorul pe maximele fazei, eticheta „de la repetiție” pe clipurile de rezervă, „fără internet” lângă cost și „umplutură” pe filmările fără sunet comun cu seara. Sunetul serii, adăugarea unei intrări de sunet, imaginea corectată și ora filmării unei surse merg prin API, dar nu au încă loc în interfață.
 - **Filmări de festival.** Pe filmări făcute din mână, clipul iese bine cât interpretul rămâne în cadru. Rămân greșeli pe care le prinde doar judecătorul, iar uneori nici el: interpretul care iese din cadru la sfârșitul filmării, cadrul în contralumină, oameni din echipă sau paznici prinși în imaginile cu publicul.
+- **Motorul rulează doar pe macOS, pe Apple Silicon.** Randarea folosește codorul `h264_videotoolbox`, captura de pe dispozitive folosește `avfoundation`, iar pornirea și oprirea proceselor sunt scrise pentru macOS (`run`, `demo` și `smoke` sunt scripturi de shell). Pe Windows nu a fost încercat.
 - **Postarea** pe TikTok, Instagram și YouTube Shorts nu e construită. Kitul serii dă fișierele și textele de postare.
 - **Intrarea de sunet de pe un dispozitiv** (placă de sunet) e verificată doar prin teste: pe laptopul de lucru, macOS nu a dat procesului acces la microfon. Intrarea de sunet din fișier e verificată pe filmările de test.
 - **Material de probă**: filmările `cinestudy` au ~3–4 minute pe piesă, așa că proba lungă de 65,9 minute reia două piese pe rând. Harta „cele mai reluate momente” nu a venit cu filmările.

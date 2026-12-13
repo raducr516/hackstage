@@ -267,10 +267,19 @@ def build_request(ctx: str) -> dict:
     }
 
 
+def wanted(preset: dict | None) -> bool:
+    """A preset with `"top_text": false` asks for clips without the line of text on
+    the picture: the name band (performer and event) is the only text left."""
+    return (preset or {}).get("top_text") is not False
+
+
 def write(conn: sqlite3.Connection, moment: dict, preset: dict | None, duration: float,
           ref: str | None = None) -> dict:
     """{top_text, top_origin, top_local, cost_usd, seconds, why?}. Never raises."""
     t0 = time.monotonic()
+    if not wanted(preset):  # nothing to write, so nothing is asked either
+        return {"top_text": "", "top_origin": "local", "top_local": "", "cost_usd": 0.0, "seconds": 0.0,
+                "why": "presetul cere clipuri fără text de sus"}
     local = local_text(moment, preset)
     out = {"top_text": local, "top_origin": "local", "top_local": local, "cost_usd": 0.0}
     try:
@@ -347,7 +356,7 @@ class Writer:
 
     def __init__(self, conn_path, moment: dict, preset: dict | None, duration: float, ref: str | None):
         self.moment, self.preset, self.duration, self.ref = moment, preset, duration, ref
-        self.local = local_text(moment, preset)
+        self.local = local_text(moment, preset) if wanted(preset) else ""
         self._out: dict | None = None
         self._path = conn_path
         self._t = threading.Thread(target=self._run, daemon=True)

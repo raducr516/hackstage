@@ -358,6 +358,8 @@ O sursă devine umplutură:
 
 **Mai multe clipuri dintr-o seară scurtă.** Un preset cu `"more_clips": true` (îl scrie `tools/prepare_media.py --fill`, pentru o compilație de festival) primește, după ce toate sursele s-au terminat și fazele sunt gata, încă cel mult două faze, fiecare din fereastra cea mai puternică pe care nicio fază nu o acoperă (cel puțin 12 s; vorba fără muzică nu); jurnalul: „Seara e scurtă: încă un clip, din 1:01–1:14, o porțiune pe care nicio fază nu o acoperă (moment-0003).”. Fazele sunt obișnuite (`moment.created`, `clip.added`); niciun câmp nou. Două clipuri ale serii nu folosesc aceeași imagine de umplutură când există alta.
 
+**Clipuri fără textul de sus (13 dec, fără versiune nouă).** Un preset cu `"top_text": false` cere clipuri fără rândul de text de pe imagine: `Clip.texts.top_text` e `""` și nu se face nicio cerere pentru el. Pe clip rămân banda cu numele (`artist` sau `song`, apoi `event` din preset), marcajul „Montat automat cu AI” și eticheta de drepturi. Niciun câmp nou în stare: lista de clipuri arată mai departe numele fazei, iar textul se poate pune la loc din Subtitrări. Un preset care nu spune nimic primește textul ca până acum.
+
 **Textul de sus** ia locul liber (fără fețe) pe cea mai mare parte a clipului; se mută la o tăietură doar pentru un cadru în care acel loc ar acoperi o față și celălalt e liber; un cadru fără niciun loc liber (publicul care umple imaginea) păstrează locul clipului. `TextLayout` nu se schimbă.
 
 **Ce arată interfața (B):**

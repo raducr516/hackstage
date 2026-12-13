@@ -141,6 +141,20 @@ def test_without_calls_the_local_text_and_nothing_leaves(tmp_path, monkeypatch):
     assert "Before You Accuse Me" in out["top_text"] and out["top_local"] == out["top_text"]
 
 
+def test_a_preset_without_top_text_gets_none_and_asks_nobody(tmp_path, monkeypatch):
+    """`"top_text": false` in the preset: the clip keeps only the name band."""
+    monkeypatch.setattr(claude, "request", lambda *a, **k: (_ for _ in ()).throw(AssertionError("call")))
+    monkeypatch.setattr(claude, "allowed", lambda *a, **k: (True, ""))
+    off = {**PRESET, "top_text": False}
+    out = toptext.write(_conn(tmp_path), MOMENT, off, 15.0)
+    assert out["top_text"] == "" and out["top_local"] == "" and out["top_origin"] == "local"
+    assert toptext.Writer(None, MOMENT, off, 15.0, ref=None).result(2.0)["top_text"] == ""
+    assert toptext.Writer(tmp_path / "g.db", MOMENT, off, 15.0, ref=None).result(2.0)["top_text"] == ""
+    # the band is untouched, and a preset that says nothing keeps its text
+    assert T.band_text(off) == T.band_text(PRESET) != ""
+    assert toptext.wanted(PRESET) and toptext.wanted(None) and toptext.wanted({"top_text": True})
+
+
 def test_claude_writes_the_top_text_once_per_moment(live, tmp_path):  # noqa: F811
     live.answer = {"top_text": "Refrenul care ridică sala"}
     conn = _conn(tmp_path)
