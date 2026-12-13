@@ -23,7 +23,7 @@ Pregătită în blocul B16 (12 decembrie 2026), conform secțiunii 16 din [`docs
 - [x] **Cifrele reale (A13)**: [`docs/cifre.md`](cifre.md) e generat, iar [`README.md`](../README.md) are valorile. La 13 dec, 07:50, în depozit nu mai apare nicio valoare lipsă. Slide-urile cu cifre din prezentare le verifică echipa înainte de încărcare.
 - [x] **Capturi B15 generate și legate în `README.md`**: [`01-montaj.png`](demo/01-montaj.png), [`02-detectare.png`](demo/02-detectare.png), [`03-subtitrari.png`](demo/03-subtitrari.png), [`04-livrare.png`](demo/04-livrare.png), [`05-perete.png`](demo/05-perete.png), [`06-cifre.png`](demo/06-cifre.png), [`07-telefon.png`](demo/07-telefon.png) și [`docs/demo/README.md`](demo/README.md) există pe disc și sunt legate din [`README.md`](../README.md) (de inclus în commitul final și de confirmat vizual de echipă, art. 9.5).
 - [ ] **Video demo (≤ 2 minute, link privat)**: făcut pe 13 dec (1 min 46 s, cu sunet): aplicația rulând pe filmări de festival, de la live până la clipurile din coadă. E în afara git, pe laptopul de lucru. Rămâne de încărcat la un link privat, când hotărăște echipa. Varianta de rezervă din B15 (sintetică, fără sunet) e descrisă în [`docs/demo/README.md`](demo/README.md).
-- [ ] **Eticheta `final` pe `main`** (plan §16, țintă 08:00), cu toate modificările curate și comise.
+- [x] **Eticheta `final` pe `main`** (plan §16): pusă pe 13 dec, pe punctul de control `c19`, după verificarea privirii de după sfârșitul clipului.
 
 ## 3. Confirmări umane și acces extern (de bifat de echipă)
 
@@ -34,8 +34,9 @@ Pregătită în blocul B16 (12 decembrie 2026), conform secțiunii 16 din [`docs
   - sursa exactă și acordul scris pentru filmările `cinestudy` în [`docs/date.md`](date.md).
 - [ ] **Revizuire finală de către oameni** a [`README.md`](../README.md), [`DECLARATIONS.md`](../DECLARATIONS.md) și a răspunsurilor din [`docs/intrebari-juriu.md`](intrebari-juriu.md).
 - [ ] **Acces de citire la repository-ul privat** acordat conturilor comunicate de Organizator și juriu (art. 5.5).
-- [ ] **Link prezentare (≤ 5 pagini)** încărcat și trecut în [`README.md`](../README.md) și formularul de predare.
+- [ ] **Prezentarea ca PDF** (cerută la predare): [`prezentare/greffier-juriu.pdf`](prezentare/greffier-juriu.pdf) e în depozit (7 pagini; varianta PowerPoint are 5). Se încarcă în formularul de predare, iar linkul se trece în [`README.md`](../README.md).
 - [ ] **Link privat video demo (≤ 2 minute)** încărcat și trecut în [`README.md`](../README.md) și formularul de predare.
+- [ ] **Exportul conversației AI din timpul construcției** (fișier `.md`, cerut de organizatori pentru puncte în plus): făcut pe laptopul de lucru pentru partea A, fără parole, chei, adrese de e-mail și linkuri de transfer. Nu e în depozit, pentru că pomenește filmările primite de la organizator. Se încarcă odată cu predarea, după ce îl citește un om. Partea B își face exportul ei.
 - [ ] **Verificare din cont extern / străin** (09:30): accesul la repo, linkul prezentării și linkul video-ului demo se deschid fără erori de permisiune.
 - [ ] **Trimitere oficială a predării** (țintă 09:15, limită absolută 10:00, art. 5.5) și confirmare de primire.
 
