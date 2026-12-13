@@ -68,13 +68,13 @@ Măsurate până acum pe motor și interfață (`STATE-A.md`, `STATE-B.md`):
 - **Detecție oameni (A9, Apple M5 MPS)**: RT-DETRv2 R18 la 25–29 ms pe cadru (intrare 512 × 512 din copia mică 640 × 360).
 - **Teste automate**: igienă repo (`engine/tests/test_hygiene.py`), validare contract și exemple (`engine/tests/test_fixtures.py`), server exemplu (`tools.smoke_server`) și suitele Playwright (`web/e2e`).
 
-Cifrele probei lungi de 60 de minute (A13, `docs/cifre.md`):
+Cifrele probei lungi (A13, [`docs/cifre.md`](docs/cifre.md)): 65,9 minute la viteză reală, două piese reluate pe rând, cu apelurile la Claude pornite.
 
-- Clipuri pe oră: `[de completat după A13]`
-- Latența de la sfârșitul fazei la clip gata (mediană / p90): `[de completat după A13]`
-- Secunde de captură pierdute: `[de completat după A13]`
-- Cost AI pe oră: `[de completat după A13]`
-- Suprapunere cu primele 3 momente reluate de public: `[de completat după A13 — harta reală nu a venit cu filmările]`
+- Clipuri pe oră: 41,0 (45 de clipuri în toată proba)
+- Latența de la sfârșitul fazei la clip gata (mediană / p90): 61,5 s / 76,5 s
+- Secunde de captură pierdute: 0,00 s (0 segmente lipsă, 0 reporniri de procese)
+- Cost AI pe oră: 8,96 $ (9,85 $ pe toată proba, 0,22 $ pe clip)
+- Suprapunere cu primele 3 momente reluate de public: nemăsurată, fiindcă harta reală a reluărilor nu a venit cu filmările
 
 ## Limite cunoscute
 
