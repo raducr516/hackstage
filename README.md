@@ -123,7 +123,7 @@ Cifrele probei lungi (A13, [`docs/cifre.md`](docs/cifre.md)): 65,9 minute la vit
 
 ## Echipa
 
-`[Numele și rolurile membrilor echipei — de completat de oameni.]` Codul, testele și documentele tehnice au fost scrise de agenți AI conduși de echipă; detalii verificabile în [`DECLARATIONS.md`](DECLARATIONS.md).
+**Echipa „hai noroc”.** Codul, testele și documentele tehnice au fost scrise de agenți AI conduși de echipă; detalii verificabile în [`DECLARATIONS.md`](DECLARATIONS.md).
 
 ## Documente de referință în repo
 
