@@ -558,7 +558,10 @@ def main_watch() -> None:
         with db.write(ev.conn):
             ev.journal("Ultimul cuvânt: pornit (Claude privește fiecare clip automat)." if ok else
                        f"Ultimul cuvânt: fără cereri ({why}); clipurile trec necontrolate.")
-        Renderer(ev).run()
+        r = Renderer(ev)
+        from engine.core import warm  # A15: waits with the others for the capture
+        warm.hold(ev, "render")
+        r.run()
         from engine.core import heartbeat
         heartbeat.done(ev.conn, "render")
     finally:

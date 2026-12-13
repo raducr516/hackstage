@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.19.0"
+CONTRACT_VERSION = "0.20.0"
 
 
 class Model(BaseModel):
@@ -536,6 +536,9 @@ class Clip(Model):
     # (the moment's score or confidence under the profile's threshold, or the last word);
     # null for a clip that is not `review`
     review_reason: str | None = None
+    # 0.20.0 (A15): a backup clip from a rehearsal, put in the queue at the demo's start
+    # (label „de la repetiție”); its moment and edit are not in this evening
+    rehearsal: bool = False
 
 
 # ---------------------------------------------------------------- data for the interface
@@ -598,6 +601,12 @@ class Cost(Model):
     requests_total: int = Field(default=0, ge=0)
     evening_spent_usd: float = Field(default=0.0, ge=0)
     evening_by_use: dict[str, float] = Field(default_factory=dict)  # editor | vision | judge
+    # 0.20.0 (A15): no internet, or a call slower than 20 s: the evening goes on with the
+    # answers recorded at a rehearsal (else the local decision); `mode` is then "recorded"
+    # and `offline_reason` says why, in Romanian, for the top bar
+    offline: bool = False
+    offline_reason: str | None = None
+    offline_since: str | None = None
 
 
 class ProcessStatus(Model):

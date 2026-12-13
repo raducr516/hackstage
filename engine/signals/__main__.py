@@ -69,7 +69,15 @@ def main(argv: list[str] | None = None) -> int:
         from engine.signals.live import AudioWatcher
         ev = Evening()
         try:
-            AudioWatcher(ev).run()
+            w = AudioWatcher(ev)
+            from engine.core import warm  # A15: the sound models ready before the first frame
+
+            def _load():
+                from engine.signals import models
+                w.classify = w.classify or models.ast()
+                w.track_beats = w.track_beats or models.beats()
+            warm.hold(ev, "audio", _load)
+            w.run()
             from engine.core import heartbeat
             heartbeat.done(ev.conn, "audio")
         finally:  # no stale pid for the next evening to signal

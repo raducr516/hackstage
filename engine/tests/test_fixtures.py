@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "fixtures"
 
 EXPECTED_COUNTS = {
-    "sources": 3, "shots": 12, "journal": 40, "moments": 2, "edits": 1, "clips": 3,
+    "sources": 3, "shots": 12, "journal": 40, "moments": 2, "edits": 1, "clips": 4,  # A15: plus the rehearsal backup clip
 }
 
 
@@ -51,6 +51,9 @@ def test_cross_references():
         assert e.moment_id in moments and e.profile_id in profiles
         assert {cut.source_id for cut in e.cuts} <= src
     for clip in s.clips:
+        if clip.rehearsal:  # A15: a backup clip's moment is from the rehearsal
+            assert clip.moment_id is None and clip.edit_id is None
+            continue
         assert clip.moment_id in moments and clip.edit_id in edits
         assert clip.profile_id in profiles
         assert 10 <= clip.duration_s <= 35

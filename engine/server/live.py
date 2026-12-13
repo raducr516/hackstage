@@ -685,6 +685,8 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             upload_id=uid, put_url=f"/api/uploads/{uid}/file",
             max_bytes=up_store.MAX_BYTES).model_dump(mode="json"))
 
+    receiving: set[str] = set()
+
     @app.put("/api/uploads/{upload_id}/file")
     async def put_upload(upload_id: str, request: Request):
         """The file's bytes, streamed to disk; the size limit holds while it comes."""
@@ -695,8 +697,23 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
             return error_response(409, "invalid_state", "Fișierul a fost deja primit.",
                                   upload_id=upload_id)
         limit = min(up_store.MAX_BYTES, int(up.bytes_total or up_store.MAX_BYTES))
-        path = up_store.received_path(view.root, up)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        # backlog A13 no. 4 (A15): the upload is claimed before its body is read (one
+        # event loop: the check and the claim do not interleave); a second PUT gets 409.
+        # The bytes go to a part file, published by rename once complete.
+        if upload_id in receiving:
+            return error_response(409, "invalid_state", "Fișierul se primește deja.",
+                                  upload_id=upload_id)
+        receiving.add(upload_id)
+        try:
+            return await _receive(upload_id, up, request)
+        finally:
+            receiving.discard(upload_id)
+
+    async def _receive(upload_id: str, up, request: Request):
+        limit = min(up_store.MAX_BYTES, int(up.bytes_total or up_store.MAX_BYTES))
+        final = up_store.received_path(view.root, up)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        path = final.with_name(final.name + ".part")
         got, last = 0, 0.0
         loop = asyncio.get_running_loop()
         try:
@@ -730,6 +747,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         if cur is None:  # removed while it came
             path.unlink(missing_ok=True)
             return error_response(404, "not_found", "Încărcarea a fost anulată.", upload_id=upload_id)
+        os.replace(path, final)
         up_store.emit(view.ev.conn, "upload.progress", c.UploadProgress(
             upload_id=upload_id, bytes_received=got, bytes_total=up.bytes_total).model_dump(mode="json"))
         up = up_store.save(view.ev.conn, cur.model_copy(update={

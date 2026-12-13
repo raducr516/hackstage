@@ -57,3 +57,14 @@ def pytest_collection_modifyitems(config, items):
 # AW: the one spend ledger of every test run is its own file, never data/ledger.db
 os.environ.setdefault("GREFFIER_LEDGER", os.path.join(
     os.environ.get("TMPDIR", "/tmp"), f"greffier-test-ledger-{os.getpid()}.db"))
+
+
+# A15: the connection check before each request never touches the network in tests
+# (a test of the offline path replaces `claude._probe` itself)
+@pytest.fixture(autouse=True)
+def _net_up(monkeypatch):
+    from engine.core import claude
+    monkeypatch.setattr(claude, "_probe", lambda: (True, ""))
+    claude._NET.clear()
+    yield
+    claude._NET.clear()

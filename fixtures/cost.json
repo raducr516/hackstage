@@ -10,5 +10,8 @@
   "evening_by_use": {
     "vision": 0.0652,
     "judge": 0.066
-  }
+  },
+  "offline": false,
+  "offline_reason": null,
+  "offline_since": null
 }

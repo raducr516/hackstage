@@ -58,6 +58,20 @@ USES = ("editor", "vision", "judge", "chat")  # A11: the chat's understanding
 IMAGE_TOKENS = 1600       # the most one image can cost in input tokens (reservation)
 TEXT_TOKENS = 4000        # system text and labels (reservation)
 
+# A15: no internet. Before each request (and at the demo's start) a short check of
+# the connection; when it fails, or a request passes CALL_LIMIT_S, the process goes
+# on with the answers recorded at a rehearsal (`./demo pastreaza`), else the local
+# decision. The state of the connection is shared through <GREFFIER_DATA>/net.json,
+# so the server shows it in the top bar (Cost.offline).
+_h = os.environ.get("GREFFIER_NET_HOST", "api.anthropic.com:443")  # a closed port forces the check to fail
+NET_HOST = (_h.rsplit(":", 1)[0], int(_h.rsplit(":", 1)[1]) if ":" in _h else 443)
+NET_TIMEOUT_S = 2.0
+NET_TTL_S = 10.0          # a check is good for this long in one process
+OFFLINE_HOLD_S = 60.0     # after a failed check or a slow call: no request for this long
+CALL_LIMIT_S = 20.0       # card A15: a call past 20 s goes to the recorded answers
+OFFLINE_ENV = "GREFFIER_OFFLINE"   # "1": the evening runs on recorded answers from the start
+_NET: dict = {}
+
 _BLOCKED: str | None = None
 _LOCK = threading.Lock()
 _CLIENT = None
@@ -121,7 +135,11 @@ def use_enabled(use: str) -> bool:
 
 def allowed(use: str) -> tuple[bool, str]:
     """(True, "") when a request of this use may leave now (the cap is checked
-    again, atomically, by the reservation); else (False, Romanian reason)."""
+    again, atomically, by the reservation); else (False, Romanian reason).
+    A15: with GREFFIER_OFFLINE=1 a request is allowed without key or D8: it never
+    leaves, `request()` answers from the rehearsal's recordings or refuses."""
+    if forced_offline() and not _calls_off() and not _BLOCKED and use_enabled(use):
+        return True, ""
     if _BLOCKED:
         return False, f"registrul de cheltuieli nu a putut fi scris ({_BLOCKED}); niciun apel până la repornire"
     if _calls_off():
@@ -138,6 +156,176 @@ def allowed(use: str) -> tuple[bool, str]:
     if hour >= CAP_HOUR_USD:
         return False, f"plafonul de {CAP_HOUR_USD:.0f} $ pe oră e atins ({hour:.2f} $)"
     return True, ""
+
+
+def forced_offline() -> bool:
+    return os.environ.get(OFFLINE_ENV) == "1"
+
+
+def net_path() -> Path | None:
+    d = os.environ.get("GREFFIER_DATA")
+    return Path(d) / "net.json" if d else None
+
+
+def net_state() -> dict | None:
+    """What the processes of this evening last found (None: nothing written)."""
+    p = net_path()
+    if p is None or not p.is_file():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_net(online: bool, why: str, hold_s: float = 0.0) -> None:
+    p = net_path()
+    if p is None or not p.parent.is_dir():
+        return
+    now = time.time()
+    old = net_state() or {}
+    since = old.get("since_epoch") if old.get("online") == online else now
+    data = {"online": online, "why": why, "since_epoch": since or now, "checked_epoch": now,
+            "until_epoch": now + hold_s if not online else None}
+    try:
+        tmp = p.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def _probe() -> tuple[bool, str]:
+    """One short TCP connection to the API host, in a thread (DNS has no timeout)."""
+    import socket
+    box: dict = {}
+
+    def go():
+        try:
+            socket.create_connection(NET_HOST, timeout=NET_TIMEOUT_S).close()
+            box["ok"] = True
+        except OSError as exc:
+            box["err"] = type(exc).__name__
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join(NET_TIMEOUT_S + 0.5)
+    if box.get("ok"):
+        return True, ""
+    return False, f"fără legătură cu {NET_HOST[0]} ({box.get('err', 'nu a răspuns în timp')})"
+
+
+def online(fresh: bool = False) -> tuple[bool, str]:
+    """(True, "") when requests may try the network now; else (False, Romanian reason).
+    Forced off by GREFFIER_OFFLINE=1; off while another process of the evening found
+    the network down or a call too slow (net.json, OFFLINE_HOLD_S); otherwise a short
+    check, kept NET_TTL_S in this process."""
+    if forced_offline():
+        return False, "pornit pe răspunsurile de la repetiție (GREFFIER_OFFLINE=1)"
+    now = time.time()
+    shared = net_state()
+    if shared and not shared.get("online") and (shared.get("until_epoch") or 0) > now:
+        return False, str(shared.get("why") or "fără internet")
+    if not fresh and _NET.get("at", 0) > now - NET_TTL_S:
+        return _NET["ok"], _NET["why"]
+    ok, why = _probe()
+    _NET.update(at=now, ok=ok, why=why)
+    if not ok or (shared and not shared.get("online")) or shared is None:
+        _write_net(ok, why, OFFLINE_HOLD_S)
+    return ok, why
+
+
+def mark_offline(why: str) -> None:
+    _NET.update(at=time.time(), ok=False, why=why)
+    _write_net(False, why, OFFLINE_HOLD_S)
+
+
+# ---------------------------------------------------------------- recorded answers
+
+
+def answers_dir() -> Path | None:
+    """Where this evening keeps its answers for `./demo pastreaza` (only when the
+    demo asks for it, GREFFIER_KEEP_ANSWERS=1); never in git (data/ is ignored and
+    tests/hygiene.py catches a `raspunsuri/` path)."""
+    if os.environ.get("GREFFIER_KEEP_ANSWERS") != "1" or not os.environ.get("GREFFIER_DATA"):
+        return None
+    return Path(os.environ["GREFFIER_DATA"]) / "raspunsuri"
+
+
+def rehearsal_dir() -> Path:
+    return Path(os.environ.get("GREFFIER_REHEARSAL") or ROOT / "data" / "repetitie") / "raspunsuri"
+
+
+def fingerprint(req: dict) -> str:
+    """What a request asks, stable across evenings (review a15a no. 3): its system
+    text and every text block, in order (images are left out: they are the frames
+    the text names)."""
+    import hashlib
+    parts = [json.dumps(req.get("system", ""), ensure_ascii=False, sort_keys=True)]
+    for m in req.get("messages", []):
+        content = m.get("content")
+        if isinstance(content, str):
+            parts.append(content)
+            continue
+        for blk in content or []:
+            if blk.get("type") == "text":
+                parts.append(blk.get("text", ""))
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:20]
+
+
+def _key(use: str, ref: str | None, req: dict) -> tuple[str, str, str]:
+    """(folder, file stem, fingerprint): one folder per use and moment/clip; the
+    file is named after what the request asks."""
+    import re
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", ref or "fara-ref")[:80]
+    fp = fingerprint(req)
+    return f"{use}/{safe}", fp, fp
+
+
+def _save_answer(key: tuple[str, str, str], answer: dict, usage: dict, latency: float) -> None:
+    d = answers_dir()
+    if d is None:
+        return
+    try:
+        folder = d / key[0]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{key[1]}.json").write_text(json.dumps(
+            {"answer": answer, "usage": usage, "request_latency_s": round(latency, 2), "model": MODEL,
+             "fingerprint": key[2]}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def recorded(key: tuple[str, str, str]) -> tuple[dict | None, bool]:
+    """(the rehearsal's answer to this request or None, whether answers for this
+    use and moment/clip exist for other requests). A15 (review a15 no. 3): with
+    GREFFIER_NO_RECORDINGS=1 (./demo, answers kept from another preset) nothing is recorded."""
+    if os.environ.get("GREFFIER_NO_RECORDINGS") == "1":
+        return None, False
+    folder = rehearsal_dir() / key[0]
+    p = folder / f"{key[1]}.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if data.get("fingerprint", key[2]) == key[2]:
+            return data["answer"], False
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None, folder.is_dir() and any(folder.glob("*.json"))
+
+
+def rehearsal_latency() -> float | None:
+    """The median latency of the rehearsal's recorded answers (card A15: above 12 s
+    the demo runs on the recordings from the start), or None without any."""
+    vals = []
+    for p in rehearsal_dir().glob("*/*/*.json"):
+        try:
+            vals.append(float(json.loads(p.read_text(encoding="utf-8"))["request_latency_s"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    if not vals:
+        return None
+    vals.sort()
+    n = len(vals)
+    return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
 
 
 def cost_usd(usage: dict, model: str = MODEL) -> float:
@@ -330,6 +518,7 @@ class Reply:
     cost_usd: float = 0.0
     latency_s: float = 0.0
     row: int = 0
+    recorded: bool = False  # A15: from the rehearsal's recordings, not a request
 
 
 def _usage(resp) -> dict:
@@ -343,21 +532,76 @@ def request(use: str, req: dict, timeout_s: float, ref: str | None = None,
     """One request of `use`: switches, reservation, the call, settlement, the
     answer read as JSON. `deadline` (time.monotonic) is a hard end: the request
     is not sent with less than 1 s left, and an answer that comes after it is
-    dropped (its cost is still counted). Raises ClaudeError on any failure."""
+    dropped (its cost is still counted). Raises ClaudeError on any failure.
+    A15: the call runs in a thread under our own wall clock (review a15a no. 4):
+    at CALL_LIMIT_S the evening goes to the recordings even if the answer still
+    trickles in; a late answer is settled in its thread and never used."""
     ok, why = allowed(use)
     if not ok:
         raise ClaudeError(why)
+    key = _key(use, ref, req)
+    up, nwhy = online()
+    if not up:  # A15: no request leaves; the rehearsal's answer, else the local decision
+        return _from_recording(key, nwhy)
+    timeout_s = min(timeout_s, CALL_LIMIT_S)
     if deadline is not None:
         timeout_s = min(timeout_s, deadline - time.monotonic())
     if timeout_s < 1.0:
         raise ClaudeError("nu a mai rămas timp pentru cerere")
     row = reserve(use, estimate_usd(req), ref, evening)
-    import anthropic
     t0 = time.monotonic()
+    box: dict = {}
+    lock = threading.Lock()
+
+    def run():
+        try:
+            out = _send(req, row, timeout_s, t0, deadline)
+        except BaseException as exc:  # noqa: BLE001  handed to the caller (or dropped when late)
+            out = exc
+        with lock:
+            box["out"] = out
+            late = box.get("late", False)
+        if late and isinstance(out, Reply):  # came after our wall clock: counted, not used
+            reject(out, f"a venit după {CALL_LIMIT_S:g} s; nu se folosește")
+    th = threading.Thread(target=run, daemon=True, name=f"claude-{use}")
+    th.start()
+    th.join(timeout_s + 0.25)
+    with lock:
+        out = box.get("out")
+        if out is None:
+            box["late"] = True
+    if out is None:  # our own deadline passed
+        if timeout_s >= CALL_LIMIT_S - 0.5:
+            mark_offline(f"Claude nu a răspuns în {CALL_LIMIT_S:g} s")
+            return _from_recording(key, f"Claude nu a răspuns în {CALL_LIMIT_S:g} s")
+        raise ClaudeError(f"Claude nu a răspuns în {timeout_s:.0f} s")
+    if isinstance(out, _Offline):
+        if out.slow:
+            mark_offline(f"Claude nu a răspuns în {CALL_LIMIT_S:g} s")
+        else:
+            mark_offline(out.why)
+        return _from_recording(key, out.why)
+    if isinstance(out, BaseException):
+        raise out
+    _save_answer(key, out.answer, out.usage, out.latency_s)
+    return out
+
+
+class _Offline(Exception):
+    def __init__(self, why: str, slow: bool):
+        super().__init__(why)
+        self.why, self.slow = why, slow
+
+
+def _send(req: dict, row: int, timeout_s: float, t0: float, deadline: float | None) -> Reply:
+    """The call itself and its settlement (in the request's thread)."""
+    import anthropic
     try:
         resp = client().with_options(timeout=timeout_s, max_retries=0).beta.messages.create(**req)
     except anthropic.APITimeoutError:
         settle(row, {}, False, time.monotonic() - t0, "timeout", keep_reserved=True)
+        if timeout_s >= CALL_LIMIT_S - 0.5:  # A15: too slow; the next ones go to the recordings
+            raise _Offline(f"Claude nu a răspuns în {timeout_s:.0f} s", True) from None
         raise ClaudeError(f"Claude nu a răspuns în {timeout_s:.0f} s") from None
     except anthropic.RateLimitError:
         settle(row, {}, False, time.monotonic() - t0, "429")
@@ -367,7 +611,7 @@ def request(use: str, req: dict, timeout_s: float, ref: str | None = None,
         raise ClaudeError(f"API-ul a răspuns cu eroarea {exc.status_code}") from None
     except anthropic.APIConnectionError:
         settle(row, {}, False, time.monotonic() - t0, "connection", keep_reserved=True)
-        raise ClaudeError("fără legătură cu API-ul") from None
+        raise _Offline("fără legătură cu API-ul", False) from None
     except Exception as exc:  # noqa: BLE001  anything else: kept at the reservation
         settle(row, {}, False, time.monotonic() - t0, f"{type(exc).__name__}", keep_reserved=True)
         raise ClaudeError(f"cererea a eșuat ({type(exc).__name__})") from None
@@ -397,9 +641,47 @@ def request(use: str, req: dict, timeout_s: float, ref: str | None = None,
     return Reply(answer, usage, cost, latency, row)
 
 
+def _from_recording(key: tuple[str, str, str], why: str) -> Reply:
+    """A15: the rehearsal's answer to this very request (free, no ledger row), or
+    ClaudeError(why): none, or one recorded for another request (review a15a no. 3,
+    said in the journal)."""
+    answer, other = recorded(key)
+    if answer is None:
+        if other:
+            _journal(f"Fără Claude ({why}): răspunsul de la repetiție pentru {key[0]} era la altă "
+                     "cerere, deci nu se folosește; decide măsura locală.")
+            raise ClaudeError(f"{why}; răspunsul de la repetiție era pentru altă cerere, "
+                              "decide măsura locală")
+        _journal(f"Fără Claude ({why}): niciun răspuns de la repetiție pentru {key[0]}; "
+                 "decide măsura locală.")
+        raise ClaudeError(f"{why}; niciun răspuns de la repetiție pentru {key[0]}, decide măsura locală")
+    _journal(f"Fără Claude ({why}): răspunsul pentru {key[0]} vine de la repetiție (aceeași cerere).")
+    return Reply(answer, {}, 0.0, 0.0, 0, recorded=True)
+
+
+def _journal(text: str) -> None:
+    """One system line in the evening's journal (best effort, never raises)."""
+    d = os.environ.get("GREFFIER_DATA")
+    if not d:
+        return
+    try:
+        from engine.capture.evening import Evening
+        from engine.core import db as _db
+        ev = Evening(Path(d))
+        try:
+            with _db.write(ev.conn):
+                ev.journal(text)
+        finally:
+            ev.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def reject(reply: Reply, why: str) -> None:
     """The caller found the answer unusable after reading it: the row says so
     (its cost stays counted)."""
+    if not reply.row:  # A15: a recorded answer has no ledger row
+        return
     try:
         with _ledger() as conn:
             conn.execute("UPDATE requests SET state='failed', note=? WHERE id=?", (why[:200], reply.row))

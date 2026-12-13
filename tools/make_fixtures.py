@@ -268,7 +268,7 @@ def judgements() -> list[c.ClipJudged]:
     unchecked = c.ClipJudge(verdict="unchecked", reason="Clipul nu a fost controlat: rularea aceasta "
                             "(teste, testul scurt, măsurare) nu cheamă API-ul.", checked_at=at(170))
     return [c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id="clip-0001",
-                         judge=clips(18.0)[0].judge),
+                         judge=clips(18.0)[1].judge),
             c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id=None, judge=first),
             c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001-r", clip_id="clip-0002", judge=j2),
             c.ClipJudged(moment_id="mom-0001", edit_id="edit-0001", clip_id="clip-0003",
@@ -284,6 +284,12 @@ def clips(duration: float) -> list[c.Clip]:
     base = dict(moment_id="mom-0001", edit_id="edit-0001", profile_id="label",
                 rights="own", texts=texts, duration_s=round(duration, 3))
     return [
+        # A15 (0.20.0): a backup clip from the rehearsal, in the queue from the start
+        c.Clip(id="repetitie-01", style_id="label", status="approved", rehearsal=True,
+               files=c.ClipFiles(clean="/media/clips/clip-0001/clean.mp4",
+                                 final="/media/clips/clip-0001/final.mp4",
+                                 poster="/media/clips/clip-0001/poster.jpg"),
+               timings_s={}, created_at=at(0), **{**base, "moment_id": None, "edit_id": None}),
         c.Clip(id="clip-0001", style_id="label", status="ready", text_rev=1, text_layout=lay,
                subtitles=[c.SubtitleCue(id="cue-1", start_s=1.0, end_s=2.4, text="Mulțumim, București!",
                                         words=[c.SubtitleWord(start_s=1.0, end_s=1.8, text="Mulțumim,"),
@@ -468,14 +474,15 @@ def events(src, sh, jl, mo, ed, cl, bt, sg, ch, co, pr, fi) -> list[c.Event]:
     out.append((104.0, "moment.created", mo[0].model_copy(update={"status": "detected"})))
     out.append((110.0, "moment.updated", mo[0]))
     out.append((110.0, "edit.created", ed[0]))
-    out.append((110.5, "clip.created", cl[0].model_copy(update={"status": "rendering",
+    out.append((0.9, "clip.created", cl[0]))  # A15: the rehearsal's backup clip
+    out.append((110.5, "clip.created", cl[1].model_copy(update={"status": "rendering",
                                                                  "files": c.ClipFiles()})))
-    out.append((118.0, "clip.updated", cl[0]))
-    out.append((131.0, "clip.created", cl[1]))
+    out.append((118.0, "clip.updated", cl[1]))
+    out.append((131.0, "clip.created", cl[2]))
     out.append((150.0, "moment.created", mo[1]))
     out.append((150.0, "chat.reply", ch.replies[0]))
     out.append((160.0, "chat.reply", ch.replies[1]))
-    out.append((170.0, "clip.created", cl[2]))
+    out.append((170.0, "clip.created", cl[3]))
     out.append((179.0, "process.updated", pr[3]))
     out.append((179.5, "cost.updated", co))
     out.append((180.0, "signals.appended", sg))

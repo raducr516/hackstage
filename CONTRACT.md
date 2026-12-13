@@ -368,3 +368,19 @@ O sursă devine umplutură:
 
 Exemplele: `fixtures/sources.json` (`src-close` are `recorded_at` și `picture_corrected: true`), `fixtures/uploads.json` (`fill: false`).
 
+
+## 13. Demo-ul: fără internet și clipurile de rezervă (0.20.0, A15)
+
+**Fără internet.** Înaintea fiecărei cereri către Claude (și la pornirea demo-ului) motorul verifică scurt legătura (o conexiune la API, cel mult 2 s). Dacă pică, sau dacă o cerere trece de 20 s, seara merge mai departe singură: întâi pe răspunsurile înregistrate la repetiție (`./demo pastreaza`), altfel pe decizia locală, fără nicio cerere timp de 60 s (apoi verifică din nou). `Cost` primește trei câmpuri noi:
+- `offline` (bool, implicit `false`): seara merge acum fără Claude;
+- `offline_reason` (text sau `null`): de ce, în română, gata de arătat („fără legătură cu api.anthropic.com (…); merge pe răspunsurile de la repetiție”, „Claude nu a răspuns în 20 s; …”, „seara merge pe răspunsurile de la repetiție (pornită așa)”);
+- `offline_since` (ISO sau `null`): de când.
+Cât `offline` e `true`, `Cost.mode` e `"recorded"`. Vine pe `cost.updated` și în `/api/state`, ca restul lui `Cost`. Când legătura revine, `offline` redevine `false` (după cel mult 60 s).
+
+**Clipurile de rezervă.** `Clip.rehearsal` (bool, implicit `false`): un clip bun de la o repetiție, pus în coadă la pornirea demo-ului, înaintea clipurilor serii. Id-ul lui e `repetitie-01`, `repetitie-02`…; `moment_id` și `edit_id` sunt `null` (faza e a repetiției), `timings_s` e gol; fișierele se servesc ca la orice clip (`/media/clips/repetitie-01/final.mp4`). Se aprobă, se resping și se văd pe perete ca orice clip. Nu intră în cifrele serii.
+
+**Ce arată interfața (B):**
+- în bara de sus, cât `cost.offline` e `true`: o etichetă vizibilă „fără internet · răspunsuri de la repetiție”, cu `offline_reason` la trecerea mouse-ului (în locul lui „apeluri reale”);
+- un clip cu `rehearsal: true`: eticheta „de la repetiție” pe cartonaș, în coadă, pe perete și pe telefon; fără „faza …” și fără latență.
+
+Exemplele: `fixtures/clips.json` începe cu `repetitie-01` (`rehearsal: true`, aprobat); `fixtures/cost.json` are `offline: false`.

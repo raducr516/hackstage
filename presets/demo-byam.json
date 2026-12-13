@@ -1,0 +1,73 @@
+{
+ "name": "Seara de demo, Before You Accuse Me cu patru camere și mixul, de la 0:18",
+ "song": "Before You Accuse Me",
+ "artist": null,
+ "event": "cinestudy, sesiune live",
+ "speed": 1,
+ "sources": [
+  {
+   "id": "cam1",
+   "name": "Camera 1",
+   "input_kind": "file",
+   "uri": "cinestudy/BYAM cam 1_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 18,
+   "continuous": true
+  },
+  {
+   "id": "cam2",
+   "name": "Camera 2",
+   "input_kind": "file",
+   "uri": "cinestudy/BYAM cam 2_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 18,
+   "continuous": true
+  },
+  {
+   "id": "cam3",
+   "name": "Camera 3",
+   "input_kind": "file",
+   "uri": "cinestudy/BYAM cam 3_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 18,
+   "continuous": true
+  },
+  {
+   "id": "cam4",
+   "name": "Camera 4",
+   "input_kind": "file",
+   "uri": "cinestudy/BYAM cam 4_1.mp4",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 18,
+   "continuous": true
+  },
+  {
+   "id": "mix",
+   "name": "Mixul de la pupitru",
+   "input_kind": "file",
+   "uri": "cinestudy/Before You Accuse Me (Mix).wav",
+   "angle": "unknown",
+   "rights": "written_consent",
+   "start_position_s": 18,
+   "sync_reference": true
+  }
+ ],
+ "usual_levels": {
+  "crowd": {
+   "median": 0.000394993374357,
+   "spread": 0.05
+  },
+  "level": {
+   "median": -25.368643972911748,
+   "spread": 1.8541678749991228
+  },
+  "bass": {
+   "median": -26.385025024414062,
+   "spread": 2.8116824890136716
+  }
+ }
+}

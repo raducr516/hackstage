@@ -67,7 +67,10 @@ def main(argv: list[str] | None = None) -> int:
     ev = Evening()
     if args.cmd == "watch":
         try:
-            print(json.dumps(SyncWatcher(ev).run(), ensure_ascii=False))
+            w = SyncWatcher(ev)
+            from engine.core import warm  # A15: waits with the others for the capture
+            warm.hold(ev, "sync")
+            print(json.dumps(w.run(), ensure_ascii=False))
             from engine.core import heartbeat
             heartbeat.done(ev.conn, "sync")
         finally:  # review A3, no. 2: no stale pid for the next evening to signal

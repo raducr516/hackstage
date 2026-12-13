@@ -44,7 +44,7 @@ KNOWN_NAMES = {MARKER, PREVIOUS_MARKER, "grefier.db", "grefier.db-wal", "grefier
                "greffier.db", "greffier.db-wal", "greffier.db-shm", "sources", "clips",
                "previous", "render.log", "sync.log", "shots", "shots.log", "audio.log",
                "uploads", "capture.log", "server.log", "brain.log", "audio.log", "render.log",
-               "chat.log"}
+               "chat.log", "net.json", "demo.json", "demo.log", "raspunsuri", ".greffier-demo"}  # A15
 OWNED_BY_EVENING = ("sources", "shots", "uploads")  # capture media, shot thumbnails, received files (A12)
 
 
@@ -508,7 +508,10 @@ class Evening:
 
     # ------------------------------------------------------------ start
 
-    def start(self, preset_path: Path | str, speed: float | None = None) -> list[c.Source]:
+    def start(self, preset_path: Path | str, speed: float | None = None,
+              hold: bool = False) -> list[c.Source]:
+        """Start an evening. A15: with `hold`, the workers are spawned and load their
+        models first; the capture starts only at `release()` (engine/core/warm.py)."""
         if self.running_pids():
             raise RuntimeError("o seară rulează deja în acest dosar; opriți-o întâi")
         preset = load_preset(preset_path)
@@ -535,7 +538,14 @@ class Evening:
         db.set_meta(self.conn, "speed", speed)
         db.set_meta(self.conn, "started_at", now_iso())
         db.set_meta(self.conn, "started_epoch", time.time())
-        self._start_sources(specs, speed, 0.0)
+        for k in [r[0] for r in self.conn.execute("SELECT key FROM evening WHERE key LIKE 'warm\\_%' ESCAPE '\\'")]:
+            db.set_meta(self.conn, k, None)
+        if hold:
+            db.set_meta(self.conn, "hold", True)
+            db.set_meta(self.conn, "held_specs", specs)
+        else:
+            db.set_meta(self.conn, "hold", False)
+            self._start_sources(specs, speed, 0.0)
         self._spawn_sync()
         self._spawn_shots()
         self._spawn_audio()
@@ -571,6 +581,18 @@ class Evening:
             pid = self._spawn(src, uri, speed, media)
             src.capture_state = "running"
             self.save_source(src, media, pid)
+
+    def release(self) -> list[c.Source]:
+        """A15: the held evening's capture starts now; show time 0 is this moment."""
+        specs = db.get_meta(self.conn, "held_specs")
+        if not db.get_meta(self.conn, "hold", False) or specs is None:
+            return self.sources()
+        db.set_meta(self.conn, "started_at", now_iso())
+        db.set_meta(self.conn, "started_epoch", time.time())
+        self._start_sources(specs, self.speed(), 0.0)
+        db.set_meta(self.conn, "held_specs", None)
+        db.set_meta(self.conn, "hold", False)
+        return self.sources()
 
     def advance_playlist(self) -> bool:
         """A13: when every source of the playing recording has ended, the next one
@@ -656,7 +678,7 @@ class Evening:
                       extra_env: dict | None = None) -> int | None:
         """A worker in its own session, its output in <data>/<name>.log. Without
         `force` only while the capture runs; the supervisor (A13) forces it."""
-        if not force and not self.running_pids():
+        if not force and not self.running_pids() and not db.get_meta(self.conn, "hold", False):
             return None
         log = open(self.root / f"{name}.log", "ab")
         proc = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log,

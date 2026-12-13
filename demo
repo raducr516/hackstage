@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Demo-ul (A15), într-o comandă:
+#   ./demo                 pornește seara de demo (presets/demo.json) la rece, în fundal;
+#                          scrie un rând când e live, sau o propoziție cu ce lipsește
+#   ./demo PRESET.json     altă seară (de exemplu o compilație de festival)
+#   ./demo --offline       pe răspunsurile de la repetiție, fără internet și fără cheie
+#   ./demo reset           oprește tot ce a pornit demo-ul (după pid-uri) și șterge seara;
+#                          clipurile de rezervă și răspunsurile de la repetiție rămân
+#   ./demo stare           ce rulează acum
+#   ./demo pastreaza       la repetiție: păstrează cele mai bune clipuri și răspunsurile
+# Portul: GREFFIER_PORT (implicit 8701); dosarul serii: GREFFIER_DATA (implicit data/demo).
+set -euo pipefail
+cd "$(dirname "$0")"
+. tools/ensure_env.sh
+ensure_env >&2
+exec .venv/bin/python -m tools.demo "$@"

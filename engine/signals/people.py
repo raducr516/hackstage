@@ -325,6 +325,14 @@ def people(conn: sqlite3.Connection, root: Path, source: c.Source, a: float, b: 
             (source.id, missing[0] / 1000 - 0.5, missing[-1] / 1000 + 0.5)).fetchall()
         _, uncovered = _runs(rows, missing)
         inner = [t for t in uncovered if want[0] + 1000 <= t <= want[-1] - 1000]
+        # A15 (backlog): times before the source began or after it ended (a playlist's
+        # recording that is over) are not a missing small copy: nothing to say
+        span = conn.execute("SELECT MIN(source_start), MAX(source_end) FROM segments "
+                            "WHERE source_id=? AND track='proxy'", (source.id,)).fetchone()
+        if span and span[0] is not None:
+            inner = [t for t in inner if span[0] * 1000 <= t <= span[1] * 1000]
+        else:
+            inner = []
         if inner and note is not None:
             note(f"„{source.name}”: copia mică lipsește la {inner[0] / 1000 + off:.1f}–"
                  f"{inner[-1] / 1000 + off:.1f} s; acolo oamenii nu sunt detectați.")

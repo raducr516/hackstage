@@ -1,5 +1,43 @@
 [
   {
+    "id": "repetitie-01",
+    "moment_id": null,
+    "edit_id": null,
+    "source_id": null,
+    "start_t": null,
+    "end_t": null,
+    "profile_id": "label",
+    "style_id": "label",
+    "files": {
+      "clean": "/media/clips/clip-0001/clean.mp4",
+      "final": "/media/clips/clip-0001/final.mp4",
+      "poster": "/media/clips/clip-0001/poster.jpg"
+    },
+    "status": "approved",
+    "rights": "own",
+    "texts": {
+      "top_text": "Solistul cu șapcă aprinde sala la refren",
+      "post_text": "Drop-ul serii. Montat automat cu AI.",
+      "name_band": "Before You Accuse Me · cinestudy, sesiune live",
+      "top_origin": "claude",
+      "top_local": "Drop-ul piesei"
+    },
+    "duration_s": 30.0,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30.0,
+    "timings_s": {},
+    "created_at": "2026-12-12T21:30:00+02:00",
+    "judge": null,
+    "subtitles": [],
+    "text_rev": 0,
+    "text_state": "idle",
+    "text_error": null,
+    "text_layout": null,
+    "review_reason": null,
+    "rehearsal": true
+  },
+  {
     "id": "clip-0001",
     "moment_id": "mom-0001",
     "edit_id": "edit-0001",
@@ -81,7 +119,8 @@
       "covered_faces": [],
       "covers": []
     },
-    "review_reason": null
+    "review_reason": null,
+    "rehearsal": false
   },
   {
     "id": "clip-0002",
@@ -165,7 +204,8 @@
         1
       ]
     },
-    "review_reason": "scorul fazei, 64,0, e sub pragul de 70"
+    "review_reason": "scorul fazei, 64,0, e sub pragul de 70",
+    "rehearsal": false
   },
   {
     "id": "clip-0003",
@@ -202,6 +242,7 @@
     "text_state": "idle",
     "text_error": null,
     "text_layout": null,
-    "review_reason": null
+    "review_reason": null,
+    "rehearsal": false
   }
 ]

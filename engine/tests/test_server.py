@@ -21,7 +21,7 @@ def test_state_is_valid_contract_state():
     r = client().get("/api/state")
     assert r.status_code == 200
     s = c.State.model_validate(r.json())
-    assert len(s.sources) == 3 and len(s.clips) == 3
+    assert len(s.sources) == 3 and len(s.clips) == 4  # A15: plus the backup clip
 
 
 def test_collections_and_404_shape():

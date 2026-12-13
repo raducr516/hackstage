@@ -25,7 +25,10 @@ def main(argv: list[str] | None = None) -> int:
         from engine.shots.live import ShotsWatcher
         ev = Evening()
         try:
-            ShotsWatcher(ev).run()
+            w = ShotsWatcher(ev)
+            from engine.core import warm  # A15: the image model ready before the first frame
+            warm.hold(ev, "shots", w._ensure_model)
+            w.run()
             from engine.core import heartbeat
             heartbeat.done(ev.conn, "shots")
         finally:  # no stale pid for the next evening to signal

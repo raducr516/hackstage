@@ -222,15 +222,51 @@ class Supervisor:
             time.sleep(POLL_S)
 
 
+def _held_start(ev: Evening, sup: Supervisor, limit_s: float, t_start: float) -> None:
+    """A15: the server first, the workers load their models, then the capture."""
+    from engine.core import warm
+    if "server" in sup.names and ev.worker_pid("server") is None:
+        hb.count_restart(ev.conn, "server", sup.spawn("server"), "pornit", add=0)
+    try:  # A15: the rehearsal's backup clips in the queue before the first frame
+        from tools import rehearsal
+        n = rehearsal.load_backups(ev)
+        if n:
+            print(f"Greffier: {n} clipuri de rezervă de la repetiție în coadă", flush=True)
+    except Exception as exc:  # noqa: BLE001  the evening goes on without them
+        print(f"Greffier: clipurile de rezervă nu au intrat ({exc})", file=sys.stderr, flush=True)
+    want = [n for n in sup.names if n in ("sync", "shots", "audio", "brain", "render")]
+    deadline = time.monotonic() + limit_s
+    while time.monotonic() < deadline:
+        ok = warm.ready(ev.conn, want)
+        alive = [n for n in want if ev.worker_pid(n) is not None]
+        if len(ok) == len(want) or not [n for n in alive if n not in ok]:
+            break
+        time.sleep(0.1)
+    ok = warm.ready(ev.conn, want)
+    took = {n: db.get_meta(ev.conn, f"warm_{n}") for n in ok}
+    late = [n for n in want if n not in ok]
+    ev.release()
+    with db.write(ev.conn):
+        ev.journal("Modelele au fost încărcate înainte de primul cadru ("
+                   + ", ".join(f"{LABELS[n]} {v:g} s" for n, v in took.items()) + ")."
+                   + (f" Nu au fost gata la timp: {', '.join(LABELS[n] for n in late)}." if late else ""))
+    print(f"Greffier: modelele gata după {time.monotonic() - t_start:.1f} s"
+          + (f" (fără: {', '.join(late)})" if late else "") + "; captura pornește", flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m engine.core.supervisor")
     ap.add_argument("preset")
     ap.add_argument("--speed", type=float)
     ap.add_argument("--no-server", action="store_true")
+    ap.add_argument("--hold", action="store_true",
+                    help="A15: the models load before the capture starts (the demo's start)")
+    ap.add_argument("--warm-limit", type=float, default=float(os.environ.get("GREFFIER_WARM_S", "45")))
     args = ap.parse_args(argv)
+    t_start = time.monotonic()
     ev = Evening()
     try:
-        sources = ev.start(args.preset, args.speed)
+        sources = ev.start(args.preset, args.speed, hold=args.hold)
     except (RuntimeError, ValueError) as exc:
         print(f"Seara nu a pornit: {exc}", file=sys.stderr)
         return 2
@@ -248,7 +284,11 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGHUP, _stop)
+    if args.hold:
+        _held_start(ev, sup, args.warm_limit, t_start)
     sup.start_missing()
+    if args.hold:
+        print(f"Greffier: seara e live după {time.monotonic() - t_start:.1f} s", flush=True)
     host, port = os.environ.get("GREFFIER_HOST", "127.0.0.1"), os.environ.get("GREFFIER_PORT", "8701")
     print(f"Greffier: seara din {args.preset} pe http://{host}:{port} (supravegheată; "
           f"date: {ev.root})", flush=True)

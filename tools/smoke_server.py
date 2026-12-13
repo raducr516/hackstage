@@ -45,7 +45,7 @@ def main() -> int:
         started = time.monotonic() - t0
         assert health["ok"] is True, health
         state = get(f"http://127.0.0.1:{port}/api/state")
-        assert len(state["sources"]) == 3 and len(state["clips"]) == 3
+        assert len(state["sources"]) == 3 and len(state["clips"]) == 4  # A15: plus the backup clip
         with connect(f"ws://127.0.0.1:{port}/ws") as ws:
             n = 0
             first = json.loads(ws.recv(timeout=5))

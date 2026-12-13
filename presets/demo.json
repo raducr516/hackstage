@@ -1,0 +1,10 @@
+{
+ "name": "Seara de demo, BYAM cu patru camere (de la 0:18), apoi Camino Fuente, reluate",
+ "speed": 1,
+ "playlist": [
+  "presets/demo-byam.json",
+  "presets/camino-trei-camere-mix.json"
+ ],
+ "repeat": true,
+ "min_length_s": 900
+}

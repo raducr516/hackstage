@@ -707,10 +707,24 @@ def cost_state(conn, mode: str | None = None) -> c.Cost:
     # evening (any use: Redactor, cameras, judge, chat), or paid calls allowed now
     if mode != "live" and (ev_n > 0 or any(claude.allowed(u)[0] for u in ("vision", "judge"))):
         mode = "live"
+    # A15: offline (forced, or what the evening's processes last found; never a
+    # network check here: the server builds this for every state)
+    offline, why, since = False, None, None
+    if claude.forced_offline():
+        offline, why = True, "seara merge pe răspunsurile de la repetiție (pornită așa)"
+    else:
+        net = claude.net_state()
+        if net and not net.get("online") and (net.get("until_epoch") or 0) > time.time():
+            offline, why = True, f"{net.get('why') or 'fără internet'}; merge pe răspunsurile de la repetiție"
+            from engine.core.heartbeat import iso
+            since = iso(float(net.get("since_epoch") or time.time()))
+    if offline:
+        mode = "recorded"
     return c.Cost(mode=mode, spent_usd=round(total, 4), spent_last_hour_usd=round(hour, 4),
                   cap_total_usd=editor.CAP_TOTAL_USD, cap_hour_usd=editor.CAP_HOUR_USD, calls=ev_n,
                   requests_total=n_all, evening_spent_usd=round(ev_total, 4),
-                  evening_by_use={k: round(v, 4) for k, v in per.items()})
+                  evening_by_use={k: round(v, 4) for k, v in per.items()},
+                  offline=offline, offline_reason=why, offline_since=since)
 
 
 def enabled() -> bool:
@@ -721,7 +735,10 @@ def main_watch() -> None:
     ev = Evening()
     me = os.getpid()
     try:
-        Brain(ev).run()
+        brain = Brain(ev)  # loads the people models (A9)
+        from engine.core import warm  # A15: ready before the first frame
+        warm.hold(ev, "brain")
+        brain.run()
         from engine.core import heartbeat
         heartbeat.done(ev.conn, "brain")
     finally:

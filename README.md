@@ -6,11 +6,19 @@ Proiect construit pentru **HACKSTAGE 2026** (12–13 decembrie 2026). Tot codul 
 
 ## Ce am construit în cele 24 de ore
 
-În `main`, interfața B0–B16 și motorul folosesc versiunea `0.14.0` a [contractului](CONTRACT.md).
+În `main`, motorul e la versiunea `0.20.0` a [contractului](CONTRACT.md). Interfața B0–B16 a fost scrisă pe versiunea `0.14.0`; ce a adus motorul după aceea e descris în secțiunile 10–13 ale contractului.
 
 - **Captură și sincronizare (`engine/capture`, `engine/sync`)**: proces FFmpeg separat pe fiecare sursă (arhivă fără recodare, copie mică HLS, audio 16 kHz mono), index SQLite WAL pe ceasul serii, verificare la pornire (H.264, sunet, cadre constante) și sincronizare pe sunet cu decalaj și încredere.
 - **Analiză și detectare (`engine/signals`, `engine/moments`)**: detectarea tăieturilor și clasificarea unghiurilor cu CLIP ViT-L/14, semnale audio și bătăi/măsuri cu AST + `beat_this`, jurnalul serii, curba de potențial și scorul pe 5 criterii (`25 + 25 + 20 + 15 + 15`) cu încredere separată. Prag de coadă: „gata” la scor ≥ 70 și încredere ≥ 0,6, altfel „de văzut”.
 - **Montaj, reîncadrare și randare (`engine/edit`, `engine/render`)**: montaj pe bătăi cu explicație pe fiecare cadru („De ce așa”), reîncadrare pe subiect și cameră virtuală cu RT-DETRv2 R18 și YuNet (`engine/signals/people.py`), randare verticală 1080 × 1920 cu marcaj „Montat automat cu AI” (art. 9.2).
+- **Ultimul cuvânt al AI-ului (`engine/judge`)**: după randare, Claude Opus 5.5 primește câteva cadre mici din clip și răspunde la întrebări fixe: fața e întreagă, ochii și gura sunt în imagine, cadrul e clar, cineva cântă. O regulă locală hotărăște din răspunsuri. Un clip refuzat se reface o singură dată, cu alt plan. Dacă nici a doua oară nu trece, ajunge la „de văzut”, cu motivul scris.
+- **Imaginea pe cel care cântă (`engine/edit`)**: pentru fereastra fazei, Claude completează un tabel pe secunde cu cine cântă și ce arată fiecare cameră, iar planificatorul alege camerele după el. Fără Claude, alegerea se face din măsurătorile locale.
+- **Texte și subtitrări (`engine/render`)**: două stiluri, subtitrări cu timpi pe cuvinte și textul de sus așezat unde nu acoperă o față.
+- **Camere și sunet adăugate în timpul serii (`engine/capture`)**: o filmare trimisă de pe telefon sau de pe laptop se aliniază pe sunet și intră în montaj, iar o cameră poate fi scoasă. Sunetul unui clip vine dintr-o singură înregistrare: intrarea de sunet a serii (fișier sau placă de sunet) ori, când lipsește, camera cu sunetul cel mai curat.
+- **Chatul (`engine/chat`)**: o cerere scrisă, de exemplu „fă-l mai scurt” sau „ține-l mai mult pe solist”, dă un clip nou în câteva secunde, iar cel vechi rămâne. Cererile simple se înțeleg prin reguli locale, celelalte prin Claude.
+- **Fără oprire (`engine/core/supervisor.py`)**: procesele căzute sunt repornite, iar detectarea își reia fazele de unde rămăsese.
+- **Filmări de festival (`engine/edit/reframe.py`, `engine/edit/fill.py`, `engine/render/look.py`)**: un interpret care se mișcă e urmărit în fereastra verticală, imaginea plată (log) e corectată la randare, iar filmările fără sunet comun cu seara (public, dronă) intră ca imagini de umplutură peste sunetul filmării principale.
+- **Demo într-o comandă (`tools/demo.py`)**: `./demo` pornește seara la rece, cu modelele încărcate înaintea primului cadru, iar `./demo reset` oprește tot ce a pornit. Fără internet, seara merge mai departe pe răspunsurile înregistrate la repetiție sau pe decizia locală.
 - **Interfața web (`web/`)**:
   - **Montaj** (`/montaj`): surse sincronizate cu redare HLS, Program 9:16 cu ghidajele zonelor rezervate TikTok/Instagram, tabelul „De ce așa”, lista clipurilor, cronologia pe canvas (modurile „seara” și „clipul”), „Asta!” și aprobare/respingere din taste (`A`/`R`).
   - **Detectare** (`/detectare`): semnalele ultimelor minute, curba fazei curente și jurnalul serii cu căutare.
@@ -35,6 +43,14 @@ npm --prefix web run dev                   # interfața, http://localhost:5173
 ```
 
 Pentru proiector (1920 × 1080, mod ecran complet): deschide `http://localhost:5173/montaj?proiector=1` (tasta `F` comută ecranul complet, tasta `?` afișează lista tastelor rapide).
+
+Seara de demo (patru camere și mixul de la pupitru, la viteză reală; pașii sunt în [`docs/demo-scenariu.md`](docs/demo-scenariu.md)):
+
+```sh
+./demo                                     # pornește seara; scrie un rând când e live (cere GREFFIER_D8=da și cheia în .env)
+./demo --offline                           # fără internet și fără cheie, pe răspunsurile de la repetiție
+./demo reset                               # oprește tot ce a pornit demo-ul și curăță seara
+```
 
 O seară reală dintr-un preset:
 
@@ -78,8 +94,11 @@ Cifrele probei lungi (A13, [`docs/cifre.md`](docs/cifre.md)): 65,9 minute la vit
 
 ## Limite cunoscute
 
-- **Camere, Setări și chat.** Motorul integrat acceptă editarea textelor și stilului unui clip. Adăugarea și eliminarea camerelor din interfață, încărcarea de pe telefon, salvarea profilurilor și plafonului global și chatul live necesită încă rute de server. Pentru demo, pornește camerele dintr-un [preset](docs/filmari-de-test.md).
-- **Material de probă**: filmările `cinestudy` au ~3–4 minute pe piesă și nu includ hartă „cele mai reluate momente”; nu există încă o probă continuă de 60 de minute.
+- **Interfața e în urma motorului.** Interfața a fost scrisă pe contractul 0.14.0. Ce a adus motorul după aceea merge prin API, dar nu are încă etichete în interfață: sunetul serii și adăugarea unei intrări de sunet, eticheta „umplutură”, imaginea corectată și eticheta „de la repetiție”. Fără internet, bara de sus arată „răspunsuri înregistrate”.
+- **Filmări de festival.** Pe filmări făcute din mână, clipul iese bine cât interpretul rămâne în cadru. Rămân greșeli pe care le prinde doar judecătorul, iar uneori nici el: interpretul care iese din cadru la sfârșitul filmării, cadrul în contralumină, oameni din echipă sau paznici prinși în imaginile cu publicul.
+- **Postarea** pe TikTok, Instagram și YouTube Shorts nu e construită. Kitul serii dă fișierele și textele de postare.
+- **Intrarea de sunet de pe un dispozitiv** (placă de sunet) e verificată doar prin teste: pe laptopul de lucru, macOS nu a dat procesului acces la microfon. Intrarea de sunet din fișier e verificată pe filmările de test.
+- **Material de probă**: filmările `cinestudy` au ~3–4 minute pe piesă, așa că proba lungă de 65,9 minute reia două piese pe rând. Harta „cele mai reluate momente” nu a venit cu filmările.
 - **Mediu local**: rularea completă a `./smoke` (inclusiv randarea cu subtitrări) necesită `ffmpeg-full` cu `libass`.
 - **Reîncadrare (A9)**: cadrele fără față vizibilă (inclusiv detaliul de mâini pe instrument) sunt filtrate de regula de vizibilitate a feței; pe transmisia montată de regie nu se aplică camera virtuală.
 

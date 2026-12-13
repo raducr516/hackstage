@@ -12,14 +12,50 @@ Conform regulamentului HACKSTAGE (Art. 5.6: maximum 4 minute de prezentare live 
 
 ### Cu 10 minute înainte (T−10:00)
 1. **Operator:** Verifică proiectorul la `1920 × 1080` (sau `1440 × 900`), dezactivează notificările (Do Not Disturb), reglează luminozitatea la maximum și verifică sunetul pe HDMI/jack.
-2. **Operator:** Pornește serverul live (`GREFFIER_MODE=live ./run` pe portul `8701`) și interfața (`npm --prefix web run dev` sau build-ul servit). Verifică bara de sus: toate procesele pe verde, fără banda „Serverul nu răspunde”.
+2. **Operator:** Rulează `./demo reset` (curăță seara de la repetiție), apoi pornește interfața (`npm --prefix web run dev` sau build-ul servit). Până la `./demo` bara de sus arată „Serverul nu răspunde”; după `./demo`, procesele trec pe verde.
 3. **Operator:** Pregătește telefonul de demo conectat la același hotspot/rețea, cu pagina `/telefon` deja deschisă și codul scurt validat. Testează o apăsare de probă pe „Asta!”.
 4. **Operator:** Verifică că în coadă există clipurile generate peste noapte (sau din repetiția de dimineață) pentru `/perete`, marcate clar, și că video-ul de rezervă înregistrat la repetiție este pregătit într-un tab/player separat, pe mute, gata de pornire.
 5. **Prezentator & Operator:** Verifică semnul discret dintre ei (o privire scurtă sau un semn cu mâna) pentru trecerea de la un ecran la altul.
 
-### Cu 60–90 de secunde înainte de start (T−1:30, cât se schimbă echipele)
-1. **Operator:** Pornește presetul de demo al serii (ex. `presets/byam-trei-camere-mix.json` sau presetul ales la repetiția finală) astfel încât sursele să fie deja sincronizate (`prinsă`) și vârful primei faze să cadă în primele 15–20 de secunde ale prezentării, iar clipul montat automat să intre în coadă în jurul minutului `1:00`.
+### Cu 60–90 de secunde înainte de start (T−1:15, cât se schimbă echipele)
+1. **Operator:** în terminal, în dosarul proiectului: `./demo` (o singură comandă; vezi secțiunea 0b). Când scrie „seara e live”, lasă terminalul.
 2. **Operator:** Lasă browserul pe `/montaj`, cu cronologia în modul **Seara**, sunetul laptopului oprit până la minutul `1:00` (ca să nu vorbească peste Prezentator).
+
+## 0b. Pornirea, oprirea și plasele de siguranță (A15)
+
+| Ce | Comanda | Ce se vede |
+|---|---|---|
+| Pornirea serii de demo | `./demo` (apelurile la Claude cer `GREFFIER_D8=da` în `.env` sau `GREFFIER_D8=da ./demo`) | un rând: „Greffier: seara e live pe http://127.0.0.1:8701 după N s …”; sau o propoziție cu ce lipsește (filmarea, ffmpeg, portul ocupat, cheia) |
+| Oprirea și curățarea | `./demo reset` | „resetat …; niciun proces al demo-ului pornit” |
+| Ce rulează | `./demo stare` | procesele serii și dacă serverul răspunde |
+| Fără internet de la început | `./demo --offline` | seara merge pe răspunsurile de la repetiție, fără cheie |
+| La repetiție, după clipuri bune | `./demo pastreaza` | păstrează cele mai bune 3 clipuri și răspunsurile lui Claude |
+| Altă seară (compilație de festival) | `./demo ~/hackstage-date/festival/<nume>/preset.json` | la fel ca pornirea |
+
+**Ce pornește `./demo`:** presetul `presets/demo.json`: piesa „Before You Accuse Me” cu patru camere și mixul de la pupitru, de la secunda 18 a filmării (`presets/demo-byam.json`, `start_position_s: 18`), apoi „Camino Fuente” cu trei camere, apoi iar de la capăt, cel puțin 15 minute. Seara nu se oprește în timpul prezentării. Presetul are nivelurile obișnuite ale sălii salvate (`usual_levels`), deci faza se poate hotărî din primele secunde.
+
+**Ce apare și când** (secundele de la rândul „seara e live”; prezentarea începe la ~75 s):
+
+| De la pornire | Ce apare |
+|---|---|
+| 0 s | camerele merg ca live; în coadă, clipurile de rezervă de la repetiție (dacă s-a rulat `./demo pastreaza`) |
+| ~5 s | serverul răspunde, modelele sunt încărcate, captura pornește (măsurat: 4,5–5,0 s; 11 s cu laptopul încărcat) |
+| ~31 s | camerele sunt prinse pe sunet |
+| ~77 s | vârful fazei (solistul, partea de la 1:35 din filmare), adică în primele secunde ale prezentării |
+| ~81–88 s | faza apare în „Fazele serii”, cu scor și motiv |
+| ~133 s | clipul fazei intră în coadă, adică la ~58 s de prezentare (măsurat de trei ori la rând pe laptopul liniștit: 132,8 / 133,3 / 133,7 s) |
+
+**Cât poate varia:** pe laptopul liniștit clipul a venit la 58–59 s de prezentare; cu laptopul încărcat (alte seri pornite alături) până la ~72 s; în toate rulările, între 40 și 64 s după sfârșitul fazei. Vorbiți mai departe până apare: poate veni oriunde între secunda ~45 și ~75 a prezentării.
+
+**Cum se mută faza:** momentul vorbit peste e alegerea voastră. Implicit e partea de la 1:35 din filmare (vârful la ~77 s după pornire, deci la începutul prezentării dacă porniți cu 75 s înainte). Pentru alt moment, schimbați `start_position_s` (aceeași valoare la toate cele cinci surse) în `presets/demo-byam.json`: vârful cade la (secunda din filmare − `start_position_s`) secunde după pornire, iar clipul intră în coadă la ~56 s după vârf pe un laptop liniștit (măsurat 48–72 s în toate rulările). Dacă porniți mai devreme sau mai târziu de 75 s înainte, clipul vine cu atât mai devreme sau mai târziu în prezentare.
+
+Faza și clipul nu se pot alege independent: de la vârf până la clipul din coadă trec ~56 s (48–72 s), deci presetul e reglat pe fereastra clipului (45–75 s de prezentare), iar vârful cade atunci în primele secunde ale prezentării, iar faza apare în listă pe la secunda 10 a prezentării, cât vorbiți. Dacă vreți faza vizibil în listă înainte să începeți, porniți `./demo` cu ~85 s înainte (clipul vine atunci cu ~10 s mai devreme în prezentare).
+
+**Fără internet.** La pornire și înaintea fiecărei cereri către Claude se face o verificare scurtă a legăturii. Dacă pică, sau o cerere trece de 20 s, seara merge singură pe răspunsurile înregistrate la repetiție (altfel pe decizia locală), iar bara de sus arată „răspunsuri înregistrate” lângă cost. Dacă la repetiție Claude a răspuns în mediană peste 12 s, `./demo` pornește de la început pe înregistrări și o spune. Răspunsurile păstrate cu `./demo pastreaza` se folosesc doar pentru același preset: pornit cu alt preset, `./demo` spune într-o propoziție că nu le folosește (fără internet decide măsura locală), iar clipurile de rezervă rămân în coadă. Nu reporniți nimic pe scenă.
+
+**Repetiția:** `./demo`, lăsați seara să facă clipurile (2–3 minute), apoi `./demo pastreaza`: cele mai bune clipuri (aprobate întâi) rămân în `data/repetitie/rezerva/` și intră în coada fiecărei seri de demo cu eticheta „de la repetiție”, chiar și după `./demo reset`; răspunsurile lui Claude rămân în `data/repetitie/raspunsuri/` (nu intră niciodată în git).
+
+**Dacă ceva nu merge:** `./demo reset`, apoi `./demo`. Resetarea oprește doar procesele pornite de demo (după pid-urile înregistrate), niciodată altele.
 
 ---
 
