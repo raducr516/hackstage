@@ -8,6 +8,7 @@ in `edits` and marks the moment `edited`; `edits(conn)` reads them back.
 from __future__ import annotations
 
 import json
+import sys
 import os
 import sqlite3
 import time
@@ -158,6 +159,12 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
     ref = next((s for s in sources if s.reference), None)
     if ref is None:
         raise EditError("seara nu are o sursă de referință pentru sunet")
+    from engine.capture import sound
+    try:  # AS: the clip's sound, one recording over the whole clip
+        heard = sound.choose(ev, float(moment["start_t"]), float(moment["end_t"]), ref.id)
+    except Exception as exc:  # noqa: BLE001  never lose a clip over the sound choice
+        print(f"sunet: {type(exc).__name__}: {exc}", file=sys.stderr)
+        heard = ref.id
     shots = [Shot(id=r["id"], source_id=r["source_id"], start_t=r["start_t"], end_t=r["end_t"],
                   angle=r["angle"], confidence=r["confidence"])
              for r in conn.execute(  # A12: never a removed source's
@@ -171,7 +178,7 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
     return EditInput(moment=moment, profile_id=prof.id, rules=prof.rules.model_dump(),
                      sources=sources, shots=shots,
                      rhythm=read_rhythm(conn, ref.id, moment["start_t"], moment["end_t"]),
-                     audio_source_id=ref.id, started_at=db.get_meta(conn, "started_at"),
+                     audio_source_id=heard, started_at=db.get_meta(conn, "started_at"),
                      edit_id=edit_id, vocal=read_vocal(conn, ref.id, least),
                      level=read_level(conn, ref.id, moment["start_t"] - 30, moment["end_t"] + 45),
                      talk=read_talk(conn, ref.id),

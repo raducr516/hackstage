@@ -147,6 +147,17 @@ def resolve_uri(uri: str) -> str:
     return str(p)
 
 
+SOUND_SUFFIXES = (".wav", ".m4a", ".aac", ".mp3", ".flac", ".aif", ".aiff")
+
+
+def is_sound_input(spec: dict) -> bool:
+    """AS: a source with no picture, the evening's own sound input: a sound file, or a
+    preset source marked `"sound_input": true` (e.g. a sound-only capture device, uri
+    ":<audio index>" on macOS)."""
+    return bool(spec.get("sound_input")) or \
+        Path(str(spec.get("uri", ""))).suffix.lower() in SOUND_SUFFIXES
+
+
 def reference_id(preset: dict) -> str:
     """The source whose sound is the show clock: the one marked `sync_reference`,
     else the first sound-only source (the desk mix), else the first source."""
@@ -155,7 +166,7 @@ def reference_id(preset: dict) -> str:
     if marked:
         return marked[0]
     for s in sources:
-        if Path(str(s.get("uri", ""))).suffix.lower() in (".wav", ".m4a", ".aac", ".mp3", ".flac"):
+        if is_sound_input(s):
             return s["id"]
     return sources[0]["id"]
 
@@ -173,6 +184,74 @@ def make_source(spec: dict) -> c.Source:
         avoid_regions=spec.get("avoid_regions", []), capture_state="idle",
         proxy_url=proxy_url(spec["id"]), continuous=bool(spec.get("continuous", False)),
     )
+
+
+def sound_devices(ffmpeg: str | None = None) -> list[dict]:
+    """AS: the sound inputs the laptop sees (macOS avfoundation), [{index, name}].
+    Empty when ffmpeg cannot list them (another system, no permission)."""
+    try:
+        out = subprocess.run([ffmpeg or ffmpeg_bin(), "-hide_banner", "-f", "avfoundation",
+                              "-list_devices", "true", "-i", ""], stdin=subprocess.DEVNULL,
+                             capture_output=True, timeout=10).stderr.decode(errors="replace")
+    except Exception:  # noqa: BLE001
+        return []
+    return parse_devices(out)
+
+
+def parse_devices(text: str) -> list[dict]:
+    import re
+    found, audio = [], False
+    for line in text.splitlines():
+        if "audio devices" in line:
+            audio = True
+            continue
+        if "video devices" in line:
+            audio = False
+            continue
+        m = re.search(r"\]\s*\[(\d+)\]\s*(.+)$", line)
+        if audio and m:
+            found.append({"index": int(m.group(1)), "name": m.group(2).strip()})
+    return found
+
+
+def add_sound_device(ev: "Evening", device: str | int, name: str | None = None) -> c.Source:
+    """AS (CONTRACT 0.18.0): a sound-only capture device (the desk through a sound
+    card) joins the running evening as its sound input. `device`: the index or the
+    name from `sound_devices()`. The show clock stays as it is: the source starts
+    `searching` at the present show time and the sync process aligns it on the
+    reference like any source; clips take its sound once it is locked and covers
+    them. ValueError (Romanian): no such device, or no evening running."""
+    if db.get_meta(ev.conn, "started_epoch") is None:
+        raise ValueError("Nicio seară nu rulează.")
+    if isinstance(device, int) or str(device).isdigit():
+        idx = int(device)
+        label = name
+    else:
+        got = [d for d in sound_devices() if d["name"] == str(device)]
+        if not got:
+            raise ValueError(f"Intrarea de sunet „{device}” nu se vede pe acest calculator.")
+        idx, label = got[0]["index"], name or got[0]["name"]
+    n = 1 + sum(1 for s in ev.sources() if s.id.startswith("sound-in-"))
+    t = ev.now_t()
+    spec = {"id": f"sound-in-{n}", "name": label or f"Intrarea de sunet {n}",
+            "input_kind": "device", "uri": f":{idx}", "sound_input": True, "angle": "other",
+            "continuous": True}
+    src = make_source(spec)
+    src.offset_s, src.has_audio, src.capture_state = round(t, 3), True, "starting"
+    src.proxy_url = None
+    pl = db.get_meta(ev.conn, "playlist")
+    with db.write(ev.conn):
+        if isinstance(pl, dict):  # A13: it belongs to the recording now playing
+            pl["current_ids"] = list(pl.get("current_ids") or []) + [src.id]
+            db.set_meta(ev.conn, "playlist", pl)
+        ev.save_source(src, "a")
+    pid = ev._spawn(src, src.uri, 1.0, "a")
+    src.capture_state = "running"
+    with db.write(ev.conn):
+        ev.save_source(src, "a", pid)
+        ev.journal(f"Intrarea de sunet „{src.name}” a pornit; se aliniază pe ceasul serii, "
+                   f"apoi clipurile pe care le acoperă îi iau sunetul.", src.id)
+    return src
 
 
 def remove_source(ev: "Evening", source_id: str) -> c.Source:
@@ -441,7 +520,9 @@ class Evening:
                 src.sync_reference, src.sync_state = True, "locked"
             src.capture_state = "starting"
             uri = resolve_uri(spec["uri"]) if src.input_kind == "file" else spec["uri"]
-            media = "av"
+            media = "a" if is_sound_input(spec) and src.input_kind != "file" else "av"
+            if media == "a":
+                src.has_audio = True
             if src.input_kind == "file":
                 pr = probe(uri, src.start_position_s)
                 src.width, src.height, src.fps, src.has_audio = pr.width, pr.height, pr.fps, pr.has_audio

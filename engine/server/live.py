@@ -39,6 +39,17 @@ SIGNAL_UNITS = {"motion": "x mediana secvenței", "light": "0..1", "flash": "0..
                 "level_dev": "abateri", "bass_dev": "abateri", "potential": "0..1"}
 
 
+def state_sound(view):
+    got = sound_now(view.ev.conn)
+    return None if got is None else got.model_dump(mode="json")
+
+
+def sound_now(conn):
+    from engine.capture import sound
+    got = sound.current(conn)
+    return None if got is None else c.EveningSound.model_validate(got)
+
+
 def shot_model(r) -> c.Shot:
     return c.Shot(id=r["id"], source_id=r["source_id"], start_t=round(r["start_t"], 3),
                   end_t=round(r["end_t"], 3), angle=r["angle"],
@@ -286,6 +297,7 @@ class LiveView:
             processes=self.processes(),
             figures=self.figures(sources, journal),
             uploads=up_store.all_uploads(self.ev.conn),  # A12
+            sound=sound_now(self.ev.conn),  # AS
         )
 
     def figures(self, sources, journal) -> c.Figures:
@@ -361,6 +373,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     chat_store.recover(view.ev.conn)  # A11: no chat request stays "working" after a restart
     _start_render_supervisor(view.root)
     parts = {
+        "sound": lambda: state_sound(view),  # AS
         "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
         "sources": lambda: [s.model_dump(mode="json") for s in view.ev.sources()],
         "segments": lambda: [segment_model(r).model_dump(mode="json") for r in view.ev.segments()],
@@ -754,6 +767,26 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
         except ValueError as exc:
             return error_response(409, "invalid_state", str(exc), source_id=source_id)
         return {"source_id": source_id}
+
+    @app.get("/api/sound/devices")
+    async def sound_devices():
+        """CONTRACT 0.18.0 (AS): the sound inputs the laptop sees."""
+        from engine.capture.evening import sound_devices as listing
+        return {"devices": await asyncio.to_thread(listing), "sound": state_sound(view)}
+
+    @app.post("/api/sound/device")
+    async def add_sound_device(body: dict = Body(...)):
+        """CONTRACT 0.18.0 (AS): {"device": index or name, "name"?} starts a
+        sound-only device as the evening's sound input."""
+        from engine.capture.evening import add_sound_device as add
+        device = body.get("device")
+        if device is None or str(device).strip() == "":
+            return error_response(422, "invalid", "Lipsește intrarea de sunet.")
+        try:
+            src = await asyncio.to_thread(add, view.ev, device, body.get("name"))
+        except ValueError as exc:
+            return error_response(409, "invalid_state", str(exc))
+        return {"source_id": src.id, "name": src.name}
 
     @app.get("/api/{name}")
     async def get_collection(name: str):

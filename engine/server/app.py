@@ -23,6 +23,7 @@ COLLECTIONS = {
     "sources", "segments", "shots", "journal", "moments", "edits", "clips",
     "profiles", "beats", "signals", "chat", "cost", "processes", "figures", "clock",
     "uploads",  # 0.12.0; the engine fills it in live since 0.15.0 (A12)
+    "sound",  # 0.18.0 (AS): what gives the clips their sound
 }
 
 HTTP_MESSAGES = {404: "Nu există aici.", 405: "Metoda nu e permisă.", 500: "Eroare în motor."}
