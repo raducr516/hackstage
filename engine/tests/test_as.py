@@ -220,6 +220,8 @@ def test_the_clip_keeps_one_cameras_sound_across_every_picture_cut(tmp_path):
     moment = {"id": "moment-0001", "start_t": 1.0, "peak_t": 5.0, "end_t": 10.0}
     heard = edit_data.gather(ev, moment).audio_source_id
     assert heard == "cam2"  # the quiet clean one, not the first (the clock) nor the loud ones
+    # review AS no. 3: the gathering only guesses; the choice is kept on the clip's bounds
+    assert sound.choose(ev, 1.0, 10.0, "cam1") == "cam2"
     assert any("„cam2”" in t and "Fără intrare de sunet" in t for t in _journal(ev))
     bounds, order = [2.0, 3.6, 5.2, 6.8, 8.4, 9.6], ["cam1", "cam3", "cam1", "cam2", "cam3"]
     cuts = [c.Cut(source_id=s, start_t=a, end_t=b, angle="wide", beats=2, visibility=1.0,

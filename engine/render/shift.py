@@ -80,8 +80,21 @@ def archive_shift(conn: sqlite3.Connection, root: Path, source: c.Source) -> flo
         d = measure_shift(conn, root, source)
     except Exception:  # noqa: BLE001  unreadable file or footage elsewhere: no correction, not kept
         return 0.0
-    with db.write(conn):
-        known = db.get_meta(conn, "archive_shift") or {}
-        known[source.id] = d
-        db.set_meta(conn, "archive_shift", known)
+    # review AS no. 2: inside a read snapshot (the edit gathers its data in one) the
+    # cache is written through a connection of its own, never in the snapshot
+    own = conn.in_transaction
+    try:
+        wc = db.connect(db.evening_path(root)) if own else conn
+    except Exception:  # noqa: BLE001  not kept; the measured shift is still right
+        return d
+    try:
+        with db.write(wc):
+            known = db.get_meta(wc, "archive_shift") or {}
+            known[source.id] = d
+            db.set_meta(wc, "archive_shift", known)
+    except Exception:  # noqa: BLE001  measured again next time
+        pass
+    finally:
+        if own:
+            wc.close()
     return d

@@ -526,7 +526,9 @@ class Evening:
             if src.input_kind == "file":
                 pr = probe(uri, src.start_position_s)
                 src.width, src.height, src.fps, src.has_audio = pr.width, pr.height, pr.fps, pr.has_audio
-                media = pr.media
+                # review AS no. 1: one value for a sound-only source everywhere ("a"; the
+                # probe says "audio"), so the sound selector sees a preset's sound file
+                media = "a" if pr.media == "audio" else pr.media
                 if not pr.ok:
                     src.capture_state, src.message = "refused", pr.message
                     self.save_source(src, media)

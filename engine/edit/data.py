@@ -161,7 +161,10 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
         raise EditError("seara nu are o sursă de referință pentru sunet")
     from engine.capture import sound
     try:  # AS: the clip's sound, one recording over the whole clip
-        heard = sound.choose(ev, float(moment["start_t"]), float(moment["end_t"]), ref.id)
+        # a first guess on the moment: the planner bounds the clip by its sound; the
+        # choice is made again on the clip's final bounds (make_edit, final_sound)
+        heard = sound.choose(ev, float(moment["start_t"]), float(moment["end_t"]), ref.id,
+                             record=False)
     except Exception as exc:  # noqa: BLE001  never lose a clip over the sound choice
         print(f"sunet: {type(exc).__name__}: {exc}", file=sys.stderr)
         heard = ref.id
@@ -303,6 +306,41 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
               forbidden: list[tuple[str, float, float]] | None = None,
               stored_only: bool = False, profile_id: str | None = None,
               edit_id: str | None = None, wish: dict | None = None) -> c.Edit:
+    """The edit of one moment (`_make_edit`), its sound chosen on the clip's final
+    bounds (review AS no. 3)."""
+    edit = _make_edit(ev, moment_id, timings, forbidden, stored_only, profile_id, edit_id, wish)
+    return final_sound(ev, edit)
+
+
+def final_sound(ev: Evening, edit: c.Edit) -> c.Edit:
+    """Review AS no. 3: the clip's sound is chosen against the clip itself (the planner
+    caps it, a chat re-cut moves it), not against the moment: a sound input that covers
+    the clip but not the whole moment is still the clip's sound. Recorded (meta and
+    journal) only here. Never loses the edit."""
+    from engine.capture import sound
+    from engine.capture.evening import reference_at
+    try:
+        known = {s.id: s for s in ev.sources()}
+        peak = (edit.clip_start_t + edit.clip_end_t) / 2
+        try:
+            row = moment_row(ev.conn, edit.moment_id)
+            peak = float(row.get("peak_t", peak))
+        except Exception:  # noqa: BLE001
+            pass
+        at = reference_at(ev.conn, peak)
+        ref = at if at in known else next((s.id for s in known.values() if s.sync_reference),
+                                          edit.audio_source_id)
+        heard = sound.choose(ev, edit.clip_start_t, edit.clip_end_t, ref)
+    except Exception as exc:  # noqa: BLE001
+        print(f"sunet: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return edit
+    return edit if heard == edit.audio_source_id else edit.model_copy(update={"audio_source_id": heard})
+
+
+def _make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
+               forbidden: list[tuple[str, float, float]] | None = None,
+               stored_only: bool = False, profile_id: str | None = None,
+               edit_id: str | None = None, wish: dict | None = None) -> c.Edit:
     """The entry point (card A7): the edit of one moment, from what the database holds.
     Review A7, no. 3: every input (moment, sources and their offsets, archive,
     shots, beats) is read in one read transaction, so a sync update between two

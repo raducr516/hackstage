@@ -129,8 +129,13 @@ def covers(conn, source_id: str, a: float, b: float) -> bool:
     return any(s <= a + 0.05 and e >= b - 0.05 for s, e in archive_spans(conn, source_id))
 
 
+SOUND_ONLY = ("a", "audio")  # review AS no. 1: "audio" in evenings started before the fix
+
+
 def _media(conn) -> dict[str, str]:
-    return {r["id"]: r["media"] for r in conn.execute("SELECT id, media FROM sources")}
+    """{source id: "av" or "a"}; a sound-only source is "a" whatever was stored."""
+    return {r["id"]: ("a" if r["media"] in SOUND_ONLY else r["media"])
+            for r in conn.execute("SELECT id, media FROM sources")}
 
 
 def _usable(s) -> bool:
@@ -138,9 +143,10 @@ def _usable(s) -> bool:
             and (s.sync_reference or getattr(s.sync_state, "value", s.sync_state) == "locked"))
 
 
-def choose(ev, a: float, b: float, fallback: str, measure=None) -> str:
+def choose(ev, a: float, b: float, fallback: str, measure=None, record: bool = True) -> str:
     """The source whose sound the clip over [a, b] takes (see the module text).
-    `measure(src, a, b) -> Measure | None` is injectable for tests."""
+    `measure(src, a, b) -> Measure | None` is injectable for tests. `record=False`:
+    a first guess (before the clip's final bounds are known), not kept or said."""
     conn = ev.conn
     measure = measure or (lambda s, x, y: _measure(ev, s, x, y))
     media = _media(conn)
@@ -151,7 +157,7 @@ def choose(ev, a: float, b: float, fallback: str, measure=None) -> str:
     inputs.sort(key=lambda s: (s.id != fallback, not s.sync_reference, -sources.index(s)))
     if inputs:
         s = inputs[0]
-        if prev.get("source_id") != s.id:
+        if record and prev.get("source_id") != s.id:
             _record(ev, {"source_id": s.id, "name": s.name, "kind": "input",
                          "reason": "intrarea de sunet a serii (fără imagine) acoperă clipul",
                          "measures": {}}, a,
@@ -176,7 +182,7 @@ def choose(ev, a: float, b: float, fallback: str, measure=None) -> str:
     if cur not in got and fallback in got and best != fallback \
             and got[best].score < got[fallback].score + MARGIN:
         best, even = fallback, True  # no clear winner: the camera the clock follows
-    if best == cur:
+    if best == cur or not record:
         return best
     name = {s.id: s.name for s in cams}
     m = got[best]
@@ -236,7 +242,7 @@ def current(conn) -> dict | None:
         return None
     import json
     name = json.loads(ref["data"]).get("name", ref["id"])
-    if ref["media"] == "a":
+    if ref["media"] in SOUND_ONLY:
         return {"source_id": ref["id"], "name": name, "kind": "input",
                 "reason": "intrarea de sunet a serii (fără imagine)", "since_t": 0.0}
     return {"source_id": ref["id"], "name": name, "kind": "camera",
