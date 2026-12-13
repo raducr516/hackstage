@@ -1,6 +1,6 @@
 # Contractul Greffier
 
-Versiunea `0.17.0` (blocul A13; `0.16.0` era A11, `0.15.0` era A12, `0.14.0` era A10, `0.13.0` era AW, `0.12.0` era A9T, `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.18.0` (blocul AS; `0.17.0` era A13, `0.16.0` era A11, `0.15.0` era A12, `0.14.0` era A10, `0.13.0` era AW, `0.12.0` era A9T, `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -144,7 +144,7 @@ Căile din `files` sunt URL-uri relative la server (`/media/clips/<id>/final.mp4
 - **Când laptopul nu ține pasul (0.17.0, A13)**: analiza imaginii sau a sunetului rămasă cu peste 15 s în urmă sare la prezent, cu linia de sistem „Analiza imaginii pe „Camera 2 · 1” rămăsese cu 17 s în urmă; a sărit la prezent. Golul 72,0–87,0 s nu a fost analizat.”. Treptele de reducere, fiecare cu linia ei în jurnal și anulate când întârzierea trece: întâi detecția continuă de oameni la un cadru la două secunde, apoi recunoașterea vorbirii oprită.
 - **ShowClock**: `mode` (`example` sau `live`), `now_t, speed, started_at`, din 0.12.0 `name?`: **numele serii**, `name` din presetul serii (de exemplu „Before You Accuse Me: trei camere separate (larg, prim-plan, mobilă) și mixul”); `null` cât nu a pornit nicio seară. Vine în `hello`, în `GET /api/clock` și în fiecare eveniment `clock`, deci o seară nouă îl schimbă singură.
 
-**State** (tot ce îi trebuie interfeței): `contract_version, clock, sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures`, din 0.12.0 `uploads` (planificat, vezi secțiunea 10; în live e o listă goală până la A12).
+**State** (tot ce îi trebuie interfeței): `contract_version, clock, sources, segments, shots, journal, moments, edits, clips, profiles, beats, signals, chat, cost, processes, figures`, din 0.12.0 `uploads` (planificat, vezi secțiunea 10; în live e o listă goală până la A12), din 0.18.0 `sound` (sunetul serii, secțiunea 11).
 
 ## 5. HTTP
 
@@ -319,4 +319,26 @@ Un upload `added` aduce și un `source.updated` cu sursa nouă (`input_kind` `fi
 | `upload.removed` | `{upload_id}` (`UploadRemoved`) | după `DELETE /api/uploads/<id>` sau când camera în care devenise e scoasă |
 
 Exemplele: `fixtures/upload_events.json` se termină acum cu un `upload.removed` (încărcarea refuzată, închisă) și un `source.removed` (camera adăugată, scoasă).
+
+
+## 11. Sunetul serii (0.18.0, AS)
+
+Fiecare clip ia sunetul **dintr-o singură înregistrare, pe tot clipul**, oricâte tăieturi are imaginea (`Edit.audio_source_id`). Care înregistrare:
+1. **intrarea de sunet**, dacă seara are una și ea acoperă intervalul clipului: o sursă fără imagine (mixul de la pupitru dintr-un fișier sau o placă de sunet);
+2. altfel **sunetul unei camere**, ales prin măsurare locală a sunetului fiecărei camere pe intervalul clipului: nivelul, distorsiunea (partea din eșantioane tăiate sau îngrămădite sub vârf, cum le lasă un telefon saturat) și cât stă muzica peste zgomot. Distorsiunea cântărește cel mai mult: o cameră mai încetă și curată bate una tare și distorsionată. Alegerea e stabilă: sunetul trece pe altă cameră doar când aceea măsoară clar mai bine (6 puncte) sau când camera de până atunci nu acoperă clipul; camerele care sună la fel lasă sunetul camerei după care merge ceasul serii. Nimic nu pleacă de pe laptop.
+
+Fiecare schimbare e o linie de sistem în jurnal, cu cifrele în cuvinte, de exemplu: „Fără intrare de sunet: clipurile iau sunetul camerei „Camera 2”, pe tot clipul, oricâte tăieturi are imaginea. De ce: nivel -18,2 dB, distorsiune 0,20% din eșantioane, muzica peste zgomot 21,4 dB; celelalte: „Camera 1”: nivel -9,1 dB, distorsiune 4,84% din eșantioane, …”, sau „Sunetul clipurilor vine de acum de la intrarea de sunet „Mixul de la pupitru”.”
+
+**`State.sound`** (`EveningSound`, poate fi `null` cât seara nu are surse; și în `GET /api/sound`, în `hello`; exemplul: `fixtures/sound.json`): `source_id`, `name`, `kind` (`input` „intrarea de sunet” · `camera` „sunetul unei camere”), `reason` (în română, se arată direct; cifrele în cuvinte), `since_t` (ora serii a ultimei schimbări). Nu are eveniment propriu: schimbarea vine ca linie de jurnal (`journal.line`), iar interfața poate reciti `GET /api/sound` la o linie de sistem nouă (sau ia valoarea din următorul `hello`).
+
+**Intrarea de sunet la pornire (preset).** O sursă cu `uri` fișier de sunet (`.wav`, `.m4a`, `.aac`, `.mp3`, `.flac`, `.aif`) sau marcată `"sound_input": true` e intrarea de sunet; ea e ceasul serii (`sync_reference`) dacă nicio sursă nu e marcată altfel, iar camerele se aliniază pe ea. Un dispozitiv doar de sunet: `{"input_kind": "device", "uri": ":<indexul intrării audio>", "sound_input": true}` (macOS, avfoundation).
+
+**Intrarea de sunet adăugată cât seara merge.** Ceasul serii rămâne cel de până atunci; sunetul nou se aliniază pe el (ca o cameră adăugată, A12) și clipurile al căror interval îl acoperă îi iau sunetul.
+- **Din fișier**: același drum ca „Adaugă o cameră” (`POST /api/uploads`, `PUT .../file`, secțiunea 10). Un fișier **doar cu sunet** nu mai e refuzat: devine intrarea de sunet. Se aliniază pe suprapunerea cu ce a auzit seara până atunci (cel puțin 30 s, sau 80 % din ce există, la începutul serii), deci mixul întregii piese merge și când e mai lung decât arhiva. La `added`, `Upload.sound_input` = `true` (nou), sursa nouă are `angle: "other"` și `proxy_url: null` (nu are imagine), iar jurnalul spune „Intrarea de sunet „…” a fost adăugată; acoperă 0:00,0–3:56,5 pe ceasul serii. …”.
+- **Dintr-un dispozitiv**: `GET /api/sound/devices` → `{devices: [{index, name}], sound}` (intrările de sunet pe care le vede laptopul; listă goală dacă sistemul nu le dă); `POST /api/sound/device` cu `{device: <index sau nume>, name?}` → `200 {source_id, name}` (`sound-in-<n>`). Sursa pornește `searching`, sincronizarea o prinde ca pe orice sursă, apoi clipurile pe care le acoperă îi iau sunetul. Erori: `422 invalid` (lipsește `device`), `409 invalid_state` (nu rulează nicio seară; nume necunoscut). În modul exemplu rutele nu există (`404`).
+
+**Ce arată interfața (B):**
+- un rând „Sunetul serii: <name>” cu eticheta după `kind` („intrarea de sunet” / „sunetul unei camere”) și `reason` sub el (sau la trecerea mouse-ului);
+- „Adaugă sunetul serii”: alegerea unui fișier de sunet (același dialog și aceleași rute ca „Adaugă o cameră”; un fișier fără imagine e primit ca sunet) sau a unei intrări din `GET /api/sound/devices` (`POST /api/sound/device`);
+- sursele fără imagine (`proxy_url: null`) nu au player: în lista surselor apar ca sunet (de exemplu o undă sau doar numele), nu ca o cameră neagră.
 

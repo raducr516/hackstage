@@ -257,3 +257,13 @@ def test_the_state_names_the_evenings_sound(tmp_path, kind):
     ev = _evening(tmp_path, cams, mix={"seed": 9} if kind == "input" else None)
     got = c.EveningSound.model_validate(sound.current(ev.conn))
     assert got.kind == kind
+
+
+def test_the_choice_is_recorded_from_inside_the_edits_read_snapshot(tmp_path):
+    """The edit gathers its data in a read snapshot; the choice is written anyway
+    (an own connection), not lost to „database is locked”."""
+    ev = _evening(tmp_path, {"cam1": {"seed": 1}, "cam2": {"seed": 2}})
+    with db.snapshot(ev.conn):
+        assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 5.0, "cam2": 20.0})) == "cam2"
+    assert sound.current(ev.conn)["source_id"] == "cam2"
+    assert "„cam2”" in _journal(ev)[-1]

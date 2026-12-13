@@ -373,6 +373,7 @@ def add_live_routes(app: FastAPI, collections: set[str], error_response) -> None
     chat_store.recover(view.ev.conn)  # A11: no chat request stays "working" after a restart
     _start_render_supervisor(view.root)
     parts = {
+        "sound": lambda: state_sound(view),  # AS
         "clips": lambda: [x.model_dump(mode="json") for x in view.clips()],
         "sources": lambda: [s.model_dump(mode="json") for s in view.ev.sources()],
         "segments": lambda: [segment_model(r).model_dump(mode="json") for r in view.ev.segments()],

@@ -208,10 +208,22 @@ def _measure(ev, src, a: float, b: float) -> Measure | None:
 
 
 def _record(ev, choice: dict, t: float, text: str) -> None:
+    """Kept in the meta and said in the journal. The edit gathers its data inside a
+    read snapshot (`edit.data.make_edit`), which cannot become a write: the record
+    then goes through a connection of its own."""
+    import json
     choice = {**choice, "since_t": round(float(t), 3)}
-    with db.write(ev.conn):
-        db.set_meta(ev.conn, "sound_choice", choice)
-        ev.journal(text, choice["source_id"])
+    line = {"t": ev.now_t(), "kind": "system", "source_id": choice["source_id"], "text": text,
+            "values": {}, "confidence": 1.0}
+    own = ev.conn.in_transaction
+    conn = db.connect(db.evening_path(ev.root)) if own else ev.conn
+    try:
+        with db.write(conn):
+            db.set_meta(conn, "sound_choice", choice)
+            conn.execute("INSERT INTO journal(data) VALUES (?)", (json.dumps(line),))
+    finally:
+        if own:
+            conn.close()
 
 
 def current(conn) -> dict | None:
