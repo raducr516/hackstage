@@ -37,6 +37,8 @@ Cerințe: macOS pe Apple Silicon, Python 3.11 cu `uv`, Node 20+, `ffmpeg-full` d
 
 Cerințele sunt pentru laptopul pe care rulează motorul. Interfața se deschide în orice browser, de pe orice calculator sau telefon din aceeași rețea.
 
+**Cheia Claude nu e în depozit.** Calitatea clipurilor arătate la demo vine cu Claude Opus 5.5: el se uită la cadrele camerelor, scrie textul și își dă ultimul cuvânt pe fiecare clip. Pe alt laptop, fără o cheie proprie în `.env`, aplicația merge mai departe doar cu măsurătorile ei locale, iar clipurile ies mai slabe. Cum se pune cheia: [`docs/filmari-de-test.md`](docs/filmari-de-test.md), secțiunea 4.
+
 ```sh
 uv sync --extra ml                         # motorul și modelele (din cache-ul local)
 ./run                                      # serverul în mod exemplu, http://127.0.0.1:8701
@@ -61,7 +63,7 @@ O seară reală dintr-un preset:
 ./run presets/<preset>.json --speed 4                                  # captură + analiză + server live
 ```
 
-Filmările de test (patru camere și mixul de sunet), unde se pun și cum se pornește demo-ul pe ele, cu sau fără cheie Claude: [`docs/filmari-de-test.md`](docs/filmari-de-test.md).
+Filmările de test (patru camere și mixul de sunet), unde se pun și cum se pornește demo-ul pe ele, cu sau fără cheie Claude: [`docs/filmari-de-test.md`](docs/filmari-de-test.md). Tot acolo, la secțiunea 5, sunt pașii pentru o seară din filmările tale.
 
 Testele:
 

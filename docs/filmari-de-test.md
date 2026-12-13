@@ -70,14 +70,26 @@ Modelul folosit e Claude Opus 5.5. O seară de patru minute cu patru camere a co
 
 ## 5. Cu filmările tale
 
+Ai nevoie de cel puțin o filmare cu sunet, de un minut sau mai lungă: fazele se găsesc din muzică și din reacția publicului.
+
+Cheia Claude nu vine cu depozitul. Fără o cheie proprie în `.env` (secțiunea 4), clipurile ies, dar nu la calitatea de la demo: nimeni nu se uită la cadre, clipul nu primește „ultimul cuvânt” și nu se reface când are un cadru prost. Pentru o probă cinstită pe filmările tale, pune cheia.
+
 ```sh
-.venv/bin/python -m tools.prepare_media --name "Seara mea" --speed 1.0 camera1.mov camera2.mp4 mix.wav
-./run ~/hackstage-date/pregatite/preset.json --speed 1
+.venv/bin/python -m tools.prepare_media --name "Seara mea" --rights own --speed 1.0 camera1.mov camera2.mp4 mix.wav
+./demo ~/hackstage-date/pregatite/preset.json      # pornește seara și scrie un rând când e live (cu cheia din .env)
+./demo reset                                        # o oprește și curăță seara
 ```
 
-Unealta convertește orice format (inclusiv HEVC de pe telefon), verifică fișierele și scrie lista serii. Camerele se aliniază singure pe sunet, deci toate fișierele trebuie să conțină sunetul aceleiași înregistrări.
+Interfața se pornește cu `npm --prefix web run dev` și se deschide la `http://localhost:5173/montaj`. Primul clip intră în coadă la un minut sau două de la pornire. Fără cheie Claude, seara se pornește cu `./run ~/hackstage-date/pregatite/preset.json --speed 1` și lucrează doar cu măsurătorile locale (vezi secțiunea 4).
 
-Cât merge seara, o filmare se poate adăuga și din interfață, cu „Adaugă o cameră”: aplicația o convertește dacă e nevoie, o aliniază pe sunetul serii și o folosește la clipurile următoare. O cameră se scoate tot de acolo.
+- **Primul fișier e înregistrarea principală**: sunetul ei e sunetul serii. Celelalte sunt camere care au filmat același moment. Se aliniază singure pe sunet, deci trebuie să conțină sunetul aceleiași înregistrări. Merge și cu o singură filmare.
+- **Filmările din alt moment sau fără sunet** (publicul, o dronă) se dau cu `--fill public.mp4 drona.mp4`. Intră doar ca imagini scurte de umplutură, peste sunetul filmării principale.
+- **`--rights own`** spune că filmările sunt ale tale, deci clipurile se pot descărca. Fără el, unealta pune eticheta cea mai strictă, iar clipurile rămân doar de previzualizat.
+- **Textele de pe clip**: în `preset.json` se pot adăuga `"artist"` și `"event"`, care apar în banda cu numele, și `"top_text": false`, pentru un clip fără rândul de text de sus.
+
+Unealta convertește orice format (inclusiv HEVC de pe telefon și 4K), verifică fișierele și scrie lista serii în `~/hackstage-date/pregatite/preset.json`.
+
+Cât merge seara, o filmare se poate adăuga și din interfață, cu „Adaugă o cameră”: aplicația o convertește dacă e nevoie, o aliniază pe sunetul serii și o folosește la clipurile următoare. Dacă nu are sunet comun cu seara, intră ca imagine de umplutură. O cameră se scoate tot de acolo.
 
 ## 6. Re-tăieri prin chat
 

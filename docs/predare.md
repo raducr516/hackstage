@@ -20,9 +20,9 @@ Pregătită în blocul B16 (12 decembrie 2026), conform secțiunii 16 din [`docs
 ## 2. Integrări și artefacte tehnice rămase înainte de `final`
 
 - [x] **Testul scurt `./smoke` complet** pe mașina cu `ffmpeg-full` (cu `libass`): trecut de două ori la rând la punctul de control `c16` (153 s și 155 s), împreună cu testele rapide (607 trecute), toate fără apeluri API.
-- [ ] **Cifrele reale (A13)**: generare `docs/cifre.md` și completarea valorilor `[de completat după A13]` în [`README.md`](../README.md) și pe slide-ul 5 din HTML și PDF și pe slide-ul 4 din PowerPoint.
+- [x] **Cifrele reale (A13)**: [`docs/cifre.md`](cifre.md) e generat, iar [`README.md`](../README.md) are valorile. La 13 dec, 07:50, în depozit nu mai apare nicio valoare lipsă. Slide-urile cu cifre din prezentare le verifică echipa înainte de încărcare.
 - [x] **Capturi B15 generate și legate în `README.md`**: [`01-montaj.png`](demo/01-montaj.png), [`02-detectare.png`](demo/02-detectare.png), [`03-subtitrari.png`](demo/03-subtitrari.png), [`04-livrare.png`](demo/04-livrare.png), [`05-perete.png`](demo/05-perete.png), [`06-cifre.png`](demo/06-cifre.png), [`07-telefon.png`](demo/07-telefon.png) și [`docs/demo/README.md`](demo/README.md) există pe disc și sunt legate din [`README.md`](../README.md) (de inclus în commitul final și de confirmat vizual de echipă, art. 9.5).
-- [ ] **Video demo (≤ 2 minute, link privat)**: există doar varianta locală de rezervă din B15 (sintetic, fără sunet, ≤ 2 min, în afara git — vezi [`docs/demo/README.md`](demo/README.md)); rămâne de înregistrat prima repetiție umană (sau de ales varianta de rezervă) și de încărcat la link privat (fără materiale nepermise în afara evenimentului, art. 9.1–9.3).
+- [ ] **Video demo (≤ 2 minute, link privat)**: făcut pe 13 dec (1 min 46 s, cu sunet): aplicația rulând pe filmări de festival, de la live până la clipurile din coadă. E în afara git, pe laptopul de lucru. Rămâne de încărcat la un link privat, când hotărăște echipa. Varianta de rezervă din B15 (sintetică, fără sunet) e descrisă în [`docs/demo/README.md`](demo/README.md).
 - [ ] **Eticheta `final` pe `main`** (plan §16, țintă 08:00), cu toate modificările curate și comise.
 
 ## 3. Confirmări umane și acces extern (de bifat de echipă)
