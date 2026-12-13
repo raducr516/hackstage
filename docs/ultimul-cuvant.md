@@ -173,7 +173,9 @@ Gustul oamenilor (18:13) e acum regula judecătorului:
 
 ## Privirea după sfârșit (blocul end-check, 13 decembrie)
 
-Unele clipuri se opreau în mijlocul acțiunii: un gest, un drum spre public, un schimb cu publicul, un vers cântat până la capăt. Acum judecătorul se uită și la secundele de după capătul clipului, în aceeași cerere.
+Unele clipuri se opreau în mijlocul acțiunii: un gest, un drum spre public, ceva fluturat sau aruncat, un schimb cu publicul. Acum judecătorul se uită și la secundele de după capătul clipului, în aceeași cerere.
+
+Întrebarea cere mai mult decât cântatul obișnuit. Cât timp oamenii doar cântă, rapează sau dansează ca înainte, răspunsul e „nu” și clipul rămâne cum e. Prima formulare număra și „un vers în curs”, iar atunci aproape orice clip cu voce continuă era prelungit și întârzia cu vreo 15 s. Cu formularea de acum, pe aceleași filmări, prelungirea se cere la un obiect fluturat spre public și nu se cere la cântatul la microfon.
 
 - Cadrele de după. `Renderer.after_points` (engine/render/live.py) ia punctele `after_s` (1,5, 3,5 și 5,5 s după capăt) din arhiva sursei pe care se termină clipul; când ultimul cadru e împrumutat sau din materialul de umplutură, din sursa care dă sunetul clipului. Dacă nu sunt înregistrate cel puțin `after_min_frames` (2) puncte, nu se așteaptă nimic: clipul merge ca înainte. `extract_after` (frames.py) scoate imaginea întreagă, micșorată la `after_width`.
 - Cererea. Imaginile pleacă după cadrele clipului, cu eticheta „After the end of the clip, picture k (+x s, not a frame of the clip)”, plus o întrebare: `after_end` = `ends_mid_action`, `continues_s`, `what` (câteva cuvinte în română). Întrebările pe cadru și textul de sistem nu se schimbă; răspunsurile pe cadru se socotesc numai pentru cadrele clipului. Cadrele ultimului cadru de montaj pleacă mereu cu ele, chiar dacă sunt în cartea de răspunsuri (răspunsul păstrat rămâne cel folosit).
