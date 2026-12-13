@@ -181,6 +181,7 @@ def inspect(path: Path) -> dict:
     except (TypeError, ValueError):
         duration = None
     out = {"video": bool(video), "audio": bool(audio), "duration_s": duration,
+           "recorded_at": (data.get("format", {}).get("tags") or {}).get("creation_time"),
            "audio_codec": audio[0].get("codec_name") if audio else None}
     if video:
         v = video[0]
@@ -228,7 +229,7 @@ def convert(src: Path, dst: Path, info: dict) -> float:
             180: ["transpose_vt=dir=clock", "transpose_vt=dir=clock"]}.get(rot, [])
     gpu_vf = ",".join([f"fps={fps:g}", *turn] + ([f"scale_vt=w={tw}:h={th}"] if tw else []))
     cpu_vf = (f"scale={tw}:{th}," if tw else "") + f"fps={fps:g},format=yuv420p"
-    tail = ["-map", "0:v:0", "-map", "0:a:0", "-g", str(int(round(fps))), "-fps_mode", "cfr",
+    tail = ["-map", "0:v:0", "-map", "0:a:0?", "-g", str(int(round(fps))), "-fps_mode", "cfr",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "+faststart", str(dst)]
     head = [ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
     tries = [
@@ -383,9 +384,8 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
         return refuse(conn, up, "Fișierul nu e o filmare: nu are nici imagine, nici sunet.")
     if not info.get("video"):
         return process_sound(ev, up, path)  # AS: a sound input added while the evening runs
-    if not info.get("audio"):
-        return refuse(conn, up, "Filmarea nu are sunet, deci nu poate fi pusă pe ceasul serii.")
     work = path
+    recorded_at = info.get("recorded_at")  # AFE: the file's own time, before any conversion
     if needs_conversion(info):
         up = save(conn, up.model_copy(update={"message": "Se convertește filmarea ca să o poată "
                                                          "citi aplicația."}))
@@ -397,7 +397,9 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
         ev.journal(f"Filmarea „{up.name}” a fost convertită în {num(secs)} s "
                    f"({str(info.get('codec') or '?').upper()} → H.264).", None, convert_s=secs)
         work = dst
-        info = inspect(dst)
+        info = {**inspect(dst), "recorded_at": recorded_at}
+    if not info.get("audio"):  # AFE: no sound track: fill footage, never aligned
+        return add_fill(ev, up, work, info, "nu are pistă de sunet")
     up = save(conn, up.model_copy(update={"status": c.UploadStatus.aligning,
                                           "duration_s": info.get("duration_s"),
                                           "message": "Sunetul filmării se caută în seara curentă."}))
@@ -408,9 +410,9 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
     if found is None:
         return refuse(conn, up, "Seara nu are încă sunet în care să fie căutată filmarea.")
     conf = round(float(found["confidence"]), 2)
-    if not found["found"]:
-        return refuse(conn, up, f"Sunetul filmării nu se potrivește cu sunetul serii "
-                                f"(încredere {num(conf)}).", confidence=conf)
+    if not found["found"]:  # AFE: another moment: fill footage instead of a refusal
+        return add_fill(ev, up, work, info, f"sunetul ei nu se găsește în sunetul serii, "
+                                            f"încredere {num(conf)}", conf)
     start, end = float(found["start_t"]), float(found["end_t"])
     up = save(conn, up.model_copy(update={
         "status": c.UploadStatus.aligned, "start_t": start, "end_t": end, "offset_s": start,
@@ -455,6 +457,55 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
         "status": c.UploadStatus.added, "source_id": src_id,
         "message": f"Aliniat la {clock_text(start)} pe ceasul serii (încredere {num(conf)}); "
                    f"intră în montaj ca „{up.name}”."}))
+
+
+def add_fill(ev, up: c.Upload, work: Path, info: dict, why: str, conf: float = 0.0) -> c.Upload:
+    """AFE (CONTRACT 0.19.0): a take that shares no sound with the evening (another
+    moment, or no sound track) is added as fill footage: a source with `fill`, its
+    picture placed from show time 0 (it is never shown at its own show time, only
+    borrowed for short cutaways over the main take's sound), its recording time from
+    the file (`recorded_at`)."""
+    from engine.capture.evening import proxy_url
+    conn = ev.conn
+    if load(conn, up.id) is None:
+        return up
+    if not info.get("audio"):  # the capture reads a sound track: silence is added
+        from engine.capture.media import ffmpeg_bin
+        quiet = upload_dir(ev.root, up.id) / "fill-silence.mp4"
+        run = subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-nostdin", "-i", str(work),
+                              "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                              "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+                              "-shortest", "-movflags", "+faststart", str(quiet)],
+                             capture_output=True, timeout=600)
+        if run.returncode != 0:
+            return refuse(conn, up, "Filmarea nu a putut fi pregătită pentru montaj.")
+        work = quiet
+    src_id = new_source_id(conn, up.id)
+    src = c.Source(id=src_id, name=up.name, input_kind="file", uri=str(work), angle=up.angle,
+                   rights=up.rights, start_position_s=0.0, offset_s=0.0, sync_confidence=conf,
+                   sync_state="searching", capture_state="starting", width=info.get("width"),
+                   height=info.get("height"), fps=info.get("fps"),
+                   has_audio=bool(info.get("audio")), proxy_url=proxy_url(src_id), continuous=True,
+                   fill=True, recorded_at=info.get("recorded_at"),
+                   message="Imagine de umplutură adăugată din aplicație.")
+    try:
+        capture_file(ev, src, work)
+    except Exception:  # noqa: BLE001
+        return refuse(conn, up, "Filmarea nu a putut fi pregătită pentru montaj.")
+    src.capture_state = "ended"
+    if load(conn, up.id) is None:
+        return up
+    with db.write(conn):
+        ev.save_source(src, "av", None)
+    ev.mark_fill(src_id, why)
+    try:
+        analyse_shots(ev, src_id)
+    except Exception as exc:  # noqa: BLE001
+        print(f"secvențe: {type(exc).__name__}: {exc}", file=sys.stderr)
+    return save(conn, up.model_copy(update={
+        "status": c.UploadStatus.added, "source_id": src_id, "fill": True,
+        "message": f"Filmarea nu are sunet comun cu seara ({why}); intră ca imagine de "
+                   f"umplutură, în cadre scurte peste sunetul înregistrării principale."}))
 
 
 SOUND_OVERLAP_S = 30.0   # a sound input must share this much with the evening so far

@@ -282,7 +282,9 @@ def _grab_run(root: Path, source: c.Source, rows, times_ms: list[int]) -> dict[i
     size = FRAME_W * FRAME_H * 3
     n = len(raw) // size
     expected = int(round((times_ms[-1] - times_ms[0]) / (step * 1000))) + 1
-    if n < expected:
+    # AFE: a frame or two short at the end of a take (the last frame of the file) is
+    # not a mismatch: the frames that came are used; more missing is refused
+    if n < expected - SHORT_OK:
         raise PeopleError(f"ffmpeg a dat {n} cadre din {expected} pentru sursa „{source.name}” "
                           f"({t0:.1f}–{e:.1f} s din sursă); detecția de acolo nu se folosește")
     # the output is every 0.2 s from the first time asked; keep the times asked for
@@ -295,6 +297,9 @@ def _grab_run(root: Path, source: c.Source, rows, times_ms: list[int]) -> dict[i
             out[t] = np.frombuffer(raw, dtype=np.uint8, count=size, offset=k * size
                                    ).reshape(FRAME_H, FRAME_W, 3)
     return out
+
+
+SHORT_OK = 2  # AFE: frames that may be missing at the end of a grab
 
 
 def people(conn: sqlite3.Connection, root: Path, source: c.Source, a: float, b: float,

@@ -13,8 +13,9 @@ profile (`style.safe_zones`; card defaults 12 % top, 25 % bottom, 14 % right,
   font's own widths into at most 3 lines, placed where it covers no head: under
   the reserved top band ("top"), else just above the bottom stack ("low"), at
   the profile's size or smaller, one size and one place for the whole clip; when
-  no single place suits the whole clip, the place (never the size) changes at
-  the cuts ("per_cut", AM). Head positions come from the people
+  no single place suits the whole clip, the place that covers heads for the
+  shortest time; the place moves at a cut only for a shot where it would cover
+  a face and another place is clear (AFE, after review). Head positions come from the people
   table of the evening (faces from YuNet) mapped through every cut's crop
   trajectory, or the wider framing's strip (A9T); where nothing was detected
   they are estimated (tight framing: 10-40 % of the height, wide: 8-28 %);
@@ -357,22 +358,32 @@ def layout(st: dict, texts: c.ClipTexts, rights: str, duration: float, views: li
     if one is not None or not cands:
         per = [one] * len(views)
     else:
-        # AM: one size for the whole clip (a text that changes size at a cut reads as a
-        # fault); only the place may change, and only at a cut. The largest size at
-        # which every cut has a free place wins; else the size that covers fewest cuts.
+        # AFE (after review): one size for the whole clip (AM). The place: per shot, the
+        # places that keep every face clear; the clip takes the place clear for the
+        # largest share of its length; a shot where that place covers a face and another
+        # place is clear moves the text for that shot; a shot where no place is clear (a
+        # crowd filling the frame) keeps the clip's place.
+        def clear_s(b):
+            return sum(v.t1 - v.t0 for v in views if _hits(b, v.heads) == 0)
+        sizes_in = sorted({b.size for b in cands}, reverse=True)
+
         def plan(size):
             at = [b for b in cands if b.size == size]
-            order = sorted(at, key=lambda b: -sum(1 for v in views if _hits(b, v.heads) == 0))
+            main = max(at, key=lambda b: (round(clear_s(b), 3), b.slot == "top"))
             got, bad = [], []
             for i, v in enumerate(views):
-                b = next((b for b in order if _hits(b, v.heads) == 0), None)
-                if b is None:
-                    b = min(order, key=lambda b: _hits(b, v.heads))
+                if _hits(main, v.heads) == 0:
+                    got.append(main)
+                    continue
+                other = next((b for b in at if _hits(b, v.heads) == 0), None)
+                if other is None:
+                    got.append(main)  # nothing is clear here: the clip's place stays
                     bad.append(i)
-                got.append(b)
+                else:
+                    got.append(other)
             return got, bad
-        sizes_in = sorted({b.size for b in cands}, reverse=True)
-        per, covered = min((plan(sz) for sz in sizes_in), key=lambda x: len(x[1]))
+        per, covered = min((plan(sz) for sz in sizes_in),
+                           key=lambda x: (len(x[1]), len({b.slot for b in x[0]})))
     # merge neighbouring cuts with the same block into one event
     for i, (v, b) in enumerate(zip(views, per)):
         if b is None:

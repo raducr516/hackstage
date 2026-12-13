@@ -18,6 +18,16 @@ SECRET_CONTENT = re.compile(
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|ANTHROPIC_API_KEY\s*=\s*['\"]?[A-Za-z0-9_\-]{10,}"
 )
+# AFE: a stored model answer under any path, told by the keys such a file carries
+# (the vision table, the judge, the editor: the request's usage, cost and latency, or
+# the API's own response fields)
+MODEL_ANSWER = [
+    re.compile(r'"(input_tokens|output_tokens|cache_read_input_tokens)"\s*:\s*\d'),
+    re.compile(r'"stop_reason"\s*:\s*"'),
+    re.compile(r'"request_latency_s"\s*:'),
+    re.compile(r'"cost_usd"\s*:\s*[\d.]+\s*,[\s\S]{0,400}"(seconds|requests|usage|model)"\s*:'),
+]
+ANSWER_EXT = {".json", ".jsonl", ".ndjson", ".txt"}
 TEXT_LIMIT = 2_000_000
 TS_PACKET = 188
 
@@ -59,4 +69,6 @@ def find_violations(root: Path, names: list[str]) -> list[str]:
                 continue
             if SECRET_CONTENT.search(text):
                 out.append(f"{name}: conține ceva ce arată a cheie")
+            elif Path(name).suffix.lower() in ANSWER_EXT and any(p.search(text) for p in MODEL_ANSWER):
+                out.append(f"{name}: arată a răspuns înregistrat al unui model")
     return out

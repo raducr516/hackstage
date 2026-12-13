@@ -30,10 +30,13 @@ def pick_source(ev: Evening, source_id: str | None):
         found = [s for s in sources if s.id == source_id]
         if not found:
             raise ClipError(f"Sursa „{source_id}” nu există în seara curentă.")
+        if found[0].fill:  # AFE: its sound is another moment's (or silence)
+            raise ClipError(f"Sursa „{found[0].name}” e imagine de umplutură: sunetul ei nu e al "
+                            "serii, deci nu poate da singură un clip. Alegeți o cameră a serii.")
         return found[0]
     rows = {r["id"]: r["media"] for r in ev.conn.execute("SELECT id, media FROM sources")}
     for s in sources:
-        if rows.get(s.id) == "av" and s.capture_state in ("running", "ended"):
+        if rows.get(s.id) == "av" and s.capture_state in ("running", "ended") and not s.fill:
             return s
     raise ClipError("Nicio sursă cu imagine nu e în captură.")
 

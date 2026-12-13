@@ -52,6 +52,7 @@ TOL = 0.05        # s: a time is "on" a beat or a downbeat within this (beat_thi
 SAME_CUT = 1 / 60  # s: one of our cuts this close to a director's cut is that same cut
 EDITABLE = ("wide", "medium", "closeup", "crowd", "aerial")
 BORROWABLE = ("crowd", "wide", "aerial")  # card A7, step 4: a close-up is never moved in time
+DOMINANT_PAD = 1.5  # AFE: s around a slot when the people overrule its label
 EDITED = ("broadcast", "unknown")  # sources cut by a director: the angle comes from each shot
 INF = float("inf")
 
@@ -106,6 +107,8 @@ class SourceInfo:
     archive: list[tuple[float, float]] = field(default_factory=list)  # show clock spans
     continuous: bool = False   # A8U: a separate camera, one continuous shot (no director)
     avoid_regions: list = field(default_factory=list)  # A10 (backlog A9 nr. 4): promo band, logo
+    fill: bool = False         # AFE: fill footage (no shared sound): only cutaways, added after the plan
+    recorded_at: str | None = None  # AFE: the file's own recording time (ISO)
 
     @property
     def edited(self) -> bool:
@@ -514,7 +517,7 @@ class Planner:
         out = []
         for s in sorted(self.inp.sources, key=lambda s: s.id):
             ppl = self.people_of(s.id)
-            if not s.has_video or s.edited or not ppl:
+            if not s.has_video or s.edited or not ppl or s.fill:
                 continue
             trs = self.tracks_for(s.id)
             times = [t for t in sorted(ppl) if a - 1e-6 <= t <= b + 1e-6]
@@ -523,6 +526,10 @@ class Planner:
                 continue
             for tr in trs:
                 if rf.presence(tr, times) < vc["min_presence"]:
+                    continue
+                # AFE: a person already wider than the standard 9:16 crop is a close shot
+                # (a performer filling the frame); tighter would show only parts of him
+                if tr.width >= 0.9 * rf.crop_size(1.0, s.width, s.height)[0]:
                     continue
                 # tight enough that the person fills the crop (`subject_fill` of its
                 # height shows), never past the limit for this source's resolution
@@ -533,7 +540,7 @@ class Planner:
 
     def candidates(self, a: float, b: float) -> list[Cand]:
         tracks = [Cand(key=s.id, src=s) for s in sorted(self.inp.sources, key=lambda s: s.id)
-                  if s.has_video]
+                  if s.has_video and not s.fill]
         virt = self.virtuals(a, b)
         self.virt_ = virt
         if not self.calm:
@@ -545,7 +552,8 @@ class Planner:
         pool = []
         for sh in self.inp.shots:
             s = self.src.get(sh.source_id)
-            if s is None or not s.has_video or sh.angle not in BORROWABLE or not self._synced(s):
+            if s is None or not s.has_video or sh.angle not in BORROWABLE or not self._synced(s) \
+                    or s.fill:
                 continue
             if sh.end_t > a - 1e-6 and sh.start_t < b + 1e-6:
                 continue  # inside the clip: that is not borrowing
@@ -574,7 +582,31 @@ class Planner:
 
     def look(self, cand: Cand, a: float, b: float) -> tuple[str, float, str] | None:
         """(angle, angle confidence, shot id) of the candidate's picture in [a, b], or
-        None when it has none there (no archive, or a non-scene shot in it)."""
+        None when it has none there (no archive, or a non-scene shot in it).
+
+        AFE: the people found in the picture overrule the shot's label when they
+        contradict it: a picture labelled crowd, aerial, wide or other in which one large
+        person dominates (reframe.dominant, most of the frames) is a performer's
+        medium shot, so the crop follows him (a dark, flat or flashing picture of a
+        festival misleads the label; the person detector is surer)."""
+        got = self._look(cand, a, b)
+        if cand.borrowed or cand.virtual or getattr(cand.src, "fill", False):
+            return got
+        if got is not None and got[0] not in ("crowd", "aerial", "wide"):
+            return got
+        made = False
+        if got is None:
+            sh = self.shot_at(cand.src.id, a, b) if cand.src.covers(a, b) else None
+            if sh is None or sh.angle != "other" or not cand.src.continuous:
+                return got
+            got, made = ("wide", OTHER_CONF, sh.id), True
+        # the plan's people come at 1 frame per second: a short slot is judged with its
+        # neighbourhood (DOMINANT_PAD on each side)
+        if rf.dominant(self.people_of(cand.src.id), a - DOMINANT_PAD, b + DOMINANT_PAD):
+            return "medium", max(0.5, got[1]), got[2]
+        return None if made else got
+
+    def _look(self, cand: Cand, a: float, b: float) -> tuple[str, float, str] | None:
         if cand.borrowed:
             return cand.shot.angle, cand.shot.confidence, cand.shot.id
         if cand.virtual:  # A9: the same picture, tighter, only while its person is there

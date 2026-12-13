@@ -168,6 +168,9 @@ def reference_id(preset: dict) -> str:
     for s in sources:
         if is_sound_input(s):
             return s["id"]
+    for s in sources:  # AF: fill footage shares no sound with the evening
+        if not s.get("fill"):
+            return s["id"]
     return sources[0]["id"]
 
 
@@ -183,6 +186,7 @@ def make_source(spec: dict) -> c.Source:
         sync_confidence=0.0, sync_state="searching",
         avoid_regions=spec.get("avoid_regions", []), capture_state="idle",
         proxy_url=proxy_url(spec["id"]), continuous=bool(spec.get("continuous", False)),
+        fill=bool(spec.get("fill", False)), recorded_at=spec.get("recorded_at"),
     )
 
 
@@ -376,7 +380,37 @@ class Evening:
         rows = self.conn.execute(
             "SELECT data, offset_s, sync_confidence, sync_state, sync_reference "
             "FROM sources ORDER BY position").fetchall()
-        return [self._source(r) for r in rows]
+        return self._overlay([self._source(r) for r in rows])
+
+    def _overlay(self, srcs: list[c.Source]) -> list[c.Source]:
+        """AFE: what the workers learned about a source after it started, kept in meta
+        so a capture writing its own description never undoes it: fill footage found
+        by the sync (`fill_sources`), the picture correction found by the render
+        (`looks`)."""
+        fill = db.get_meta(self.conn, "fill_sources") or {}
+        looks = db.get_meta(self.conn, "looks") or {}
+        for src in srcs:
+            if src.id in fill:
+                src.fill = True
+            got = looks.get(src.id)
+            if isinstance(got, dict) and got.get("correction"):
+                src.picture_corrected = True
+        return srcs
+
+    def mark_fill(self, source_id: str, why: str) -> bool:
+        """AFE: a source that cannot be aligned on the evening's sound becomes fill
+        footage (once; a journal line says why). False when it already was."""
+        with db.write(self.conn):
+            fill = db.get_meta(self.conn, "fill_sources") or {}
+            if source_id in fill:
+                return False
+            fill[source_id] = why
+            db.set_meta(self.conn, "fill_sources", fill)
+            src = self.source(source_id)
+            self.journal(f"Sursa „{src.name if src else source_id}” nu are sunet comun cu seara "
+                         f"({why}); e folosită ca imagine de umplutură, în cadre scurte peste "
+                         "sunetul înregistrării principale.", source_id)
+        return True
 
     def render_sources(self) -> list[c.Source]:
         """Review a13, nr. 3: the evening's sources plus those removed after an edit
@@ -408,7 +442,7 @@ class Evening:
         r = self.conn.execute(
             "SELECT data, offset_s, sync_confidence, sync_state, sync_reference "
             "FROM sources WHERE id=?", (source_id,)).fetchone()
-        return self._source(r) if r else None
+        return self._overlay([self._source(r)])[0] if r else None
 
     def source_row(self, source_id: str):
         return self.conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()

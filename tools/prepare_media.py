@@ -9,6 +9,13 @@ O sursă doar de sunet (mixul de la pupitru) iese WAV. Tot cu ea se taie probele
     .venv/bin/python -m tools.prepare_media FILM [FILM ...] [--out DOSAR]
         [--preset presets/seara.json] [--name "Seara"] [--rights own]
         [--start 60 --length 180 --out-name proba-3min] [--add-silence]
+        [--fill UMPLUTURA [UMPLUTURA ...]]
+
+AFE, o compilație de festival: înregistrarea principală, apoi filmările de umplutură;
+ce e deja pregătit în --out nu se mai convertește, presetul e scris pentru ./run:
+
+    .venv/bin/python -m tools.prepare_media PRINCIPALA.mov --fill PUBLIC.mov DRONA.MP4 \
+        --out ~/hackstage-date/festival/compilatie --name "Festival" --rights organizer_preview
 
 ffmpeg: GREFFIER_FFMPEG, altfel ffmpeg de pe PATH (unealta doar convertește,
 nu are nevoie de libass).
@@ -32,6 +39,9 @@ DEFAULT_OUT = MEDIA_ROOT / "pregatite"
 STANDARD_FPS = [Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001),
                 Fraction(30), Fraction(50), Fraction(60000, 1001), Fraction(60)]
 MIN_WIDTH = 640
+WORK_SHORT = 1440   # AF: the working size, short side (4K -> 2560x1440): the 9:16 crop keeps 810 px
+WORK_MAX_FPS = 30   # AF: above this the rate is halved (50 -> 25, 59.94 -> 29.97)
+WORK_BITRATE = "16M"  # AF: the hardware encoder's rate at the working size
 RIGHTS = ("own", "written_consent", "organizer_preview")
 ANGLES = ("wide", "medium", "closeup", "crowd", "broadcast", "unknown")
 
@@ -93,6 +103,43 @@ class Result:
     duration_s: float | None = None
     seconds: float = 0.0
     warnings: list[str] = field(default_factory=list)
+    has_sound: bool = True        # AF: False: silence was added (the take is fill footage)
+    recorded_at: str | None = None  # AF: the file's own recording time (creation_time)
+    encoder: str = ""             # AF: h264_videotoolbox, or libx264 when the hardware refused
+    fill: bool = False            # AFE: named as fill footage (--fill): cutaways only
+
+
+def _work_size(w: int, h: int, rot: int) -> tuple[int, int]:
+    """AF: the upright output size, the short side at most WORK_SHORT (even pixels)."""
+    if rot % 180:
+        w, h = h, w
+    short = min(w, h)
+    if short <= WORK_SHORT:
+        return w - w % 2, h - h % 2
+    k = WORK_SHORT / short
+    return 2 * int(round(w * k / 2)), 2 * int(round(h * k / 2))
+
+
+def _rotation(v: dict) -> int:
+    rot = 0
+    try:
+        rot = int(float((v.get("tags") or {}).get("rotate", 0)))
+    except (TypeError, ValueError):
+        pass
+    for sd in v.get("side_data_list") or []:
+        if "rotation" in sd:
+            try:
+                rot = int(float(sd["rotation"]))
+            except (TypeError, ValueError):
+                pass
+    return abs(rot) % 360
+
+
+def _work_rate(r: Fraction) -> Fraction:
+    """AF: the working frame rate: halved while above WORK_MAX_FPS."""
+    while float(r) > WORK_MAX_FPS + 0.5:
+        r = r / 2
+    return r
 
 
 def _slug(text: str) -> str:
@@ -138,25 +185,45 @@ def prepare(src: Path | str, out_dir: Path | str = DEFAULT_OUT, *, start_s: floa
         if w < MIN_WIDTH:
             return Result(False, src, action="refused",
                           message=f"Rezoluția e prea mică ({w}×{h}); captura are nevoie de cel puțin {MIN_WIDTH} px lățime.")
-        if not audio and not add_silence:
-            return Result(False, src, action="refused",
-                          message="Filmarea nu are sunet, iar sincronizarea se face pe sunet. "
-                                  "Dacă vreți totuși unghiul, rulați din nou cu --add-silence.")
+        # AF: a take without sound is accepted as it is (silence added): it cannot be
+        # aligned on sound, so the preset marks it fill footage (cutaways)
+        rot = _rotation(v)
+        ow, oh = _work_size(w, h, rot)
+        src_rate = _fps_choice(v)
+        too_big = (ow, oh) != ((h, w) if rot % 180 else (w, h)) or float(src_rate) > WORK_MAX_FPS + 0.5
         out = out_dir / f"{stem}.mp4"
         if out.resolve() == src.resolve():
             return Result(False, src, action="refused", message="Ieșirea ar suprascrie sursa; alegeți alt --out.")
+        stamp = {"source": str(src.resolve()), "bytes": src.stat().st_size,
+                 "mtime": int(src.stat().st_mtime), "start": start_s, "length": length_s,
+                 "fps": fps, "add_silence": add_silence}
+        side = out.with_name(f".{out.name}.source.json")
+        same = False
+        try:
+            same = json.loads(side.read_text(encoding="utf-8")) == stamp
+        except (OSError, ValueError):
+            same = False
+        if out.is_file() and not force and same:
+            # AFE: prepared already from this very file with these options: kept as it is
+            check = _engine_probe(out)
+            if check.ok:
+                res = Result(True, src, out, "kept", check.message, check.media, check.width,
+                             check.height, check.fps, check.duration_s, time.monotonic() - t0)
+                res.has_sound = bool(audio)
+                res.recorded_at = (info.get("format", {}).get("tags") or {}).get("creation_time")
+                return res
         # already good (h264 + aac-able sound + CFR) and no cut: copy without re-encoding
         engine_ok = _engine_probe(src).ok if audio else False
         a_codec = audio[0].get("codec_name") if audio else None
-        if engine_ok and not (cut or dur) and not force and not fps and a_codec == "aac" \
+        if engine_ok and not (cut or dur) and not force and not fps and a_codec == "aac" and not too_big \
                 and src.suffix.lower() in (".mp4", ".mov", ".m4v"):
             cmd = [*ff, "-i", str(src), "-map", "0:v:0", "-map", "0:a:0", "-c", "copy",
                    "-movflags", "+faststart", str(out)]
             action = "copy"
         else:
-            rate = Fraction(fps) if fps else _fps_choice(v)
+            rate = Fraction(fps) if fps else _work_rate(src_rate)
             gop = max(1, round(2 * float(rate)))
-            inputs = [*cut, "-i", str(src)]
+            inputs = ["-hwaccel", "videotoolbox", *cut, "-i", str(src)]
             maps = ["-map", "0:v:0"]
             if audio:
                 maps += ["-map", "0:a:0"]
@@ -164,12 +231,19 @@ def prepare(src: Path | str, out_dir: Path | str = DEFAULT_OUT, *, start_s: floa
                 inputs += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
                 maps += ["-map", "1:a:0", "-shortest"]
                 warnings.append("sunet adăugat: liniște (sursa nu avea sunet)")
-            vf = f"fps={_fmt_fps(rate)},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p"
-            cmd = [*ff, *inputs, *dur, *maps, "-vf", vf, "-fps_mode", "cfr",
-                   "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-                   "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0",
-                   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-                   "-movflags", "+faststart", str(out)]
+            # AF: the frame rate first (half the frames to scale), then the working size;
+            # ffmpeg turns a take held upright by its rotation tag (the output is upright)
+            vf = f"fps={_fmt_fps(rate)},scale={ow}:{oh}:flags=bicubic,format=yuv420p"
+            hw = ["-c:v", "h264_videotoolbox", "-b:v", WORK_BITRATE, "-maxrate", "24M",
+                  "-bufsize", "32M", "-profile:v", "high", "-allow_sw", "0"]
+            sw = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]
+            tail = ["-g", str(gop), "-keyint_min", str(gop),
+                    "-force_key_frames", f"expr:gte(t,n_forced*2)",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                    "-map_metadata", "0", "-movflags", "+faststart", str(out)]
+            cmd = [*ff, *inputs, *dur, *maps, "-vf", vf, "-fps_mode", "cfr", *hw, *tail]
+            sw_cmd = [*ff, *[x for x in inputs if x not in ("-hwaccel", "videotoolbox")], *dur, *maps,
+                      "-vf", vf, "-fps_mode", "cfr", *sw, *tail]
             action = "convert"
 
     tmp = out.with_name(f".tmp-{out.name}")
@@ -179,16 +253,31 @@ def prepare(src: Path | str, out_dir: Path | str = DEFAULT_OUT, *, start_s: floa
     else:
         cmd[-1:-1] = ["-f", "wav"]
     run = subprocess.run(cmd, capture_output=True, text=True)
+    encoder = "h264_videotoolbox" if action == "convert" else ""
+    if run.returncode != 0 and action == "convert":  # AF: no hardware encoder: the software one
+        sw_cmd[-1] = str(tmp)
+        sw_cmd[-1:-1] = ["-f", "mp4"]
+        run = subprocess.run(sw_cmd, capture_output=True, text=True)
+        encoder = "libx264"
     if run.returncode != 0:
         tmp.unlink(missing_ok=True)
         return Result(False, src, action="refused",
                       message="Conversia a eșuat: " + (run.stderr.strip().splitlines() or ["?"])[-1])
     os.replace(tmp, out)
+    if action != "audio":  # AFE: what it was made from, for a later run to reuse it
+        try:
+            side = out.with_name(f".{out.name}.source.json")
+            side.write_text(json.dumps(stamp), encoding="utf-8")
+        except (OSError, NameError):
+            pass
 
     check = _engine_probe(out)
     res = Result(check.ok, src, out, action, check.message, check.media, check.width,
                  check.height, check.fps, check.duration_s, time.monotonic() - t0,
                  locals().get("warnings", []))
+    res.has_sound = bool(audio)
+    res.encoder = encoder
+    res.recorded_at = (info.get("format", {}).get("tags") or {}).get("creation_time")
     if not check.ok:
         res.message = "Fișierul convertit tot nu trece verificarea capturii: " + check.message
     return res
@@ -205,9 +294,18 @@ def write_preset(results: list[Result], preset_path: Path, name: str, rights: st
             uri = str(r.output.resolve().relative_to(media_root.resolve()))
         except ValueError:
             uri = str(r.output.resolve())
-        sources.append({"id": sid, "name": r.output.stem, "input_kind": "file", "uri": uri,
-                        "angle": angle, "rights": rights, "start_position_s": 0})
-    preset = {"name": name, "speed": speed, "sources": sources[:4]}
+        spec = {"id": sid, "name": r.output.stem, "input_kind": "file", "uri": uri,
+                "angle": angle, "rights": rights, "start_position_s": 0}
+        if r.media != "audio":
+            spec["continuous"] = True  # AF: a separate take, no director's cuts
+        if r.recorded_at:
+            spec["recorded_at"] = r.recorded_at
+        if r.media != "audio" and (not r.has_sound or r.fill):
+            spec["fill"] = True  # AF: no sound to align on: fill footage (cutaways)
+        sources.append(spec)
+    preset = {"name": name, "speed": speed, "sources": sources[:8]}
+    if any(sp.get("fill") for sp in sources):  # AFE: a compilation: more than one clip per take
+        preset["more_clips"] = True
     preset_path.parent.mkdir(parents=True, exist_ok=True)
     preset_path.write_text(json.dumps(preset, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return preset
@@ -222,7 +320,11 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m tools.prepare_media",
         description="Convertește filmări în H.264 cu AAC și număr constant de cadre, "
                     "le verifică la fel ca A1 și scrie presetul serii.")
-    ap.add_argument("files", nargs="+", type=Path, help="filmările (orice format) sau un mix audio")
+    ap.add_argument("files", nargs="+", type=Path, help="filmările (orice format) sau un mix audio; "
+                    "prima e înregistrarea principală (sunetul serii)")
+    ap.add_argument("--fill", nargs="+", type=Path, default=[],
+                    help="AFE: filmări de umplutură (public, dronă, alt moment): intră în preset cu "
+                         "\"fill\": true, doar pentru cadre scurte peste sunetul principal")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"dosarul de ieșire (implicit {DEFAULT_OUT})")
     ap.add_argument("--preset", type=Path, help="unde se scrie presetul (implicit <out>/preset.json)")
     ap.add_argument("--no-preset", action="store_true", help="nu scrie preset (de ex. la tăierea probelor)")
@@ -240,20 +342,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--add-silence", action="store_true", help="pune liniște unei filmări fără sunet")
     ap.add_argument("--force", action="store_true", help="re-encodează chiar dacă fișierul e deja bun")
     a = ap.parse_args(argv)
-    if a.out_name and len(a.files) > 1:
+    if a.out_name and (len(a.files) > 1 or a.fill):
         ap.error("--out-name merge doar cu un singur fișier")
 
     print(f"ffmpeg: {ffmpeg_bin()}")
     results = []
-    for f in a.files:
-        r = prepare(f, a.out, start_s=a.start, length_s=a.length, out_name=a.out_name,
+    fills = {Path(f).resolve() for f in a.fill}
+    names: set[str] = set()
+    for f in [*a.files, *a.fill]:
+        # AFE: two cameras that both write C0001.MOV get two outputs, never one shared
+        stem = a.out_name if (a.out_name and not a.fill) else Path(f).stem
+        base, k = stem, 2
+        while stem.lower() in names:
+            stem, k = f"{base}-{k}", k + 1
+        names.add(stem.lower())
+        r = prepare(f, a.out, start_s=a.start, length_s=a.length, out_name=stem,
                     add_silence=a.add_silence, fps=a.fps, force=a.force)
+        r.fill = Path(f).resolve() in fills
         results.append(r)
         if r.ok:
-            what = {"copy": "copiat fără re-encodare", "convert": "convertit", "audio": "sunet WAV"}[r.action]
+            what = {"copy": "copiat fără re-encodare", "convert": "convertit", "audio": "sunet WAV",
+                    "kept": "era deja pregătit"}[r.action] + ("; umplutură" if r.fill else "")
             size = f"{r.width}×{r.height}, {_fmt(r.fps, 3)} c/s, " if r.media == "av" else ""
             print(f"BUN   {f.name} → {r.output} ({what}; {size}{_fmt(r.duration_s, 1)} s; "
-                  f"în {_fmt(r.seconds, 1)} s)")
+                  f"în {_fmt(r.seconds, 1)} s{'; ' + r.encoder if r.encoder else ''})")
             for w in r.warnings:
                 print(f"      atenție: {w}")
         else:

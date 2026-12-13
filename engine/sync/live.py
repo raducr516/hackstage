@@ -35,6 +35,7 @@ LOCKED_SEARCH_S = 10.0  # once locked, look this far around the current offset
 STEP_BACK_S = 10.0  # while searching: earlier windows, this much further back each
 SEARCH_BACK_S = 600.0  # while searching: at most this much of the reference
 LOST_AFTER = 3
+ENDED_TRIES = 2  # AFE: unlocked measurements after its end that make a source fill footage
 
 
 def _fmt(x: float, digits: int = 3) -> str:
@@ -49,6 +50,7 @@ class Track:
     history: list[tuple[float, float, float]] = field(default_factory=list)  # (t, offset, conf)
     good_until: float | None = None  # source time where the last window with conf >= 2 ended
     search_from: float | None = None  # after a loss: acquisition looks only at sound after this
+    ended_tries: int = 0  # AFE: measurements after the source's end that did not lock
 
 
 class SyncWatcher:
@@ -145,13 +147,30 @@ class SyncWatcher:
         for src in self.ev.sources():
             if src.sync_reference or src.capture_state not in ("running", "ended", "failed"):
                 continue
+            if src.fill:  # AFE: fill footage is never aligned on sound
+                continue
             if current is not None and src.id not in current:
+                continue
+            if not src.has_audio and src.capture_state in ("running", "ended"):
+                self.ev.mark_fill(src.id, "nu are pistă de sunet")
                 continue
             track = self.tracks.setdefault(src.id, Track())
             if not force and track.last_eval_t is not None and now - track.last_eval_t < EVERY_S:
                 continue
             got = self.measure(src, ref)
             track.last_eval_t = now
+            state = getattr(src.sync_state, "value", src.sync_state)
+            ref_done = getattr(ref.capture_state, "value", ref.capture_state) in ("ended", "failed")
+            if src.capture_state == "ended" and ref_done and state == "searching" and \
+                    got is not None and got[1] < core.LOST_CONFIDENCE:
+                # AFE: its whole sound and the evening's are in, it never locked, and its
+                # sound is clearly nowhere in the evening's (confidence under 2, twice): another moment of
+                # the night; it becomes fill footage. A take too short to measure is not
+                # judged here (the preset marks it, `prepare_media --fill`)
+                track.ended_tries += 1
+                if track.ended_tries >= ENDED_TRIES:
+                    self.ev.mark_fill(src.id, "sunetul ei nu se găsește în sunetul serii")
+                    continue
             if got is None:
                 continue
             done += 1

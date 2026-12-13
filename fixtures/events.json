@@ -99,7 +99,10 @@
       "has_audio": true,
       "message": "",
       "proxy_url": "/media/sources/src-wide/proxy.m3u8",
-      "continuous": false
+      "continuous": false,
+      "fill": false,
+      "recorded_at": null,
+      "picture_corrected": false
     }
   },
   {
@@ -126,7 +129,10 @@
       "has_audio": true,
       "message": "",
       "proxy_url": "/media/sources/src-close/proxy.m3u8",
-      "continuous": false
+      "continuous": false,
+      "fill": false,
+      "recorded_at": "2026-12-12T19:30:01Z",
+      "picture_corrected": true
     }
   },
   {
@@ -170,7 +176,10 @@
       "has_audio": true,
       "message": "",
       "proxy_url": "/media/sources/src-tv/proxy.m3u8",
-      "continuous": false
+      "continuous": false,
+      "fill": false,
+      "recorded_at": null,
+      "picture_corrected": false
     }
   },
   {

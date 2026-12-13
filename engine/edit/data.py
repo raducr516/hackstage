@@ -155,8 +155,11 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
             has_video=media.get(s.id) == "av" and s.capture_state != "refused",
             width=s.width, height=s.height, archive=archive_spans(conn, s.id),
             continuous=bool(getattr(s, "continuous", False)),
+            fill=bool(getattr(s, "fill", False)), recorded_at=getattr(s, "recorded_at", None),
             avoid_regions=[r.model_dump(mode="json") for r in (s.avoid_regions or [])]))
     ref = next((s for s in sources if s.reference), None)
+    if ref is not None and ref.fill:  # AFE: never the clock (a preset that marked it so)
+        ref = None
     if ref is None:
         raise EditError("seara nu are o sursă de referință pentru sunet")
     from engine.capture import sound
@@ -185,7 +188,7 @@ def gather(ev: Evening, moment: dict, edit_id: str = "edit-0001", profile_id: st
                      edit_id=edit_id, vocal=read_vocal(conn, ref.id, least),
                      level=read_level(conn, ref.id, moment["start_t"] - 30, moment["end_t"] + 45),
                      talk=read_talk(conn, ref.id),
-                     other_ok=(sum(1 for s in sources if s.has_video) == 1
+                     other_ok=(sum(1 for s in sources if s.has_video and not s.fill) == 1
                                or db.get_meta(conn, "last_resort") == moment.get("id")))
 
 
@@ -309,7 +312,14 @@ def make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
     """The edit of one moment (`_make_edit`), its sound chosen on the clip's final
     bounds (review AS no. 3)."""
     edit = _make_edit(ev, moment_id, timings, forbidden, stored_only, profile_id, edit_id, wish)
+    length = edit.clip_end_t - edit.clip_start_t
+    if length < MIN_CLIP_S - 1e-6:  # AFE: never queue a clip too short to watch
+        raise EditError(f"clipul ar avea doar {length:.1f} s, sub {MIN_CLIP_S:.0f} s; nu intră în "
+                        "coadă".replace(".", ",", 1))
     return final_sound(ev, edit)
+
+
+MIN_CLIP_S = 6.0  # AFE: the shortest clip that may reach the queue
 
 
 def final_sound(ev: Evening, edit: c.Edit) -> c.Edit:
@@ -376,7 +386,8 @@ def _make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
         # A9T: Claude's table of the cameras (stored with the moment; one request per moment)
         from engine.edit import vision
         seen = vision.look(ev.conn, ev.root, moment_id,
-                           [by_id[s.id] for s in inp.sources if s.has_video and s.id in by_id],
+                           [by_id[s.id] for s in inp.sources if s.has_video and s.id in by_id
+                            and not s.fill],
                            a, b, note=lambda text: _note(ev, text), stored_only=stored_only)
         inp.vision = vision.Table(seen) if seen else None
         if timings is not None and seen:
@@ -384,7 +395,7 @@ def _make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
         t0 = time.monotonic()  # the reframing's own time, without the request
         inp.people = {}
         for s in inp.sources:
-            if s.has_video and s.id in by_id:
+            if s.has_video and s.id in by_id and not s.fill:
                 inp.people[s.id] = people_mod.people(ev.conn, ev.root, by_id[s.id], a - 0.5, b + 0.5,
                                                      offset_s=s.offset_s, step=PLAN_STEP_S,
                                                      note=lambda text: _note(ev, text))
@@ -402,14 +413,22 @@ def _make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
         planner = Planner(inp)
         try:
             edit = planner.plan()
-        except EditError:
-            if not inp.forbidden:
+        except EditError as exc:
+            if not inp.forbidden and inp.vision is not None:
+                # AFE: Claude saw nothing it could name (a back-lit performer far away,
+                # a dark crowd): an evening never ends without a clip for that; the plan
+                # is made again on the picture alone (the people boxes, the labels)
+                _note(ev, f"Montajul fazei {moment_id} se face fără tabelul lui Claude ({exc}): "
+                          "decupajul urmărește oamenii găsiți în imagine.")
+                inp.vision = None
+                planner = Planner(inp)
+                edit = planner.plan()
+            elif not inp.forbidden:
                 raise
-            # AW: nothing but the forbidden picture covers the clip (one camera):
-            # planned without the ban, then those cuts are widened (keep_out)
-            inp.forbidden = None
-            planner = Planner(inp)
-            edit = planner.plan()
+            else:
+                inp.forbidden = None
+                planner = Planner(inp)
+                edit = planner.plan()
         try:
             edit = refine(ev, edit, planner.hints, inp, by_id)
         except Exception as exc:  # noqa: BLE001  the 1-per-second trajectories stay
@@ -431,6 +450,12 @@ def _make_edit(ev: Evening, moment_id: str, timings: dict | None = None,
                  force={i for i, h in enumerate(planner.hints) if h.get("hold_all")} or None,
                  why_forced="nu se știe sigur cine cântă, deci planul larg îi arată pe toți")
     edit = keep_out(edit, inp, forbidden, planner.hints)
+    try:  # AFE: a short cutaway to fill footage (a take that shares no sound)
+        from engine.edit import fill as fill_mod
+        inp.refused = forbidden  # what the judge refused, even when the plan had to drop the ban
+        edit = fill_mod.insert(ev, edit, inp, by_id, note=lambda text: _note(ev, text))
+    except Exception as exc:  # noqa: BLE001  never lose the edit over a cutaway
+        _note(ev, f"Imaginea de umplutură nu s-a putut pune ({type(exc).__name__}: {exc}).")
     took = round(time.monotonic() - t0, 2)
     LAST_TIMINGS["reframe"] = took
     if timings is not None:
@@ -588,6 +613,13 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | 
             continue
         std = min(1.0, s.height * 9 / 16 / s.width)
         ppl = (inp.people or {}).get(x.source_id) or {}
+        if not several_apart(ppl, x.start_t, x.end_t, std) or x.angle in ("crowd", "aerial"):
+            # AFE: the small window over a blurred copy is the weakest picture: only for
+            # two or three performers who matter and stand too far apart for one crop.
+            # One performer (close, distant or back-lit) is followed at full height, a
+            # crowd fills any crop
+            cuts.append(x)
+            continue
         faces = [b for t, bs in ppl.items() if x.start_t - 0.5 <= t <= x.end_t + 0.5 for b in bs
                  if len(b) >= 11 and b[3] - b[1] >= 0.12]
         if faces:
@@ -612,6 +644,38 @@ def widen(edit: c.Edit, hints: list[dict], inp, least: float, force: set[int] | 
                               "estompată)".replace(".", ","),
             "reason": x.reason + "; arătat mai larg, peste aceeași imagine estompată"}))
     return edit.model_copy(update={"cuts": cuts})
+
+
+def several_apart(ppl: dict, a: float, b: float, crop_w: float) -> bool:
+    """AFE: two or three tall people (performers, not a crowd of four or more) are seen
+    over most of [a, b] and stand too far apart for one vertical crop."""
+    from engine.edit import reframe as rf
+    if rf.dominant(ppl, a - 0.5, b + 0.5):
+        return False
+    times = [t for t in ppl if a - 0.5 <= t <= b + 0.5]
+    if len(times) < 2:
+        return False
+    trs = rf.tracks(ppl, a - 0.5, b + 0.5)
+    live = [tr for tr in trs if rf.presence(tr, times) >= 0.3 and tr.height >= 0.3]
+    if not 2 <= len(live) <= 3:
+        return False
+    span = max(tr.cx + tr.width / 2 for tr in live) - min(tr.cx - tr.width / 2 for tr in live)
+    return span > 0.92 * crop_w
+
+
+def single_performer(ppl: dict, a: float, b: float, crop_w: float) -> bool:
+    """AFE: the cut shows one performer: one person dominates the picture (a close
+    shot), or a single person is seen in most frames and nobody else beside him is
+    tall enough to be a performer."""
+    from engine.edit import reframe as rf
+    if rf.dominant(ppl, a - 0.5, b + 0.5):
+        return True
+    times = [t for t in ppl if a - 0.5 <= t <= b + 0.5]
+    if len(times) < 2:
+        return False
+    trs = rf.tracks(ppl, a - 0.5, b + 0.5)
+    live = [tr for tr in trs if rf.presence(tr, times) >= 0.3 and tr.height >= 0.3]
+    return len(live) == 1
 
 
 def still(ppl: dict, a: float, b: float, cfg: dict | None) -> bool:

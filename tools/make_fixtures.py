@@ -79,6 +79,8 @@ def sources() -> list[c.Source]:
             sync_confidence=6.8, sync_state="locked", capture_state="running",
             width=1920, height=1080, fps=30,
             proxy_url="/media/sources/src-close/proxy.m3u8",
+            # 0.19.0 (AFE): a flat (log) picture, corrected at render
+            recorded_at="2026-12-12T19:30:01Z", picture_corrected=True,
         ),
         c.Source(
             id="src-tv", name="Transmisie organizator", input_kind="stream_url",

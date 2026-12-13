@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.18.0"
+CONTRACT_VERSION = "0.19.0"
 
 
 class Model(BaseModel):
@@ -180,6 +180,13 @@ class Source(Model):
     # 0.10.0 (A8U): a separate camera, one continuous shot (no director's cuts); its
     # angle is labelled every 2 s and may change when the camera zooms or turns
     continuous: bool = False
+    # 0.19.0 (AF): fill footage, a take that shares no sound with the evening (another
+    # moment, or no sound track): never aligned on sound, used only for short cutaways
+    # over the main take's sound; `recorded_at` is the file's own recording time (ISO)
+    fill: bool = False
+    recorded_at: str | None = None
+    # 0.19.0 (AF): the picture was measured flat (log) and is corrected at render
+    picture_corrected: bool = False
 
 
 class SegmentTrack(str, Enum):
@@ -681,6 +688,7 @@ class Upload(Model):
     similarity: float | None = Field(default=None, ge=0, le=1)  # CLIP, aligned frames
     source_id: str | None = None  # the source it became (status `added`)
     sound_input: bool = False  # 0.18.0 (AS): a file with no picture, added as the evening's sound
+    fill: bool = False  # 0.19.0 (AFE): no sound shared with the evening: added as fill footage
     message: str = ""  # Romanian, shown as is
     created_at: str
 

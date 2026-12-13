@@ -85,6 +85,20 @@ def test_a_head_in_one_cut_moves_the_text_only_where_needed():
     assert lay.info.covered_faces == []
 
 
+def test_a_crowd_filling_the_frame_keeps_the_clips_place():
+    """AFE: a shot where no place is clear (faces everywhere) does not move the text:
+    it keeps the place the rest of the clip has."""
+    st = T.style_of("label")
+    texts = c.ClipTexts(top_text="Solistul intră în refren", name_band=BAND)
+    _, stack_top, _ = T.bottom_stack(st, BAND, "own")
+    views = [T.CutView(0, 3, heads=[(0, stack_top - 300, 1080, stack_top)]),   # top is clear
+             T.CutView(3, 5, heads=[(0, 0, 1080, 1920)]),                     # a crowd: nothing clear
+             T.CutView(5, 8, heads=[(0, stack_top - 300, 1080, stack_top)])]
+    lay = T.layout(st, texts, "own", 8.0, views)
+    assert lay.info.top_slot == "top" and lay.info.per_cut == []
+    assert lay.info.covered_faces == [1]
+
+
 def test_a_logo_reaching_the_picture_is_covered_by_a_bar():
     src = c.Source(id="p", name="p", input_kind="file", uri="x.mp4", angle="broadcast", rights="own",
                    start_position_s=0, offset_s=0, width=1280, height=720, sync_confidence=0,

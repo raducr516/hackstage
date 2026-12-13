@@ -228,22 +228,26 @@ def test_the_truth_points_who_sings_with_the_answer_held_over_a_phrase():
 
 
 def test_the_truth_points_on_the_stored_answers_of_an_evening():
-    """The real answers Claude gave on the BYAM evening, where they are on this laptop
-    (data/ is not in git); skipped elsewhere."""
+    """The real answers Claude gave on a BYAM evening, read only from the evening named
+    explicitly by GREFFIER_A9T_DATA (its folder); skipped otherwise. Block AFE: the
+    fast tests no longer depend on whatever evenings lie in data/, and no stored model
+    answer is kept in the repository."""
+    import os
     from pathlib import Path
-    root = Path(__file__).resolve().parents[2] / "data"
+    where = os.environ.get("GREFFIER_A9T_DATA")
+    if not where:
+        pytest.skip("no evening named in GREFFIER_A9T_DATA")
+    conn = db.connect(db.evening_path(Path(where).expanduser()))
     got = []
-    for d in sorted(root.glob("*/greffier.db")):
-        conn = db.connect(d)
-        try:
-            for mid in ("moment-0001", "moment-0002"):
-                data = vision.stored(conn, mid)
-                if data and "cam1" in data.get("cameras", []) and "cam3" in data.get("cameras", []):
-                    got.append(vision.Table(data))
-        finally:
-            conn.close()
+    try:
+        for mid in ("moment-0001", "moment-0002"):
+            data = vision.stored(conn, mid)
+            if data and "cam1" in data.get("cameras", []) and "cam3" in data.get("cameras", []):
+                got.append(vision.Table(data))
+    finally:
+        conn.close()
     if not got:
-        pytest.skip("no stored three-camera answers on this machine")
+        pytest.skip("the evening has no stored three-camera answers")
     for t in got:
         span = (t.times[0], t.times[-1])
         for x in BYAM_TRUTH["left_sings_at"]:

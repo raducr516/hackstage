@@ -249,6 +249,7 @@ class Brain:
                 db.set_meta(self.ev.conn, "detector", state)
             self._saved_state = state
         self._last_resort(snap)
+        self._more_clips(snap)
         self._edit_ready(snap)
         if snap.markers:
             with db.write(self.ev.conn):
@@ -277,6 +278,38 @@ class Brain:
         span = f"{_clock(m.start_t)}–{_clock(m.end_t)}"
         self._system(f"Seara s-a terminat fără nicio fază: aplicația taie ca clip de rezervă "
                      f"fereastra {span}, unde curba e cea mai puternică ({m.id}).")
+
+    MORE_MAX = 2              # AFE: extra clips of a short evening
+    MORE_EVENING_MAX_S = 600.0  # AFE: an evening this short (show clock) may get them
+
+    def _more_clips(self, snap: detect.Snapshot) -> None:
+        """AFE: a short evening (a festival take or two) whose preset asks for it
+        (`"more_clips": true`), whose sources have all ended and whose moments are all
+        done gets up to MORE_MAX more clips, each from a
+        stretch no moment covers (`Detector.another`), one at a time, with a line in
+        the journal."""
+        if not snap.ended or os.environ.get("GREFFIER_MORE_CLIPS", "1") == "0":
+            return
+        conn = self.ev.conn
+        if not (db.get_meta(conn, "preset") or {}).get("more_clips"):
+            return  # the preset asks for it (tools/prepare_media writes it for a compilation)
+        made = db.get_meta(conn, "more_clips") or []
+        if len(made) >= self.MORE_MAX or snap.data_end - snap.pot_t0 > self.MORE_EVENING_MAX_S:
+            return
+        if not conn.execute("SELECT 1 FROM edits LIMIT 1").fetchone():
+            return  # the clip of last resort comes first
+        if any(m.status in detect.LIVE for m in self.det.moments) or self.inflight is not None:
+            return  # a moment is still on its way: wait for it
+        m = self.det.another(snap)
+        if m is None:
+            with db.write(conn):
+                db.set_meta(conn, "more_clips", made + [None] * (self.MORE_MAX - len(made)))
+            return
+        self._write([m])
+        with db.write(conn):
+            db.set_meta(conn, "more_clips", made + [m.id])
+        self._system(f"Seara e scurtă: încă un clip, din {_clock(m.start_t)}–{_clock(m.end_t)}, "
+                     f"o porțiune pe care nicio fază nu o acoperă ({m.id}).")
 
     # -------------------------------------------------------- the edit (A7)
     EDIT_RETRY_S = 5.0   # show clock between two tries of a failed edit
@@ -611,7 +644,9 @@ class Brain:
             if db.get_meta(self.ev.conn, "started_epoch") is None:
                 return
             snap = self.snap
-            busy = any(m.status in ("detected", "pending") for m in self.det.moments) or \
+            busy = any(m.status in ("detected", "pending") or (  # AFE: an extra clip waits too
+                m.status == "ready" and m.id in (db.get_meta(self.ev.conn, "more_clips") or []))
+                for m in self.det.moments) or \
                 self.inflight is not None or self.queue_since is not None
             if snap.ended and not busy:
                 idle_since = idle_since or time.monotonic()

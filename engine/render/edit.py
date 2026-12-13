@@ -276,9 +276,12 @@ def subpixel_move(w: int, h: int, move: tuple[str, str], width: int, height: int
 
 
 def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_frames: int,
-                       ass_name: str = "overlay.ass", rate: Fraction | float = OUT_FPS) -> list[str]:
+                       ass_name: str = "overlay.ass", rate: Fraction | float = OUT_FPS,
+                       looks: dict[str, str] | None = None) -> list[str]:
     """One ffmpeg run, cwd = the temporary folder; writes clean.mp4 (A10: final.mp4
-    is the text layer burnt over it, `engine/render/text.py`)."""
+    is the text layer burnt over it, `engine/render/text.py`). AF: `looks` gives a
+    source's picture correction (engine/render/look.py), drawn after the framing."""
+    looks = looks or {}
     rate = rate if isinstance(rate, Fraction) else Fraction(rate).limit_denominator(1001)
     FR, RA = float(rate), rate_arg(rate)
     d = total_frames / FR
@@ -305,7 +308,8 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
                          f"boxblur={max(blur // 4, 2)}:2,scale={OUT_W}:{OUT_H}:flags=bicubic,"
                          f"lutyuv=y=val*{1 - dark:.3f}[wB{i}]")
             parts.append(f"[wf{i}]crop={wf}:{h}:{xf}:0,scale={OUT_W}:{hf}:flags=bicubic[wF{i}]")
-            parts.append(f"[wB{i}][wF{i}]overlay=x=0:y={(OUT_H - hf) // 2},setsar=1,format=yuv420p[v{i}]")
+            g = (looks.get(getattr(cp.source, "id", None)) or "") and looks[cp.source.id] + ","
+            parts.append(f"[wB{i}][wF{i}]overlay=x=0:y={(OUT_H - hf) // 2},{g}setsar=1,format=yuv420p[v{i}]")
             inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
             continue
         if cp.zoom:  # A9T: the crop's size moves (a slow push-in or pull-out)
@@ -323,7 +327,8 @@ def build_edit_command(ffmpeg: str, cuts: list[CutPlan], sound: Span, total_fram
             f"[{i}:v:0]trim=start={max(s - 0.2, 0.0):.6f}:end={e + 0.2:.6f},setpts=PTS-{s:.6f}/TB,"
             f"fps={RA}:start_time=0,tpad=stop_mode=clone:stop=2,"
             f"trim=end_frame={cp.frames},{look},"
-            f"setsar=1,format=yuv420p[v{i}]")
+            + ((looks.get(getattr(cp.source, "id", None)) or "") and looks[cp.source.id] + ",")
+            + f"setsar=1,format=yuv420p[v{i}]")
         inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in cp.span.files)]
     a = len(cuts)
     inputs += ["-i", "concat:" + "|".join(str(p.resolve()) for p in sound.files)]
@@ -429,7 +434,9 @@ def render_edit(conn: sqlite3.Connection, root: Path, edit: c.Edit, moment: dict
         # A10: the Redactor writes the top text while ffmpeg cuts (one request, or the local text)
         writer = None if texts is not None else toptext.Writer(
             dbfile if dbfile.is_file() else None, moment, preset, duration, ref=clip_id)
-        cmd = build_edit_command(ffmpeg, cuts, sound, frames, rate=rate)
+        from engine.render import look as look_
+        cmd = build_edit_command(ffmpeg, cuts, sound, frames, rate=rate,
+                                 looks=look_.looks_for(conn, ffmpeg, cuts, edit.clip_start_t))
         (tmp / "command.txt").write_text(" ".join(cmd) + "\n")
         proc = subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE)

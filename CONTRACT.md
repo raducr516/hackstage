@@ -1,6 +1,6 @@
 # Contractul Greffier
 
-Versiunea `0.18.0` (blocul AS; `0.17.0` era A13, `0.16.0` era A11, `0.15.0` era A12, `0.14.0` era A10, `0.13.0` era AW, `0.12.0` era A9T, `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
+Versiunea `0.19.0` (blocul AFE, filmările de festival; `0.18.0` era AS, `0.17.0` era A13, `0.16.0` era A11, `0.15.0` era A12, `0.14.0` era A10, `0.13.0` era AW, `0.12.0` era A9T, `0.11.0` era A9, `0.10.0` era A8U, `0.9.0` era A8, `0.8.0` era A7, `0.7.0` era A6, `0.6.0` era A5, `0.5.0` era A4, `0.4.0` era A3, `0.3.0` era A2, `0.2.0` era A1, `0.1.0` era A0). Îl schimbă doar agentul A; fiecare schimbare se anunță în `STATE-A.md`.
 
 Sursa de adevăr pentru nume și tipuri este `engine/core/contract.py` (modele pydantic). Documentul de față le explică. Câte un exemplu valid din fiecare obiect stă în `fixtures/`, iar testul `engine/tests/test_fixtures.py` le validează pe modele, deci exemplele nu pot rămâne în urma contractului.
 
@@ -341,4 +341,30 @@ Fiecare schimbare e o linie de sistem în jurnal, cu cifrele în cuvinte, de exe
 - un rând „Sunetul serii: <name>” cu eticheta după `kind` („intrarea de sunet” / „sunetul unei camere”) și `reason` sub el (sau la trecerea mouse-ului);
 - „Adaugă sunetul serii”: alegerea unui fișier de sunet (același dialog și aceleași rute ca „Adaugă o cameră”; un fișier fără imagine e primit ca sunet) sau a unei intrări din `GET /api/sound/devices` (`POST /api/sound/device`);
 - sursele fără imagine (`proxy_url: null`) nu au player: în lista surselor apar ca sunet (de exemplu o undă sau doar numele), nu ca o cameră neagră.
+
+
+## 12. Filmările de festival (0.19.0, AFE)
+
+**Imaginea de umplutură.** O filmare care nu are sunet comun cu seara (alt moment al serii, sau o dronă fără pistă de sunet) nu se poate pune pe ceasul serii, dar imaginea ei se folosește: `Source.fill` = `true` (nou, implicit `false`). Ea nu se aliniază niciodată pe sunet (rămâne `sync_state: "searching"`), nu dă niciodată sunetul unui clip și nu e niciodată ceasul serii. Montajul poate tăia spre ea cel mult două cadre scurte, din filmări diferite (fiecare 1,5–3 s; până la 4 s peste o porțiune în care interpretul înregistrării principale nu are față sau decupajul l-a pierdut; împreună cel mult un sfert din clip, 30 % când acoperă asemenea porțiuni), niciodată primul cadru și niciodată în primele 3 s ale clipului (clipul se poate încheia pe umplutură), doar cu imagini în care nu cântă și nu vorbește nimeni spre cameră (public, vederea de sus, plan larg, fără un om mare în prim-plan), peste sunetul înregistrării principale. Cadrul are `borrowed: true` și `picture_start_t` (secundele din filmarea de umplutură, care e pusă de la 0 pe ceasul serii), iar `reason` spune „imagine de umplutură: publicul din „<fișier>” (2,0–4,5 s din filmare, filmat la 21:50:52), peste sunetul înregistrării principale”. Jurnalul are o linie pentru fiecare cadru de umplutură („Montajul fazei …: un cadru de umplutură de 2,4 s la 8,1 s în clip, …”).
+
+O sursă devine umplutură:
+- din preset: `"fill": true` (îl scrie `tools/prepare_media.py --fill …`, și singur pentru o filmare fără sunet);
+- cât seara merge: o sursă terminată care nu s-a prins pe sunetul serii, sau una fără pistă de sunet; jurnalul spune „Sursa „…” nu are sunet comun cu seara (…); e folosită ca imagine de umplutură…”, iar `source.updated` o aduce cu `fill: true`;
+- prin „Adaugă o cameră” (secțiunea 10): o filmare fără sunet sau al cărei sunet nu se găsește în seară nu mai e refuzată, ci `added` cu `Upload.fill` = `true` (nou) și mesajul „Filmarea nu are sunet comun cu seara (…); intră ca imagine de umplutură…”. Sursa are `fill: true` și `sync_state: "searching"`.
+
+`Source.recorded_at` (nou, text ISO sau `null`): ora la care a fost filmată sursa, din fișier (`creation_time`). Montajul alege întâi filmarea de umplutură înregistrată cel mai aproape de momentul clipului; o imagine de umplutură folosită deja de alt clip al serii nu se mai folosește.
+
+**Imaginea plată.** `Source.picture_corrected` (nou, implicit `false`): imaginea sursei a fost măsurată plată (o cameră de cinema care filmează „log”: negrul ridicat, puțină culoare) și clipurile ei primesc la randare contrast și culoare, măsurate pe sursă, cu limite modeste (fără LUT din afară). O sursă care arată normal rămâne neatinsă. Măsura se face o dată pe sursă, la primul clip; jurnalul spune „Imaginea sursei „…” e plată (negrul la 0,19, albul la 0,69, culoarea 0,05): clipurile ei primesc contrast (×1,82) și culoare (×1,52) la randare.”
+
+**Mai multe clipuri dintr-o seară scurtă.** Un preset cu `"more_clips": true` (îl scrie `tools/prepare_media.py --fill`, pentru o compilație de festival) primește, după ce toate sursele s-au terminat și fazele sunt gata, încă cel mult două faze, fiecare din fereastra cea mai puternică pe care nicio fază nu o acoperă (cel puțin 12 s; vorba fără muzică nu); jurnalul: „Seara e scurtă: încă un clip, din 1:01–1:14, o porțiune pe care nicio fază nu o acoperă (moment-0003).”. Fazele sunt obișnuite (`moment.created`, `clip.added`); niciun câmp nou. Două clipuri ale serii nu folosesc aceeași imagine de umplutură când există alta.
+
+**Textul de sus** ia locul liber (fără fețe) pe cea mai mare parte a clipului; se mută la o tăietură doar pentru un cadru în care acel loc ar acoperi o față și celălalt e liber; un cadru fără niciun loc liber (publicul care umple imaginea) păstrează locul clipului. `TextLayout` nu se schimbă.
+
+**Ce arată interfața (B):**
+- o sursă cu `fill: true` apare în lista surselor cu eticheta „umplutură” (fără „caută” la sincronizare: ea nu se aliniază), cu `recorded_at` ca oră (`21:50:52`) dacă există;
+- o încărcare `added` cu `fill: true`: mesajul ei, ca atare (nu „aliniat la …”);
+- un cadru al clipului cu `borrowed: true` dintr-o sursă `fill`: eticheta „umplutură” în locul lui „împrumutat”, cu `reason`;
+- `picture_corrected: true`: o etichetă mică „imagine corectată” lângă sursă.
+
+Exemplele: `fixtures/sources.json` (`src-close` are `recorded_at` și `picture_corrected: true`), `fixtures/uploads.json` (`fill: false`).
 

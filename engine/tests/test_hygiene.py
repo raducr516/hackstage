@@ -47,3 +47,17 @@ def test_detector_catches_mpeg_ts_but_not_typescript(tmp_path):
     (tmp_path / "tiny.ts").write_bytes(b"G")
     bad = {v.split(":")[0] for v in find_violations(tmp_path, ["000001.ts", "app.ts", "tiny.ts"])}
     assert bad == {"000001.ts"}
+
+
+def test_detector_catches_a_stored_model_answer_under_any_path(tmp_path):
+    """AFE: a model's stored answer is caught by what it carries, whatever the folder."""
+    import json
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "table.json").write_text(json.dumps(
+        [{"moment_id": "m", "model": "x", "usage": {"input_tokens": 10, "output_tokens": 2},
+          "cost_usd": 0.01, "seconds": 3.0}]))
+    (tmp_path / "answer.json").write_text(json.dumps({"stop_reason": "end_turn", "content": []}))
+    (tmp_path / "plain.json").write_text(json.dumps({"cost_usd": None, "name": "x"}))
+    bad = {v.split(":")[0] for v in find_violations(tmp_path, ["tests/table.json", "answer.json",
+                                                                "plain.json"])}
+    assert bad == {"tests/table.json", "answer.json"}

@@ -140,6 +140,7 @@ def _media(conn) -> dict[str, str]:
 
 def _usable(s) -> bool:
     return (getattr(s.capture_state, "value", s.capture_state) != "refused"
+            and not getattr(s, "fill", False)  # AFE: fill footage never gives the sound
             and (s.sync_reference or getattr(s.sync_state, "value", s.sync_state) == "locked"))
 
 
@@ -168,6 +169,14 @@ def choose(ev, a: float, b: float, fallback: str, measure=None, record: bool = T
             and covers(conn, s.id, a, b)]
     if not cams:
         return fallback
+    if len(cams) == 1:  # AFE: nothing to choose between: no measure, no numbers to read out
+        s = cams[0]
+        if record and prev.get("source_id") != s.id:
+            _record(ev, {"source_id": s.id, "name": s.name, "kind": "camera",
+                         "reason": "singura cameră cu sunet care acoperă clipul", "measures": {}}, a,
+                    f"Fără intrare de sunet: clipurile iau sunetul camerei „{s.name}”, singura "
+                    "cameră cu sunet care acoperă clipul.")
+        return s.id
     hi = min(b, a + MAX_MEASURE_S)
     got = {s.id: measure(s, a, hi) for s in cams}
     got = {k: v for k, v in got.items() if v is not None}

@@ -420,9 +420,10 @@ def test_only_what_cannot_be_used_is_refused_with_a_romanian_reason(live):
     up = _received(ev, "mut.mp4", lavfi=["-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
                                          "-t", "1", "-c:v", "libx264"])
     got = u.process(ev, up.id)
-    assert got.status == "refused" and "nu are sunet" in got.message
+    # AFE: a take without sound is no longer refused: it is added as fill footage
+    assert got.status == "added" and got.fill and "umplutură" in got.message
     kinds = [k for _, k, _ in u.events_after(ev.conn, 0)]
-    assert kinds.count("upload.refused") == 2
+    assert kinds.count("upload.refused") == 1
 
 
 def test_a60_fps_clip_whose_sound_is_one_aac_frame_short_passes_the_check(tmp_path):

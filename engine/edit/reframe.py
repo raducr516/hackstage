@@ -79,16 +79,83 @@ def crop_size(zoom: float, width: int | None, height: int | None) -> tuple[float
     return w, h
 
 
+DOMINANT = 0.7   # AF: the share of the frames in which one large person dominates the picture
+DOMINANT_AREA = 2.0  # ... being at least this many times the area of the next person
+
+
+def _main_box(boxes: list[list[float]]) -> list[float] | None:
+    """AF: the frame's dominant person, or None. One person is dominant when his box
+    is a close shot's (at least BIG of the height) and he is alone or at least
+    DOMINANT_AREA times the area of the next one. When the detector drew a second,
+    tighter box with the face inside the large one (the same person), that one is
+    taken, so the face goes with the person."""
+    big = [b for b in boxes if b[3] - b[1] >= MIN_H]
+    if not big:
+        return None
+    area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    big.sort(key=lambda b: -area(b))
+    top = big[0]
+    if top[3] - top[1] < BIG:
+        return None
+    if len(big) > 1:
+        rest = [b for b in big[1:] if not _inside(b, top)]
+        if rest and area(top) < DOMINANT_AREA * area(rest[0]):
+            return None
+    if not has_face(top):
+        # a face is surer than a size: the detector also draws a large box over a stage
+        # screen showing the performer, or a second, tighter box of the same person; a
+        # tall person with a face, at least a third of the largest, is the one
+        faced = [b for b in big[1:] if has_face(b) and b[3] - b[1] >= BIG
+                 and (_inside(b, top) or area(b) >= area(top) / 3)]
+        if faced:
+            return max(faced, key=area)
+    return top
+
+
+def _inside(b: list[float], outer: list[float], share: float = 0.8) -> bool:
+    """At least `share` of b's area lies inside `outer` (the same person drawn twice)."""
+    ix = max(0.0, min(b[2], outer[2]) - max(b[0], outer[0]))
+    iy = max(0.0, min(b[3], outer[3]) - max(b[1], outer[1]))
+    return ix * iy >= share * max((b[2] - b[0]) * (b[3] - b[1]), 1e-9)
+
+
+def dominant(people: dict[float, list[list[float]]] | None, a: float, b: float) -> bool:
+    """AF: one large person dominates the picture over [a, b] (_main_box in DOMINANT
+    of the detection frames that hold anybody, and at least 3 such frames)."""
+    if not people:
+        return False
+    times = [t for t in people if a - 1e-6 <= t <= b + 1e-6]
+    seen = [t for t in times if any(bx[3] - bx[1] >= MIN_H for bx in people[t])]
+    mains = sum(1 for t in seen if _main_box(people[t]) is not None)
+    return len(seen) >= 3 and mains >= DOMINANT * len(seen)
+
+
 def tracks(people: dict[float, list[list[float]]], a: float, b: float) -> list[Track]:
     """The people of [a, b] joined into tracks, in the order of their centre
-    (left to right); boxes lower than MIN_H are left out."""
+    (left to right); boxes lower than MIN_H are left out.
+
+    AF: one performer who moves in front of a handheld camera (a close shot whose
+    box jumps by more than JOIN_X from frame to frame, with stray boxes of the
+    detector beside him) is one track: when in DOMINANT of the frames with people
+    one large person dominates the picture (_main_box), his box of each frame forms
+    one track, whatever it moved; the other boxes are joined as before."""
+    times = sorted(x for x in people if a - 1e-6 <= x <= b + 1e-6)
+    seen = [t for t in times if any(bx[3] - bx[1] >= MIN_H for bx in people[t])]
+    mains = {t: _main_box(people[t]) for t in seen}
+    mains = {t: m for t, m in mains.items() if m is not None}
     out: list[Track] = []
+    main_id = None
+    if seen and len(mains) >= DOMINANT * len(seen):
+        main_id = 0
+        out.append(Track(id=0, boxes=dict(mains)))
     last: dict[int, float] = {}
-    for t in sorted(x for x in people if a - 1e-6 <= x <= b + 1e-6):
+    for t in times:
         used = set()
         for box in sorted(people[t], key=lambda x: -x[4]):
             if box[3] - box[1] < MIN_H:
                 continue
+            if main_id is not None and t in mains and (box is mains[t] or _inside(box, mains[t])):
+                continue  # the dominant person (or a second box of him)
             c = (box[0] + box[2]) / 2
             near = [(abs(last[k] - c), k) for k in last if k not in used and abs(last[k] - c) <= JOIN_X]
             if near:
@@ -254,8 +321,9 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
     else:
         kind = "one" if len(ids) == 1 else "group"
     if kind == "none":
-        return Framing([(times[0], 0.5, 0.5), (times[-1], 0.5, 0.5)], w, h,
-                       _vis_any(people, obs, w, h, aspect), "none", None)
+        cx = crowd_x(people, obs, w)
+        return Framing([(times[0], cx, 0.5), (times[-1], cx, 0.5)], w, h,
+                       _vis_any(people, obs, w, h, aspect, cx), "none", None)
     boxes = [subject_box(trs, ids, t) if t is not None else None for t in near]
     # where the subject's head is across the picture, frame by frame: its face; on a
     # frame where the face was not found, the face of the nearest frame (within 1 s)
@@ -298,7 +366,14 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
     lo_y, hi_y = h / 2, 1 - h / 2
     sx = min(max(sorted(want_x[:4])[len(want_x[:4]) // 2], lo_x), hi_x)
     sy = min(max(sorted(want_y[:4])[len(want_y[:4]) // 2], lo_y), hi_y)
-    xs = _limited(want_x, sx, cfg["dead_zone"], cfg["max_speed"], cfg["max_accel"], lo_x, hi_x, lost)
+    # AFE: a person who fills the standard crop (a close shot from a camera in front of
+    # the stage) crosses it in a moment; the crop may follow CLOSE_FOLLOW times faster
+    # (the dead zone still keeps it from jittering)
+    fast = 1.0
+    if kind == "one" and ids and trs[ids[0]].width >= CLOSE_WIDTH * crop_size(1.0, width, height)[0]:
+        fast = CLOSE_FOLLOW
+    xs = _limited(want_x, sx, cfg["dead_zone"], fast * cfg["max_speed"], fast * cfg["max_accel"],
+                  lo_x, hi_x, lost)
     if hi_y - lo_y > 1e-6:
         ys = _limited(want_y, sy, cfg["dead_zone"], cfg["max_speed"], cfg["max_accel"], lo_y, hi_y,
                       lost)
@@ -314,13 +389,35 @@ def frame_cut(people: dict[float, list[list[float]]] | None, a: float, b: float,
             continue
         det += 1
         x, y = at(keys, t)
+        ms = members(trs, ids, t)
+        if kind == "one" and not has_face(box):
+            ms = [_bridged(trs[ids[0]], t) or box]
         if all(_whole(m, x, y, w, h, aspect, angle not in ("wide", "aerial", "crowd"))
-               for m in members(trs, ids, t)):
+               for m in ms):
             whole += 1
         if abs(head_x(t, box) - x) <= cfg["centre_band"] / 2 * w:
             centred += 1
     vis = whole / len(frames) if frames else None
     return Framing(keys, w, h, vis, kind, centred / det if det else None)
+
+
+CLOSE_FOLLOW = 2.0  # AFE: speed and acceleration of the crop on a close subject ...
+CLOSE_WIDTH = 0.8   # ... one whose box is at least this share of the standard crop wide
+FACE_GAP = 0.6  # AF: s; a face missed between two found this close on both sides
+
+
+def _bridged(tr: Track, t: float) -> list[float] | None:
+    """AF: on a frame where the detector missed the face of a person whose face it
+    found within FACE_GAP before and after (a turn of the head under flashing
+    lights, at 4 detections a second), the nearer of those face boxes: the head is
+    taken to be there. A face lost for longer is not bridged (only hair, a shirt or
+    a back may be seen then: the people's rule)."""
+    before = [u for u, bx in tr.boxes.items() if t - FACE_GAP - 1e-6 <= u < t and has_face(bx)]
+    after = [u for u, bx in tr.boxes.items() if t < u <= t + FACE_GAP + 1e-6 and has_face(bx)]
+    if not before or not after:
+        return None
+    u = min(max(before), min(after), key=lambda v: abs(v - t))
+    return tr.boxes[u]
 
 
 def at(keys: list[tuple[float, float, float]], t: float) -> tuple[float, float]:
@@ -391,13 +488,38 @@ def performing(tr: "Track", times: list[float]) -> float | None:
     return sum(vals) / len(vals) if len(vals) >= 3 else None
 
 
-def _vis_any(people, obs, w, h, aspect) -> float | None:
-    """Without a chosen subject (crowd, aerial): someone whole in the centred crop.
+def _vis_any(people, obs, w, h, aspect, cx: float = 0.5) -> float | None:
+    """Without a chosen subject (crowd, aerial): someone whole in the crop at cx.
     None when nobody is there at all (a detail of hands or an instrument)."""
     if not obs or not any(b[3] - b[1] >= MIN_H for t in obs for b in people.get(t, [])):
         return None
-    ok = sum(1 for t in obs if any(_whole(b, 0.5, 0.5, w, h, aspect) for b in people.get(t, [])))
+    ok = sum(1 for t in obs if any(_whole(b, cx, 0.5, w, h, aspect) for b in people.get(t, [])))
     return ok / len(obs)
+
+
+def crowd_x(people, obs, w: float) -> float:
+    """AFE: where a crop without one subject (a crowd, the view from above) stands:
+    over the most faces (else the most people) of the cut, one place for the whole
+    cut; the middle when nobody is found."""
+    faces, bodies = [], []
+    for t in obs or []:
+        for b in people.get(t, []):
+            if has_face(b):
+                faces.append((b[5] + b[7]) / 2)
+            elif b[3] - b[1] >= MIN_H:
+                bodies.append((b[0] + b[2]) / 2)
+    xs = faces or bodies
+    if not xs:
+        return 0.5
+    # the crop position holding the most of them (a sliding window of the crop's width)
+    xs.sort()
+    best, j = (0, 0.5), 0
+    for i, x in enumerate(xs):
+        while xs[i] - xs[j] > w * 0.9:
+            j += 1
+        if i - j + 1 > best[0]:
+            best = (i - j + 1, (xs[i] + xs[j]) / 2)
+    return round(min(max(best[1], w / 2), 1 - w / 2), 4)
 
 
 def speed_and_accel(keys: list[tuple[float, float, float]]) -> tuple[float, float]:

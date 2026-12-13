@@ -313,6 +313,39 @@ class Detector:
             return None
         if any(m.status in LIVE or m.status == "edited" for m in self.moments):
             return None
+        m = self._window(snap)
+        if m is not None:
+            m.reason = ("Clip de rezervă: seara s-a terminat fără nicio fază, așa că s-a tăiat "
+                        "fereastra în care curba e cea mai puternică." + (f" {m.reason}" if m.reason else ""))
+            self.resorted = True
+        return m
+
+    def another(self, snap: Snapshot, gap_s: float = 2.0) -> Moment | None:
+        """AFE: a short evening with a long take gives more than one clip: the strongest
+        window (at least as long as a clip of last resort) of the picture and sound that no
+        moment of the evening covers (with `gap_s` around each). None when no such
+        stretch is long enough, or while a moment is still open or waiting."""
+        if not snap.ended or not len(snap.pot):
+            return None
+        if any(m.status in LIVE for m in self.moments):
+            return None
+        taken = [(m.start_t - gap_s, m.end_t + gap_s) for m in self.moments]
+        for _ in range(4):
+            m = self._window(snap, taken, whole_only=True)
+            if m is None or not self._talk_only(m, snap):
+                break
+            self.moments.remove(m)  # talk without music is not a clip (A14): another stretch
+            self.n -= 1
+            taken.append((m.start_t, m.end_t))
+            m = None
+        if m is not None:
+            m.reason = ("Încă un clip din aceeași seară scurtă, dintr-o porțiune pe care nicio "
+                        "fază nu o acoperă: fereastra în care curba e cea mai puternică."
+                        + (f" {m.reason}" if m.reason else ""))
+        return m
+
+    def _window(self, snap: Snapshot, taken: list | None = None, whole_only: bool = False
+                ) -> Moment | None:
         lo, hi = self.rules.get("min_len_s", 15.0), self.rules.get("max_len_s", 35.0)
         want = min(max(self.rules.get("target_len_s", 25.0), lo), hi)
         # AC: the clip of last resort aims at 12-20 s (`last_resort_max_s`)
@@ -348,6 +381,11 @@ class Detector:
             # the edit cuts on bars: the window stays where the downbeats are
             spans = [(max(x, float(downs[0])), min(y, float(downs[-1]))) for x, y in spans]
             spans = [(x, y) for x, y in spans if y - x >= 1.0]
+        for ta, tb in taken or []:  # AFE: outside the moments already made
+            spans = [piece for x, y in spans for piece in ((x, min(y, ta)), (max(x, tb), y))
+                     if piece[1] - piece[0] >= 1.0]
+        if whole_only:  # a whole clip of at least the length of a clip of last resort
+            spans = [(x, y) for x, y in spans if y - x >= least - 1e-6]
         if not spans:
             return None
         best = None  # (slots, mean, start, length)
@@ -379,9 +417,6 @@ class Detector:
         if self.scorer is not None:
             self.scorer(m, snap, self.rules)
         m.status = "ready"
-        m.reason = ("Clip de rezervă: seara s-a terminat fără nicio fază, așa că s-a tăiat "
-                    "fereastra în care curba e cea mai puternică." + (f" {m.reason}" if m.reason else ""))
-        self.resorted = True
         self.moments.append(m)
         return m
 
