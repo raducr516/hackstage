@@ -206,6 +206,8 @@ def test_the_stop_reason_is_checked_before_the_content():
 def test_no_call_leaves_without_decision_d8(monkeypatch):
     monkeypatch.delenv(editor.NO_CALLS_ENV, raising=False)  # D8 alone must stop it too
     monkeypatch.delenv("GREFFIER_D8", raising=False)
+    from engine.core import claude
+    monkeypatch.setattr(claude, "_dotenv", lambda: {})  # a work copy's own .env may say D8=da
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-a-real-key")
     with pytest.raises(editor.EditorError, match="D8"):
         editor.call_live({"model": editor.MODEL})
