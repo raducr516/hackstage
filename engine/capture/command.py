@@ -32,6 +32,8 @@ def input_args(input_kind: str, uri: str, start_position_s: float, speed: float)
             args += ["-ss", f"{start_position_s:.3f}"]
         return args + ["-copyts", "-i", uri]
     if input_kind == "device":  # macOS: uri like "0:0" (video:audio index)
+        if uri.startswith(":"):  # AS: a sound-only device (":1"), no picture to pace
+            return ["-f", "avfoundation", "-i", uri]
         return ["-f", "avfoundation", "-framerate", "30", "-i", uri]
     if input_kind == "stream_url":
         return ["-i", uri]

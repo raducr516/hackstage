@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTRACT_VERSION = "0.17.0"
+CONTRACT_VERSION = "0.18.0"
 
 
 class Model(BaseModel):
@@ -680,6 +680,7 @@ class Upload(Model):
     same_as_source_id: str | None = None
     similarity: float | None = Field(default=None, ge=0, le=1)  # CLIP, aligned frames
     source_id: str | None = None  # the source it became (status `added`)
+    sound_input: bool = False  # 0.18.0 (AS): a file with no picture, added as the evening's sound
     message: str = ""  # Romanian, shown as is
     created_at: str
 
@@ -721,6 +722,21 @@ class UploadRemoved(Model):
     upload_id: str
 
 
+class SoundKind(str, Enum):
+    input = "input"  # „intrarea de sunet”: a source with no picture (desk mix, sound card)
+    camera = "camera"  # „sunetul unei camere”: no sound input, the best-sounding camera
+
+
+class EveningSound(Model):
+    """0.18.0 (AS): the recording that gives the clips their sound (one per clip,
+    over the whole clip, whatever the picture cuts)."""
+    source_id: str
+    name: str
+    kind: SoundKind
+    reason: str = ""  # Romanian, shown as is: why this one, with the numbers
+    since_t: float = 0.0  # show time of the last change
+
+
 class State(Model):
     """Everything the interface needs, as returned by GET /api/state."""
 
@@ -741,6 +757,7 @@ class State(Model):
     processes: list[ProcessStatus]
     figures: Figures
     uploads: list[Upload] = []  # 0.12.0; filled in live since 0.15.0 (A12)
+    sound: EveningSound | None = None  # 0.18.0 (AS): what gives the clips their sound
 
 
 # ---------------------------------------------------------------- WebSocket and errors

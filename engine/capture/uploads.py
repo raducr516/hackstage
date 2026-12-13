@@ -327,7 +327,7 @@ def same_picture(ev, path: Path, start_t: float, end_t: float, offset_s: float,
 # ---------------------------------------------------------------- 5. the new camera
 
 
-def capture_file(ev, src: c.Source, path: Path) -> None:
+def capture_file(ev, src: c.Source, path: Path, media: str = "av") -> None:
     """Segments of the file as for any file source, read CAPTURE_RATE times faster
     than real time, indexed at its offset once ffmpeg is done."""
     from engine.capture.command import TRACKS, build_command
@@ -336,7 +336,7 @@ def capture_file(ev, src: c.Source, path: Path) -> None:
     out = ev.root / "sources" / src.id
     for t in TRACKS:
         (out / t).mkdir(parents=True, exist_ok=True)
-    cmd = build_command(ffmpeg_bin(), "file", str(path), 0.0, CAPTURE_RATE, out, "av",
+    cmd = build_command(ffmpeg_bin(), "file", str(path), 0.0, CAPTURE_RATE, out, media,
                         os.environ.get("GREFFIER_PROXY_ENCODER", "libx264"))
     (out / "command.txt").write_text(shlex.join(cmd) + "\n")
     with open(out / "ffmpeg.log", "ab") as log:
@@ -382,8 +382,7 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
     if not info or not (info.get("video") or info.get("audio")):
         return refuse(conn, up, "Fișierul nu e o filmare: nu are nici imagine, nici sunet.")
     if not info.get("video"):
-        return refuse(conn, up, "Fișierul nu e o filmare: are doar sunet, iar o cameră are "
-                                "nevoie de imagine.")
+        return process_sound(ev, up, path)  # AS: a sound input added while the evening runs
     if not info.get("audio"):
         return refuse(conn, up, "Filmarea nu are sunet, deci nu poate fi pusă pe ceasul serii.")
     work = path
@@ -456,6 +455,58 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
         "status": c.UploadStatus.added, "source_id": src_id,
         "message": f"Aliniat la {clock_text(start)} pe ceasul serii (încredere {num(conf)}); "
                    f"intră în montaj ca „{up.name}”."}))
+
+
+def process_sound(ev, up: c.Upload, path: Path) -> c.Upload:
+    """AS (CONTRACT 0.18.0): a file with sound and no picture is the evening's sound
+    input (the desk mix). The show clock stays as it is: the file is aligned on the
+    reference like an added camera (A12) and captured as a sound-only source; clips
+    whose interval it covers take its sound (`engine/capture/sound.py`)."""
+    from engine.sync.live import align_file
+    conn = ev.conn
+    up = save(conn, up.model_copy(update={"status": c.UploadStatus.aligning,
+                                          "duration_s": inspect(path).get("duration_s"),
+                                          "message": "Sunetul se caută în seara curentă."}))
+    try:
+        found = align_file(ev, path)
+    except Exception:  # noqa: BLE001
+        found = None
+    if found is None:
+        return refuse(conn, up, "Seara nu are încă sunet în care să fie căutat fișierul.")
+    conf = round(float(found["confidence"]), 2)
+    if not found["found"]:
+        return refuse(conn, up, f"Sunetul fișierului nu se potrivește cu sunetul serii "
+                                f"(încredere {num(conf)}).", confidence=conf)
+    start, end = float(found["start_t"]), float(found["end_t"])
+    up = save(conn, up.model_copy(update={
+        "status": c.UploadStatus.aligned, "start_t": start, "end_t": end, "offset_s": start,
+        "confidence": conf,
+        "message": f"Aliniat la {clock_text(start)} pe ceasul serii (încredere {num(conf)}). "
+                   "Se pregătește ca intrare de sunet."}))
+    if load(conn, up.id) is None:
+        return up
+    src_id = new_source_id(conn, up.id)
+    src = c.Source(id=src_id, name=up.name, input_kind="file", uri=str(path), angle="other",
+                   rights=up.rights, start_position_s=0.0, offset_s=start, sync_confidence=conf,
+                   sync_state="locked", capture_state="starting", has_audio=True,
+                   proxy_url=None, continuous=True, message="Intrare de sunet adăugată din aplicație.")
+    try:
+        capture_file(ev, src, path, "a")
+    except Exception:  # noqa: BLE001
+        return refuse(conn, up, "Fișierul de sunet nu a putut fi pregătit.")
+    src.capture_state = "ended"
+    if load(conn, up.id) is None:
+        return up
+    with db.write(conn):
+        ev.save_source(src, "a", None)
+        ev.journal(f"Intrarea de sunet „{up.name}” a fost adăugată; acoperă {clock_text(start)}–"
+                   f"{clock_text(end)} pe ceasul serii. Clipurile din acest interval iau "
+                   f"sunetul ei; ceasul serii rămâne cel de până acum.", src_id,
+                   start_t=start, end_t=end)
+    return save(conn, up.model_copy(update={
+        "status": c.UploadStatus.added, "source_id": src_id, "sound_input": True,
+        "message": f"Aliniat la {clock_text(start)} pe ceasul serii (încredere {num(conf)}); "
+                   f"intră ca sunetul serii: „{up.name}”."}))
 
 
 def spawn(root: Path, upload_id: str) -> int:
