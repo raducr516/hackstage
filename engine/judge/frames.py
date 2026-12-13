@@ -85,8 +85,8 @@ def extract_after(specs: list[dict[str, Any]], width: int, out_dir: Path,
             break
         p = out_dir / f"after{k:02d}.jpg"
         try:
-            subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-i", str(sp["file"]), "-an",
-                            "-vf", f"select='gte(t\\,{float(sp['pts']):.3f})',scale={int(width)}:-2",
+            subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-copyts", "-i", str(sp["file"]), "-an",
+                            "-vf", f"select='gte(t\\,{float(sp['pts']):.3f})',scale={int(width)}:-2,format=yuvj420p",
                             "-frames:v", "1", "-q:v", "4", str(p)],
                            check=True, timeout=left, capture_output=True)
         except Exception:  # noqa: BLE001  a point that cannot be read is simply not sent

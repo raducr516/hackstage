@@ -184,9 +184,11 @@ class Renderer:
             known = {s.id: s for s in self.ev.render_sources()}
             last = ed.cuts[-1]
             src = known.get(last.source_id)
-            if src is None or last.borrowed or getattr(src, "fill", False) or not src.has_video:
+            def picture(s):  # a source with picture has its size (contract Source)
+                return s is not None and bool(getattr(s, "width", None))
+            if not picture(src) or last.borrowed or getattr(src, "fill", False):
                 src = known.get(ed.audio_source_id)
-            if src is None or not src.has_video:
+            if not picture(src):
                 return None
             out = []
             for dt in cfg.get("after_s") or []:
