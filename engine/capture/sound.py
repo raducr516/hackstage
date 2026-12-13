@@ -108,9 +108,10 @@ def decode(conn, root, src, a: float, b: float) -> np.ndarray | None:
         span = archive_span(conn, root, src, a, b)
     except Exception:  # noqa: BLE001  not (yet) in the archive
         return None
-    cmd = [ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "error",
+    # the archive keeps source time in its pts (-copyts), so the cut is on those
+    cmd = [ffmpeg_bin(), "-hide_banner", "-nostdin", "-loglevel", "error", "-copyts",
            "-i", "concat:" + "|".join(str(p) for p in span.files),
-           "-ss", f"{max(0.0, span.src_start):.3f}", "-t", f"{span.src_end - span.src_start:.3f}",
+           "-ss", f"{max(0.0, span.src_start):.3f}", "-to", f"{span.src_end:.3f}",
            "-vn", "-ac", "2", "-ar", str(RATE), "-f", "f32le", "-"]
     try:
         out = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -171,6 +172,10 @@ def choose(ev, a: float, b: float, fallback: str, measure=None) -> str:
     cur = prev.get("source_id")
     if cur in got and best != cur and got[best].score < got[cur].score + MARGIN:
         best = cur  # not clearly better: keep the evening's sound where it is
+    even = False
+    if cur not in got and fallback in got and best != fallback \
+            and got[best].score < got[fallback].score + MARGIN:
+        best, even = fallback, True  # no clear winner: the camera the clock follows
     if best == cur:
         return best
     name = {s.id: s.name for s in cams}
@@ -181,6 +186,11 @@ def choose(ev, a: float, b: float, fallback: str, measure=None) -> str:
                f"„{name[cur]}”: {got[cur].words()})")
     elif cur:
         why = f"camera de până acum nu acoperă clipul; {m.words()}"
+    elif even or (len(got) > 1 and max(v.score for v in got.values())
+                  - min(v.score for v in got.values()) < MARGIN):
+        why = (f"camerele sună la fel de bine (diferențe sub {fmt(MARGIN, 0)} puncte), deci "
+               f"rămâne camera după care merge ceasul serii; {m.words()}"
+               + (f"; celelalte: {others}" if others else ""))
     else:
         why = m.words() + (f"; celelalte: {others}" if others else "")
     if m.clip_pct > 0.5:

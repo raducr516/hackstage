@@ -117,13 +117,16 @@ class _Fake:
 
 def test_the_choice_is_stable_without_a_measured_reason(tmp_path):
     ev = _evening(tmp_path, {"cam1": {"seed": 1}, "cam2": {"seed": 2}})
-    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 10.0, "cam2": 12.0})) == "cam2"
-    # a little better is not a reason to move: the evening keeps its sound
-    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 12.0, "cam2": 10.0})) == "cam2"
-    # clearly better is
-    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 25.0, "cam2": 10.0})) == "cam1"
+    # cameras that sound alike: the one the clock follows, said so in the journal
+    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 10.0, "cam2": 12.0})) == "cam1"
+    assert "sună la fel de bine" in _journal(ev)[-1]
+    # clearly better is a reason to move
+    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 10.0, "cam2": 20.0})) == "cam2"
+    # a little better is not: the evening keeps its sound
+    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 24.0, "cam2": 20.0})) == "cam2"
+    assert sound.choose(ev, 1.0, 9.0, "cam1", _Fake({"cam1": 30.0, "cam2": 20.0})) == "cam1"
     lines = [t for t in _journal(ev) if "Fără intrare de sunet" in t]
-    assert len(lines) == 2 and "„cam1”" in lines[-1] and "clar mai bine" in lines[-1]
+    assert len(lines) == 3 and "„cam1”" in lines[-1] and "clar mai bine" in lines[-1]
     st = sound.current(ev.conn)
     assert st["source_id"] == "cam1" and st["kind"] == "camera"
     c.EveningSound.model_validate(st)
@@ -131,7 +134,7 @@ def test_the_choice_is_stable_without_a_measured_reason(tmp_path):
 
 def test_a_camera_with_clipped_sound_loses_to_a_quieter_clean_one(tmp_path):
     ev = _evening(tmp_path, {"loud": {"seed": 1, "clip": 12.0}, "clean": {"seed": 2, "gain": 0.15}})
-    got = {s.id: sound._measure(ev, s, 1.0, 10.0) for s in ev.sources()}
+    got = {s.id: sound._measure(ev, s, 6.0, 11.0) for s in ev.sources()}  # past the first segment
     assert got["loud"].level_db > got["clean"].level_db
     assert got["loud"].clip_pct > 1.0 > got["clean"].clip_pct
     assert sound.choose(ev, 1.0, 10.0, "loud") == "clean"

@@ -457,18 +457,43 @@ def process(ev, upload_id: str, embed=None) -> c.Upload:
                    f"intră în montaj ca „{up.name}”."}))
 
 
+SOUND_OVERLAP_S = 30.0   # a sound input must share this much with the evening so far
+
+
+def align_sound(ev, path: Path) -> dict | None:
+    """Where a sound input falls on the show clock. Unlike a camera's clip (A12,
+    wholly inside the archive), the desk mix of the whole set is usually longer
+    than what the evening has heard so far: it must overlap the reference's
+    archive by SOUND_OVERLAP_S (or most of it, early in the evening)."""
+    from engine.sync import core
+    from engine.sync.live import ALIGN_FOUND
+    ref = next((s for s in ev.sources() if s.sync_reference), None)
+    if ref is None:
+        return None
+    r0, ref_sound = core.source_audio(ev.conn, ev.root, ref.id)
+    clip = core.decode(path)
+    have = len(ref_sound) / core.SR
+    m = core.match(core.onset_envelope(ref_sound), core.onset_envelope(clip),
+                   min_overlap_s=min(SOUND_OVERLAP_S, 0.8 * have))
+    if m is None:
+        return None
+    start = r0 + ref.offset_s + m.lag_s
+    return {"start_t": round(start, 3), "end_t": round(start + len(clip) / core.SR, 3),
+            "confidence": m.confidence, "found": m.confidence >= ALIGN_FOUND,
+            "reference_id": ref.id}
+
+
 def process_sound(ev, up: c.Upload, path: Path) -> c.Upload:
     """AS (CONTRACT 0.18.0): a file with sound and no picture is the evening's sound
     input (the desk mix). The show clock stays as it is: the file is aligned on the
     reference like an added camera (A12) and captured as a sound-only source; clips
     whose interval it covers take its sound (`engine/capture/sound.py`)."""
-    from engine.sync.live import align_file
     conn = ev.conn
     up = save(conn, up.model_copy(update={"status": c.UploadStatus.aligning,
                                           "duration_s": inspect(path).get("duration_s"),
                                           "message": "Sunetul se caută în seara curentă."}))
     try:
-        found = align_file(ev, path)
+        found = align_sound(ev, path)
     except Exception:  # noqa: BLE001
         found = None
     if found is None:
