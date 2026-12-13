@@ -287,6 +287,14 @@ class Planner:
         win = (self.inp.wish or {}).get("window")
         if win:  # A11: the ends a person asked for (bar starts chosen by the chat)
             a, b = max(lo, float(win[0])), min(hi, float(win[1]))
+            top = (self.inp.wish or {}).get("end_snap_max")
+            if top is not None and rhythmic and self.inp.rhythm is not None:
+                # end-check: the later end placed on the bar start nearest to it, never
+                # past the hard maximum or the end of the recording
+                top = min(hi, float(top))
+                downs = [d for d in self.inp.rhythm.downbeats if b - 1.0 <= d <= top + 1e-6]
+                if downs:
+                    b = min(downs, key=lambda d: abs(d - b))
             if b - a >= 1.0 and a - 1e-6 <= self.m["peak_t"] + 8.0:
                 return round(a, 3), round(b, 3)
         a, b = self._bounds(lo, hi, rhythmic)

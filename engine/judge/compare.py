@@ -68,8 +68,10 @@ def coverage_gap(v: dict[str, Any]) -> str:
     return ""
 
 
-def better(first: dict[str, Any], second: dict[str, Any], cfg: dict[str, Any]) -> tuple[bool, str]:
-    """(the second render may enter, why not in Romanian)."""
+def better(first: dict[str, Any], second: dict[str, Any], cfg: dict[str, Any],
+           equal_ok: bool = False) -> tuple[bool, str]:
+    """(the second render may enter, why not in Romanian). `equal_ok` (end-check: a
+    clip only made longer): as many and as heavy defects are enough."""
     if second.get("verdict") == UNCHECKED or not second.get("cuts"):
         return False, "clipul refăcut nu a putut fi controlat"
     # AM (review AJ no. 3): unseen cuts are not cuts without defects; a comparison
@@ -103,6 +105,8 @@ def better(first: dict[str, Any], second: dict[str, Any], cfg: dict[str, Any]) -
     h1, w1 = tally(first, cfg)
     h2, w2 = tally(second, cfg)
     if h2 <= h1 and w2 < w1 - 1e-9:
+        return True, ""
+    if equal_ok and h2 <= h1 and w2 <= w1 + 1e-9:
         return True, ""
     return False, (f"clipul refăcut nu are defecte mai puține și mai ușoare ({h2} grele, "
                    f"greutatea {w2:g}, față de {h1} și {w1:g})").replace(".", ",")

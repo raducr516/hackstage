@@ -85,6 +85,51 @@ SCHEMA = {
 }
 
 
+# The look past the end (block end-check): asked only when frames from the seconds
+# after the clip's end are sent along, in the same request. The per-frame questions
+# above are not changed; these frames are never answered as frames of the clip.
+AFTER_TEXT = (
+    "The frames marked \"after the end of the clip\" come from the same camera in the "
+    "seconds right after the clip ends; they are NOT part of the clip: do not list them in "
+    "\"frames\". Look at the clip's last frames and at those after-frames, then answer once "
+    "in \"after_end\": ends_mid_action: is something the people in the clip's last frames "
+    "are doing still going on and unfinished at the end of the clip (a gesture, a walk or "
+    "turn towards the audience, an exchange with the audience or another performer, a line "
+    "being sung) and does it go on in the after-frames? False when the clip's last frames "
+    "already show a point of rest, or the after-frames show something unrelated. "
+    "continues_s: about how many seconds after the end of the clip the action comes to rest "
+    "(0 when ends_mid_action is false). what: at most eight words in Romanian saying what "
+    "goes on (empty when nothing)."
+)
+
+AFTER_SCHEMA = {
+    "type": "object",
+    "properties": {"ends_mid_action": {"type": "boolean"}, "continues_s": {"type": "number"},
+                   "what": {"type": "string"}},
+    "required": ["ends_mid_action", "continues_s", "what"],
+    "additionalProperties": False,
+}
+
+
+def schema_with_after() -> dict[str, Any]:
+    return {**SCHEMA, "properties": {**SCHEMA["properties"], "after_end": AFTER_SCHEMA},
+            "required": ["frames", "after_end"]}
+
+
+def normalise_after(raw: Any) -> dict[str, Any] | None:
+    """The answer about the seconds after the end, or None when it is missing or
+    not well formed (then the clip goes on as if the question was not asked)."""
+    a = raw.get("after_end") if isinstance(raw, dict) else None
+    if not isinstance(a, dict):
+        return None
+    mid, sec = a.get("ends_mid_action"), a.get("continues_s")
+    if not isinstance(mid, bool) or isinstance(sec, bool) or not isinstance(sec, (int, float)):
+        return None
+    what = a.get("what") if isinstance(a.get("what"), str) else ""
+    return {"ends_mid_action": mid, "continues_s": max(0.0, float(sec)),
+            "what": " ".join(what.split())[:80]}
+
+
 class BackendError(Exception):
     """The backend could not answer (no key, switch off, cap, timeout, refusal...)."""
 
@@ -101,6 +146,7 @@ class Answer:
     usage: dict[str, int] = field(default_factory=dict)
     cost_usd: float = 0.0
     latency_s: float = 0.0
+    after: dict[str, Any] | None = None     # the look past the end, when it was asked
 
 
 class Backend(Protocol):
@@ -165,6 +211,7 @@ class ClaudeBackend:
     """The judge's request, sent through the one client of the application
     (engine/core/claude.py, block AW): its switches, key, ledger, model and effort."""
     name = "claude"
+    looks_after = True  # can send frames from after the clip's end in the same request
 
     def __init__(self, cfg: dict[str, Any], conn=None) -> None:
         from engine.core import claude
@@ -183,7 +230,8 @@ class ClaudeBackend:
     def estimate_s(self, n_frames: int) -> float:
         return float(self.cfg["estimate_base_s"]) + float(self.cfg["estimate_frame_s"]) * n_frames
 
-    def build_request(self, frames: list[Frame]) -> dict[str, Any]:
+    def build_request(self, frames: list[Frame], after: list[tuple[float, Path]] | None = None
+                      ) -> dict[str, Any]:
         """Keyword arguments of `client.beta.messages.create` (skill claude-api,
         read 12 Dec 16:45): effort set explicitly, no thinking parameter (always on
         for this model), no sampling parameters, no tools, structured output,
@@ -196,6 +244,14 @@ class ClaudeBackend:
             content.append({"type": "text", "text": f"Frame {i} (cut {f.cut + 1}):"})
             content.append({"type": "image", "source": {"type": "base64",
                                                         "media_type": "image/jpeg", "data": data}})
+        for k, (dt, p) in enumerate(after or [], 1):
+            data = base64.standard_b64encode(Path(p).read_bytes()).decode("ascii")
+            content.append({"type": "text", "text": f"After the end of the clip, picture {k} "
+                                                    f"(+{dt:.1f} s, not a frame of the clip):"})
+            content.append({"type": "image", "source": {"type": "base64",
+                                                        "media_type": "image/jpeg", "data": data}})
+        if after:
+            content.append({"type": "text", "text": AFTER_TEXT})
         content.append({"type": "text", "text": f"Answer for all {len(frames)} frames."})
         return {
             "model": self.model,
@@ -205,10 +261,12 @@ class ClaudeBackend:
             "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
             "messages": [{"role": "user", "content": content}],
             "output_config": {"effort": self.effort,
-                              "format": {"type": "json_schema", "schema": SCHEMA}},
+                              "format": {"type": "json_schema",
+                                         "schema": schema_with_after() if after else SCHEMA}},
         }
 
-    def ask(self, frames: list[Frame], timeout_s: float) -> Answer:
+    def ask(self, frames: list[Frame], timeout_s: float,
+            after: list[tuple[float, Path]] | None = None) -> Answer:
         """`timeout_s` is what is left of the judge's budget: it is also the
         request's hard deadline (a later answer is dropped)."""
         from engine.core import claude
@@ -221,7 +279,7 @@ class ClaudeBackend:
                 evening = db.get_meta(self.conn, "started_at")
             except Exception:  # noqa: BLE001
                 evening = None
-        req = self.build_request(frames)
+        req = self.build_request(frames, after)
         try:
             r = claude.request("judge", req, timeout_s, ref=self.ref, evening=evening, deadline=deadline)
         except claude.ClaudeError as e:
@@ -231,7 +289,8 @@ class ClaudeBackend:
         except BackendError as e:
             claude.reject(r, str(e))
             raise
-        return Answer(answers, r.usage, r.cost_usd, r.latency_s)
+        return Answer(answers, r.usage, r.cost_usd, r.latency_s,
+                      after=normalise_after(r.answer) if after else None)
 
 
 def make_backend(cfg: dict[str, Any], conn=None) -> Backend:

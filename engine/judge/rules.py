@@ -55,3 +55,20 @@ def frame_defects(a: dict[str, Any], voice: bool | None = None, cut_s: float | N
     elif "slate" not in out:
         out.append("empty")
     return out
+
+
+def end_extension(after: dict[str, Any] | None, cfg: dict[str, Any]) -> float:
+    """End-check: by how many seconds the clip's end should move later (0 = not at
+    all), from the answer about the seconds after the end: the time until the action
+    comes to rest plus a small margin, at most `max_extend_s`; under `min_extend_s`
+    it is not worth a redo."""
+    if not after or not after.get("ends_mid_action"):
+        return 0.0
+    try:
+        sec = float(after.get("continues_s") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    if sec <= 0:
+        return 0.0
+    ext = min(float(cfg.get("max_extend_s", 6.0)), sec + float(cfg.get("end_margin_s", 0.5)))
+    return round(ext, 2) if ext >= float(cfg.get("min_extend_s", 1.0)) - 1e-9 else 0.0

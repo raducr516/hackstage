@@ -68,3 +68,29 @@ def extract(clip: str, times: list[float], width: int, height: int, out_dir: Pat
             raise RuntimeError(f"cadrul de la {t:.2f} s nu s-a putut scoate din clip")
         paths.append(p)
     return paths
+
+
+def extract_after(specs: list[dict[str, Any]], width: int, out_dir: Path,
+                  timeout_s: float = 10.0) -> list[tuple[float, Path]]:
+    """End-check: one small JPEG per point after the clip's end, from the source's
+    archive segment (`file`) at its own timestamp (`pts`, seconds), the whole picture
+    scaled to `width`. Points that cannot be read are left out; never raises."""
+    import time as _time
+    out_dir.mkdir(parents=True, exist_ok=True)
+    deadline = _time.monotonic() + timeout_s
+    got: list[tuple[float, Path]] = []
+    for k, sp in enumerate(specs):
+        left = deadline - _time.monotonic()
+        if left <= 0.2:
+            break
+        p = out_dir / f"after{k:02d}.jpg"
+        try:
+            subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-i", str(sp["file"]), "-an",
+                            "-vf", f"select='gte(t\\,{float(sp['pts']):.3f})',scale={int(width)}:-2",
+                            "-frames:v", "1", "-q:v", "4", str(p)],
+                           check=True, timeout=left, capture_output=True)
+        except Exception:  # noqa: BLE001  a point that cannot be read is simply not sent
+            continue
+        if p.is_file() and p.stat().st_size > 0:
+            got.append((float(sp["dt"]), p))
+    return got

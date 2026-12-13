@@ -1,5 +1,5 @@
 {
-  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md. Modelul și efortul sunt într-un singur loc: engine/core/claude.py (MODEL, EFFORT). AJ: fața întreagă (ochii, nasul, gura, bărbia în imagine, fără margine laterală prin față), mâinile pe instrument bune până la hands_max_s, review_defects = defectele care trimit un clip la un om, answer_book = răspunsurile păstrate după conținutul imaginii.",
+  "_doc": "Ultimul cuvânt (blocul AV): pragurile, mărimea cadrului, bugetul și modelul. Vezi docs/ultimul-cuvant.md. Modelul și efortul sunt într-un singur loc: engine/core/claude.py (MODEL, EFFORT). AJ: fața întreagă (ochii, nasul, gura, bărbia în imagine, fără margine laterală prin față), mâinile pe instrument bune până la hands_max_s, review_defects = defectele care trimit un clip la un om, answer_book = răspunsurile păstrate după conținutul imaginii. end_check: privirea după sfârșit (cadre din secundele after_s de după capătul clipului, în aceeași cerere, plus o întrebare: acțiunea continuă?); clipul se reface o dată cu capătul mutat mai târziu cu continues_s + end_margin_s, cel mult max_extend_s, iar clipul întreg cel mult hard_max_s.",
   "backend": "claude",
   "max_tokens": 16000,
   "frame_width": 360,
@@ -45,5 +45,17 @@
     "clipped_level": 0.999,
     "clipped_fraction": 0.002,
     "silent_dbfs": -50.0
-  }
+  },
+  "end_check": true,
+  "after_s": [
+    1.5,
+    3.5,
+    5.5
+  ],
+  "after_min_frames": 2,
+  "after_width": 480,
+  "end_margin_s": 0.5,
+  "min_extend_s": 1.0,
+  "max_extend_s": 6.0,
+  "hard_max_s": 26.0
 }

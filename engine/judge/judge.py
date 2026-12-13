@@ -26,8 +26,8 @@ from typing import Any
 
 from .backend import Answer, Backend, BackendError, Frame, shared_backend
 from .config import load_config
-from .frames import extract, frame_times
-from .rules import REASONS, frame_defects
+from .frames import extract, extract_after, frame_times
+from .rules import REASONS, end_extension, frame_defects
 from .sound import check_sound, read_audio
 
 GOOD, REDO, UNCHECKED = "bun", "de refăcut", "necontrolat"
@@ -95,13 +95,20 @@ def _unchecked(why: str, base: dict[str, Any]) -> dict[str, Any]:
 
 def judge_clip(clip: str | Path, edit: dict[str, Any], voice: list[bool | None] | None = None,
                cfg: dict[str, Any] | None = None, backend: Backend | None = None,
-               store_dir: str | Path | None = None, conn=None) -> dict[str, Any]:
-    """The verdict on one rendered clip and its edit. Never raises."""
+               store_dir: str | Path | None = None, conn=None,
+               after: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The verdict on one rendered clip and its edit. Never raises.
+
+    End-check: `after` lists points of the evening right after the clip's end
+    ({"dt": seconds after the end, "file": archive segment, "pts": its timestamp});
+    when given (and `end_check` is on), small frames of them go in the same request
+    with one more question, and `out["end_check"]` holds the answer and the
+    extension the rule asks for. Anything missing leaves the verdict as before."""
     t0 = time.monotonic()
     out: dict[str, Any] = {"verdict": UNCHECKED, "reason": "", "cuts": [], "sound": None,
                            "replace_cuts": [], "reasons": []}
     try:
-        return _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out)
+        return _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out, after)
     except Exception as e:  # the caller never gets an exception
         out["elapsed_s"] = round(time.monotonic() - t0, 2)
         return _unchecked(f"eroare internă ({type(e).__name__}: {str(e)[:120]})", out)
@@ -111,7 +118,7 @@ class _Late(Exception):
     """The judge's one deadline has passed (review AV no. 4)."""
 
 
-def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[str, Any]:
+def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out, after=None) -> dict[str, Any]:
     cfg = cfg or load_config()
     budget = float(cfg["budget_s"])
     deadline = t0 + budget  # one deadline over frames, sound and the request (review AV no. 4)
@@ -167,6 +174,8 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
             for k in ("backend", "model", "frame_size", "frames_asked", "usage", "cost_usd", "request_s"):
                 out[k] = stored.get(k)
             out.update(budget_s=budget, from_store=True)
+            if stored.get("end_check"):
+                out["end_check"] = stored["end_check"]
             return _decide(out, cuts, plan, answers, voice, cfg, t0, sp, store=False)
 
         # how many frames fit in what is left of the budget
@@ -178,6 +187,12 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
             out["elapsed_s"] = round(time.monotonic() - t0, 2)
             return _unchecked("bugetul de timp nu ajunge nici pentru un cadru", out)
         plan = plan_frames(cuts, cfg, n_max)
+        # end-check: the frames after the end go along only when they fit in what is
+        # left (the clip's own frames are never fewer for them)
+        look = bool(cfg.get("end_check") and after and getattr(backend, "looks_after", False))
+        if look and backend.estimate_s(n_max + len(after) + 1) > room:
+            look = False
+            out["end_check"] = {"asked": False, "why": "bugetul de timp"}
 
         with tempfile.TemporaryDirectory(prefix="judge-") as d:
             try:
@@ -186,15 +201,29 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
             except subprocess.TimeoutExpired:
                 raise _Late() from None
             frames = [Frame(ci, p) for (ci, _), p in zip(plan, paths)]
+            after_frames = []
+            if look:
+                after_frames = extract_after(after, int(cfg.get("after_width", 360)),
+                                             Path(d) / "after", timeout_s=min(left(), 4.0))
+                if len(after_frames) < int(cfg.get("after_min_frames", 2)):
+                    out["end_check"] = {"asked": False, "why": "cadrele de după nu s-au putut citi"}
+                    after_frames = []
             # AJ: the same picture gets the same answer: answers are kept by the
             # content of the small JPEG sent, and only pictures never seen are asked
             book = answer_book(cfg) if getattr(backend, "name", "") == "claude" else None
             shas = [hashlib.sha256(Path(f.path).read_bytes()).hexdigest() for f in frames]
             known = book.get(shas) if book is not None else {}
             todo = [i for i, h in enumerate(shas) if h not in known]
+            if after_frames:
+                # the clip's last frames go along as context, even when already known
+                last_cut = max(ci for ci, _ in plan)
+                todo = sorted(set(todo) | {i for i, (ci, _) in enumerate(plan) if ci == last_cut})
             if todo:
                 try:
-                    asked = backend.ask([frames[i] for i in todo], left())
+                    if after_frames:
+                        asked = backend.ask([frames[i] for i in todo], left(), after=after_frames)
+                    else:
+                        asked = backend.ask([frames[i] for i in todo], left())
                 except BackendError as e:
                     out["elapsed_s"] = round(time.monotonic() - t0, 2)
                     return _unchecked(str(e), out)
@@ -204,6 +233,11 @@ def _judge(clip, edit, voice, cfg, backend, store_dir, conn, t0, out) -> dict[st
             else:
                 asked = Answer([], {}, 0.0, 0.0)
             fresh = dict(zip((shas[i] for i in todo), asked.answers))
+            if after_frames:
+                got = getattr(asked, "after", None)
+                out["end_check"] = ({"asked": True, **got, "extend_s": end_extension(got, cfg)}
+                                    if got else {"asked": False, "why": "răspunsul nu are câmpul"})
+            fresh = {h: a for h, a in fresh.items() if h not in known}
             ans = Answer([known.get(h) or fresh[h] for h in shas], asked.usage, asked.cost_usd,
                          asked.latency_s)
             out["frames_known"] = len(frames) - len(todo)
